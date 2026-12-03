@@ -2,6 +2,26 @@
 
 All notable changes to Warren. Versions match the `v*` release tags.
 
+## Unreleased
+
+### Added
+
+- Log in with a passkey (Vaultwarden's next release): add one in Settings with the master password, then log in and
+  open the vault with it, no master password needed. The server's admin must allow Warren with
+  `PASSKEY_LOGIN_EXTRA_ORIGINS=chrome-extension://nkaabaakdmjjoplnpijkcnpmenphaikf`. Only passkeys whose
+  authenticator supports PRF (Touch ID, Windows Hello, phones, most new security keys) can open the vault.
+- An organization's "My Items" collection (Vaultwarden's next release) is listed first under that name when an item
+  is saved to or moved into the organization.
+
+### Fixed
+
+- Sends can be created and edited on Vaultwarden's next release, which refused every save from Warren. Adding a
+  password to an existing send while editing it keeps it, and editing a send that asks recipients for an email code
+  keeps that check.
+- Editing a send saves only the fields you changed, over the send as the server has it at that moment: a password,
+  an email check, an access limit or a disable another app set while the editor was open is no longer undone, and
+  "Remove password" is saved together with the edit instead of after it.
+
 ## 0.0.24 — 2026-11-26
 
 ### Changed

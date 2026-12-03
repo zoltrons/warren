@@ -240,6 +240,7 @@ fn user_vectors_unlock_and_decrypt() {
         let pin = api::pin_protect_user_key("1234", salt, &quick).unwrap();
         let prf = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="; // 32 bytes
         let prf_wrapped = api::prf_protect_user_key(prf).unwrap();
+        let key_set: Value = serde_json::from_str(&api::passkey_key_set(prf).unwrap()).unwrap();
         let send = api::encrypt_send(r#"{"type":0,"name":"n","text":{"text":"secret"}}"#).unwrap();
         let sends = api::decrypt_send_list(&format!("[{send}]")).unwrap();
         assert!(sends.contains(r#""secret""#), "{name}: send");
@@ -288,6 +289,28 @@ fn user_vectors_unlock_and_decrypt() {
             api::security_version(),
             Some(want_version),
             "{name}: version after PRF unlock"
+        );
+        api::lock();
+        let set = |k: &str| key_set[k].as_str().unwrap().to_owned();
+        api::unlock_with_passkey(
+            prf,
+            &set("encryptedPrivateKey"),
+            &set("encryptedUserKey"),
+            Some(&keys),
+        )
+        .unwrap_or_else(|e| panic!("{name}: passkey login: {e}"));
+        // The same passkey with another PRF output (another salt or credential) opens nothing.
+        api::lock();
+        let other = "CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg=";
+        assert!(
+            api::unlock_with_passkey(
+                other,
+                &set("encryptedPrivateKey"),
+                &set("encryptedUserKey"),
+                Some(&keys)
+            )
+            .is_err(),
+            "{name}: passkey login with a wrong PRF"
         );
         api::lock();
 

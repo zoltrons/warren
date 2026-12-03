@@ -1,8 +1,9 @@
 // Login, 2FA, unlock, token refresh. Pure orchestration: crypto runs in the offscreen worker,
 // HTTP in src/transport.
 import { KDF_ARGON2ID, PIN_KDF, TWO_FACTOR } from "../shared/constants.ts";
-import type { CoreRequest, KdfParams, LoginRequest } from "../shared/messages.ts";
+import type { CoreRequest, KdfParams, LoginRequest, PasskeyAssertion, PasskeyAttestation } from "../shared/messages.ts";
 import {
+  addLoginPasskey,
   answerAuthRequest,
   authorizationCodeToken,
   accountKeysOf,
@@ -11,7 +12,15 @@ import {
   getAuthRequest,
   jwtClaim,
   jwtSubject,
+  type LoginPasskeyInfo,
+  loginPasskeyCreateOptions,
+  loginPasskeys,
+  type PasskeyKeySet,
+  passkeyLoginOptions,
+  type PasskeyOptions,
+  passkeyToken,
   passwordToken,
+  removeLoginPasskey,
   pendingAuthRequests,
   prelogin,
   refreshToken,
@@ -89,7 +98,9 @@ async function guardKdf(serverUrl: string, email: string, kdf: KdfParams): Promi
   return kdf;
 }
 
-function kdfFromToken(t: TokenResponse, fallback: KdfParams): KdfParams {
+function kdfFromToken(t: TokenResponse, fallback: KdfParams): KdfParams;
+function kdfFromToken(t: TokenResponse): KdfParams | undefined;
+function kdfFromToken(t: TokenResponse, fallback?: KdfParams): KdfParams | undefined {
   if (t.Kdf === undefined || t.KdfIterations === undefined) return fallback;
   const argon = t.Kdf === KDF_ARGON2ID;
   return {
@@ -100,8 +111,11 @@ function kdfFromToken(t: TokenResponse, fallback: KdfParams): KdfParams {
   };
 }
 
-/** How a login opens the vault: the master key behind `handle`, or the user key another device sent (`device.key`). */
-type Opener = { handle: number; device?: { id: string; accessCode: string; key: string } };
+/**
+ * How a login opens the vault: the master key behind `handle`, the user key another device sent (`device.key`), or a
+ * passkey's PRF output with the key set the server returned for it (`passkey`).
+ */
+type Opener = { handle: number; device?: { id: string; accessCode: string; key: string }; passkey?: { prf: string; keySetPrivateKey: string; keySetUserKey: string } };
 
 /**
  * Runs `write` if no lock came since `epoch` (lockEpoch() from before the first await), in the same tick as the
@@ -123,7 +137,9 @@ async function completeLogin(serverUrl: string, email: string, kdf: KdfParams, v
   const accountKdf = await guardKdf(serverUrl, email, kdfFromToken(t, kdf));
   const op: CoreRequest = via.device
     ? { op: "authRequestUnlock", key: via.device.key, encryptedPrivateKey: accountKeysOf(t) }
-    : { op: "unlock", handle: via.handle, protectedUserKey: t.Key, encryptedPrivateKey: accountKeysOf(t) };
+    : via.passkey
+      ? { op: "unlockPasskey", ...via.passkey, encryptedPrivateKey: accountKeysOf(t) }
+      : { op: "unlock", handle: via.handle, protectedUserKey: t.Key, encryptedPrivateKey: accountKeysOf(t) };
   try {
     await coreCall(op);
   } catch (e) {
@@ -544,6 +560,12 @@ export async function unlockWithBiometric(prf: string): Promise<void> {
  * used, so nothing extra stays in memory.
  */
 export async function verifyMasterPassword(password: string): Promise<void> {
+  const { base, token, authHash } = await withPasswordHash(password);
+  await verifyPassword(base, token, authHash).catch(wrongPassword);
+}
+
+/** The master password's server hash with the token of the same account: a switch meanwhile sends nothing. */
+async function withPasswordHash(password: string): Promise<{ base: string; token: string; authHash: string }> {
   const owner = ownerEpoch();
   const account = await getLocal("account");
   if (!account) throw new UserError("sessionExpired", msg("errPleaseLogInAgain"));
@@ -552,11 +574,100 @@ export async function verifyMasterPassword(password: string): Promise<void> {
     throw new UserError("badServer", msg("errKdfTooWeakToConfirm", kdfText(account.kdf)));
   const { handle, authHash } = await coreCall<Prepared>({ op: "prepareKey", email: account.email, password, kdf: account.kdf });
   await coreCall({ op: "freeKey", handle }).catch(() => undefined);
-  // The hash, the account it was made for and the token are one account's: a switch meanwhile sends nothing.
-  const { base, token } = await auth(owner);
-  await verifyPassword(base, token, authHash).catch((e: unknown) => {
-    throw e instanceof ApiError && e.status === 400 ? new UserError("wrongPassword", msg("errWrongMasterPassword")) : e;
+  return { ...(await auth(owner)), authHash };
+}
+
+/** Vaultwarden answers a wrong master password hash with 400. */
+const wrongPassword = (e: unknown): never => {
+  throw e instanceof ApiError && e.status === 400 ? new UserError("wrongPassword", msg("errWrongMasterPassword")) : e;
+};
+
+// ---------- Log in with a passkey (Vaultwarden after 1.37.5) ----------
+// The server accepts a passkey assertion from an extension only when its origin is in PASSKEY_LOGIN_EXTRA_ORIGINS.
+
+const originHint = () => msg("errPasskeyOrigin", `chrome-extension://${chrome.runtime.id}`);
+
+/** A 400 from the passkey routes: a wrong master password, or the server's own reason (no WebAuthn on its DOMAIN …). */
+const passkeyRefused = (e: unknown): never => {
+  if (e instanceof ApiError && e.status === 400)
+    throw /password/i.test(e.message) ? new UserError("wrongPassword", msg("errWrongMasterPassword")) : new UserError("badServer", e.message);
+  throw e;
+};
+
+/**
+ * The options name the RP ID the browser signs for, and the extension may claim any host it reaches: only the
+ * server's own is used, or a server could have the user sign in to another site and take that assertion.
+ */
+function ownRp(base: string, o: PasskeyOptions, rpId: unknown): PasskeyOptions {
+  if (rpId !== new URL(base).hostname) throw new UserError("badServer", msg("errPasskeyOtherSite", String(rpId)));
+  return o;
+}
+
+/** The challenge with the server it came from: the assertion goes back only to that one (passkeyLogin). */
+export async function passkeyLoginStart(): Promise<PasskeyOptions & { server: string }> {
+  const base = await requireServer();
+  const o = await passkeyLoginOptions(base).catch((e: unknown) => {
+    if (e instanceof ApiError && e.status === 404) throw new UserError("badServer", msg("errPasskeyLoginMissing"));
+    throw e instanceof ApiError && e.status === 400 ? new UserError("badServer", e.message) : e;
   });
+  return { ...ownRp(base, o, o.options.rpId), server: base };
+}
+
+/**
+ * The `webauthn` grant with the popup's assertion. Only a passkey with a key set opens the vault (its PRF output
+ * unwraps the user key); the server's tokens for one without are dropped, the user logs in with the master password.
+ */
+export async function passkeyLogin(server: string, challengeToken: string, deviceResponse: PasskeyAssertion, prf: string): Promise<void> {
+  const before = lockEpoch();
+  const base = await requireServer();
+  if (base !== server) throw new UserError("sessionExpired", msg("errPasskeyServerChanged"));
+  const epoch = await loginLock(before);
+  const t = await passkeyToken(base, challengeToken, JSON.stringify(deviceResponse), await getDeviceId()).catch((e: unknown) => {
+    throw e instanceof ApiError && e.status === 400 ? new UserError("badCredentials", `${e.message} ${originHint()}`) : e;
+  });
+  const option = t.UserDecryptionOptions?.WebAuthnPrfOption;
+  if (!option) throw new UserError("badCredentials", msg("errPasskeyCannotUnlock"));
+  const email = jwtClaim(t.access_token, "email")?.trim().toLowerCase();
+  if (!email) throw new UserError("badServer", msg("errServerDidNotReturnAn"));
+  try {
+    const via = { handle: 0, passkey: { prf, keySetPrivateKey: option.EncryptedPrivateKey, keySetUserKey: option.EncryptedUserKey } };
+    // The grant carries the KDF: prelogin shares the challenge's rate limit, so it is only asked when that is missing.
+    await completeLogin(base, email, kdfFromToken(t) ?? (await prelogin(base, email)), via, t, epoch);
+  } catch (e) {
+    mapLoginError(e);
+  }
+}
+
+export async function loginPasskeyList(): Promise<LoginPasskeyInfo[]> {
+  const { base, token } = await auth();
+  return loginPasskeys(base, token);
+}
+
+/** Registration options for a new login passkey; the server wants the master password first. */
+export async function loginPasskeyCreateStart(password: string): Promise<PasskeyOptions> {
+  const { base, token, authHash } = await withPasswordHash(password);
+  const o = await loginPasskeyCreateOptions(base, token, authHash).catch(passkeyRefused);
+  return ownRp(base, o, (o.options.rp as { id?: unknown } | undefined)?.id);
+}
+
+/**
+ * Saves the new passkey with a key set for its PRF output, so it can open the vault when it logs in. `epoch`:
+ * lockEpoch() from before the unlocked check (index.ts), here and in remove: a lock since then sends nothing.
+ */
+export async function loginPasskeyAdd(epoch: number, challengeToken: string, deviceResponse: PasskeyAttestation, name: string, prf: string): Promise<void> {
+  const owner = ownerEpoch();
+  const keys = await coreCall<PasskeyKeySet>({ op: "passkeyKeySet", prf }, () => assertEpoch(epoch));
+  const { base, token } = await auth(owner);
+  assertEpoch(epoch);
+  await addLoginPasskey(base, token, { token: challengeToken, deviceResponse, name, keys }).catch((e: unknown) => {
+    throw e instanceof ApiError && e.status === 400 ? new UserError("badServer", `${e.message} ${originHint()}`) : e;
+  });
+}
+
+export async function loginPasskeyRemove(epoch: number, id: string, password: string): Promise<void> {
+  const { base, token, authHash } = await withPasswordHash(password);
+  assertEpoch(epoch);
+  await removeLoginPasskey(base, token, id, authHash).catch(passkeyRefused);
 }
 
 /** Grants one item's re-prompt after the master password checked out. */

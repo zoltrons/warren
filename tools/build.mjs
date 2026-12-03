@@ -27,6 +27,9 @@ function copyStatic() {
   const manifest = JSON.parse(readFileSync(join(root, "src/manifest.json"), "utf8"));
   // Tests cannot click permission prompts: grant the optional permissions up front in e2e builds.
   if (e2e) manifest.permissions.push(...(manifest.optional_permissions ?? []));
+  // A test-only public key (its private half was never kept) fixes the e2e build's id, dohmhofkhlkcdphkpjfnljokmonbdiio:
+  // the e2e server allows that origin for passkey logins (PASSKEY_LOGIN_EXTRA_ORIGINS, dev/vaultwarden/docker-compose.yml).
+  if (e2e) manifest.key = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvNkooUCU3O71n4NEKftpFOT9rB2XafcXJnI6pnKB1e7aKk0g8m4Lxkz+fXZRmacMa5k0hOTSeA2ddQdXPYkfxeTQXpQlQ6IQR4klhfR+2SMIsjVRWM61piMh1jsEwD8i+GR1MNoNF7tRNwM4034yEvhC62f1i0xBn3BKf4pnfMJVgdJWUeffUNI7eELItu+NIpo6rHHOtbwU7jQwxyEFlkGfNUEUuQIpev1fdOYTN7JWaUuBYLGrDVrOBLrcaZUKbEKz4c4SyFul5rEwdkCkiJ8QmYKpR/7CiZB5iO9Yak3kOREmzCas5JqCBJT36lc5r117ojkRrHT+A7V5Yf92PQIDAQAB"; // gitleaks:allow (a public key)
   writeFileSync(join(out, "manifest.json"), JSON.stringify(manifest, null, 2));
   cpSync(join(root, "src/ui/popup.html"), join(out, "popup.html"));
   // Same UI in the side panel; the body class switches it to a fluid layout.

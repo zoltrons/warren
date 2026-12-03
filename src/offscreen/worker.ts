@@ -49,6 +49,11 @@ function run(req: CoreRequest): unknown {
       return true;
     case "authRequestCreate":
       return JSON.parse(core.authRequestCreate(req.email)) as unknown;
+    case "passkeyKeySet":
+      return JSON.parse(core.passkeyKeySet(req.prf)) as unknown;
+    case "unlockPasskey":
+      core.unlockWithPasskey(req.prf, req.keySetPrivateKey, req.keySetUserKey, req.encryptedPrivateKey);
+      return true;
     case "authRequestUnlock":
       core.authRequestUnlock(req.key, req.encryptedPrivateKey);
       return true;
@@ -123,7 +128,7 @@ function run(req: CoreRequest): unknown {
     case "getSend":
       return vault.getSend(req.id);
     case "prepareSend":
-      return vault.prepareSend(req.send);
+      return vault.prepareSend(req.send, req.current, req.open);
     case "encryptSendFile":
       return vault.encryptSendFile(req.key, req.data);
     case "upsertSend":

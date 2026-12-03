@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { passwordToken } from "../../src/transport/auth.ts";
 import { call } from "../../src/transport/http.ts";
-import { BASE, closingClick, step, authHash, register, ctx, sw, id, page, loginAs, expectUnlocked, logout, authenticator, ensureSignedIn } from "./harness.ts";
+import { BASE, click, closingClick, step, authHash, register, ctx, sw, id, page, loginAs, expectUnlocked, logout, authenticator, ensureSignedIn } from "./harness.ts";
 
 await ensureSignedIn();
 export const keyUser = await register("webauthn", [0, 600000, 0, 0]);
@@ -68,4 +68,30 @@ await step("side panel: same UI, fluid width, offered from settings", async () =
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Open in side panel" }).waitFor();
   await page.getByRole("button", { name: "Vault", exact: true }).click();
+});
+
+// Log in with a passkey (Vaultwarden after 1.37.5): added in the settings with a PRF key set, it logs in and opens the
+// vault without the master password. The server allows the e2e build's origin (PASSKEY_LOGIN_EXTRA_ORIGINS).
+// Only a release without the route (404) skips: a broken or misconfigured one fails here.
+const passkeyStatus = (await fetch(`${BASE}/identity/accounts/webauthn/assertion-options`)).status;
+if (passkeyStatus !== 404) assert.equal(passkeyStatus, 200, "passkey login challenge");
+const passkeyServer = passkeyStatus === 200;
+if (!passkeyServer) console.log("    this Vaultwarden has no passkey login: the step runs on testing");
+if (passkeyServer) await step("passkey login: a passkey added in settings logs in and opens the vault", async () => {
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send("WebAuthn.enable", { enableUI: false });
+  await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { ...authenticator, transport: "internal", hasPrf: true } });
+  const user = await register("passkeylogin", [0, 600000, 0, 0]);
+  await logout();
+  await loginAs(user);
+  await expectUnlocked();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Add a passkey" }).click();
+  await page.getByLabel("Master password", { exact: true }).fill(user.password);
+  await click("Add");
+  await page.getByText("Logs in and opens the vault", { exact: true }).waitFor({ timeout: 20_000 });
+  await logout();
+  await click("Log in with passkey");
+  await expectUnlocked();
+  await cdp.detach();
 });

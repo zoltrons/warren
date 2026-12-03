@@ -8,6 +8,7 @@ import { onePuxToExport } from "../shared/import-1password.ts";
 import type { Imported } from "../shared/import-csv.ts";
 import { keepassXmlToExport } from "../shared/import-keepass.ts";
 import { openEmergency } from "./emergency.ts";
+import { passkeyRegistration } from "./login-passkey.ts";
 import { uriMatchLabel } from "./vault-edit.ts";
 import { clearOpened, hasOpened, iconButton, recentShown, resetVault, setRecentShown } from "./vault-shared.ts";
 import { act, armedLogout, busyBar, disableBiometric, draft, errorBox, host, inTab, render, setupBiometric, stateRequest, ui, windowId } from "./popup.ts";
@@ -300,6 +301,7 @@ export function settingsTab(s: State): HTMLElement {
       ),
       ),
     ),
+    loginPasskeySection(),
     section(
       t("appearance"),
       h(
@@ -431,6 +433,95 @@ export function settingsTab(s: State): HTMLElement {
   );
   filterSettings(page, ui.settingsQuery ?? "");
   return page;
+}
+
+// ---------- login passkeys (Vaultwarden after 1.37.5) ----------
+
+interface LoginPasskey {
+  id: string;
+  name: string;
+  /** 0: opens the vault, 1: could (no key set), 2: can't. */
+  prfStatus: number;
+}
+
+/**
+ * `canAdd`: the server logs in with passkeys (1.37.5 answers the list with an empty stub but has no login route);
+ * passkeys listed without it can still be removed. `failed`: no list: no section. All of it belongs to one session
+ * (dom.ts sessionNow): a lock or another account starts over and drops a late answer.
+ */
+const freshPk = () => ({ session: sessionNow(), list: undefined as LoginPasskey[] | undefined, canAdd: false, loading: false, failed: false, adding: false, removing: "" });
+let pk = freshPk();
+/** Opening Settings again retries a list or a login check that failed (a network error or a rate limit is passing). */
+export function retryLoginPasskeys(): void {
+  if (pk.failed || (pk.list && !pk.canAdd)) pk = freshPk();
+}
+
+async function passkeyRequest(req: Request): Promise<void> {
+  Object.assign(ui, { busy: true, error: undefined, info: undefined });
+  render();
+  const asked = pk;
+  // `null`: the change went through but the list didn't come back; it loads again.
+  const r = await send<LoginPasskey[] | null>(req);
+  Object.assign(ui, { busy: false, busyLabel: undefined });
+  if (r.ok) Object.assign(asked, { list: r.data ?? undefined, adding: false, removing: "" });
+  else ui.error = r.error;
+  render();
+}
+
+/** Registration needs the master password, then the new passkey's PRF output for its key set. */
+async function addLoginPasskey(name: string, password: string): Promise<void> {
+  Object.assign(ui, { busy: true, busyLabel: t("busyVerifying"), error: undefined, info: undefined });
+  render();
+  try {
+    const start = await send<{ options: Record<string, unknown>; token: string }>({ type: "loginPasskeyCreateStart", password });
+    if (!start.ok) throw new Error(start.error);
+    const created = await passkeyRegistration(start.data.options);
+    await passkeyRequest({ type: "loginPasskeyAdd", token: start.data.token, name, ...created });
+  } catch (e) {
+    Object.assign(ui, { busy: false, busyLabel: undefined, error: (e as Error).message });
+    render();
+  }
+}
+
+function loginPasskeySection(): Child {
+  if (pk.session !== sessionNow()) pk = freshPk();
+  if (!pk.list && !pk.loading && !pk.failed) {
+    const asked = pk;
+    asked.loading = true;
+    void Promise.all([send<LoginPasskey[]>({ type: "loginPasskeys" }), send({ type: "passkeyLoginStart" })]).then(([r, login]) => {
+      Object.assign(asked, { loading: false, canAdd: login.ok, ...(r.ok ? { list: r.data } : { failed: true }) });
+      render();
+    });
+  }
+  if (!pk.list || (!pk.list.length && !pk.canAdd)) return null;
+  const passwordInput = () => h("input", { type: "password", autocomplete: "current-password", required: true, "aria-label": t("masterPassword"), placeholder: t("masterPassword") });
+  const form = (onsubmit: (f: HTMLFormElement) => void, ...children: Child[]) =>
+    h("form", { class: "row", onsubmit: (e: Event) => (e.preventDefault(), onsubmit(e.target as HTMLFormElement)) }, ...children);
+  const value = (f: HTMLFormElement, name: string) => (f.elements.namedItem(name) as HTMLInputElement).value;
+  return section(
+    t("loginPasskeys"),
+    h("p", { class: "caption" }, t("loginPasskeysHint")),
+    h(
+      "div",
+      { class: "group" },
+      ...pk.list.flatMap((p) => [
+        row(p.name, t(p.prfStatus === 0 ? "loginPasskeyUnlocks" : "loginPasskeyNoUnlock"), iconButton("close", t("removeLoginPasskey", p.name), () => ((pk.removing = p.id), render()))),
+        pk.removing === p.id
+          ? form((f) => void passkeyRequest({ type: "loginPasskeyRemove", id: p.id, password: value(f, "password") }), Object.assign(passwordInput(), { name: "password" }), h("button", { type: "submit", class: "btn tonal small", disabled: ui.busy }, t("delete")))
+          : null,
+      ]),
+      pk.adding
+        ? form(
+            (f) => void addLoginPasskey(value(f, "name").trim() || "Warren", value(f, "password")),
+            h("input", { name: "name", type: "text", maxlength: 50, autocomplete: "off", value: "Warren", "aria-label": t("name"), placeholder: t("name") }),
+            Object.assign(passwordInput(), { name: "password" }),
+            h("button", { type: "submit", class: "btn tonal small", disabled: ui.busy }, t("add")),
+          )
+        : pk.canAdd && pk.list.length < 5
+          ? row(t("addLoginPasskey"), undefined, icon("plus"), { type: "button", onclick: () => ((pk.adding = true), render()) }, "button")
+          : null,
+    ),
+  );
 }
 
 /** One titled block of settings; the search hides a whole block when nothing in it matches. */

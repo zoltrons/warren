@@ -107,3 +107,11 @@ test("page and frame requests: unknown types are refused, also inherited names",
   }
   throws(() => parsePageRequest(null), /unknown message type/);
 });
+
+test("popup requests: a login passkey's WebAuthn response reaches the server without its extension results", () => {
+  const response = { authenticatorData: "YQ", clientDataJSON: "Yg", signature: "Yw", userHandle: "ZA" };
+  const r = parseRequest({ type: "passkeyLogin", server: "https://vw.test", token: "t", prf: "cA", deviceResponse: { id: "aQ", rawId: "aQ", type: "public-key", response: { ...response, x: 1 }, clientExtensionResults: { prf: { results: { first: "c2VjcmV0" } } } } });
+  assert.ok(r.type === "passkeyLogin");
+  assert.deepEqual(JSON.parse(JSON.stringify(r.deviceResponse)), { id: "aQ", rawId: "aQ", type: "public-key", response });
+  throws(() => parseRequest({ type: "loginPasskeyAdd", token: "t", name: "n", prf: "cA", deviceResponse: { id: "aQ", rawId: "aQ", type: "other", response: { attestationObject: "YQ", clientDataJSON: "Yg" } } }), /expected/);
+});

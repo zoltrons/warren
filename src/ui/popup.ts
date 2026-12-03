@@ -5,13 +5,14 @@ import { normalizeServerUrl } from "../shared/url.ts";
 import { type Child, h, inPanel, motionOff, newSession, send, sessionNow, t, when, switchOf } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
 import { createBiometricCredential, getBiometricPrf, platformAuthenticatorAvailable } from "./biometric.ts";
+import { passkeyAssertion } from "./login-passkey.ts";
 import { passkeyRequestId, passkeyScreen, resetPasskey } from "./passkey.ts";
 import { resetSend, sendScreen, startTextSend } from "./send.ts";
 import { generatorScreen } from "./generator.ts";
 import { navMotion } from "./motion.ts";
 import { loadCommonWords } from "../shared/strength.ts";
 import { vaultScreen } from "./vault.ts";
-import { row, settingsTab } from "./settings.ts";
+import { retryLoginPasskeys, row, settingsTab } from "./settings.ts";
 import { closeEmergency, emergencyOpen, emergencyScreen } from "./emergency.ts";
 import { stashEdits, uriMatchLabel } from "./vault-edit.ts";
 import { type Ctx, refreshPageMatches, reloadList, resetVault, setIconBase, toastEl, vaultRouteKey } from "./vault-shared.ts";
@@ -254,6 +255,9 @@ function loginView(): HTMLElement {
       { class: "actions" },
       submitButton(t("logIn")),
       h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => void act({ type: "deviceLogin", email: draft.email }, t("busyRequesting")) }, t("logInWithDevice")),
+      h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => void loginWithPasskey() }, t("logInWithPasskey")),
+      // A phone or security-key dialog takes focus, which closes the action popup; a tab survives it (as for biometrics).
+      !inPanel && !inTab ? h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => void chrome.tabs.create({ url: location.href }) }, t("openInTab")) : null,
       h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => void act({ type: "ssoStart" }, t("busyOpeningSso")) }, t("logInSso")),
     ),
     h("p", { class: "note" }, t("ssoHint")),
@@ -515,6 +519,21 @@ function twoFactorView(s: State): HTMLElement {
   );
 }
 
+/** The server's challenge, the passkey's assertion and PRF output here, then the login in the worker. */
+async function loginWithPasskey(): Promise<void> {
+  Object.assign(ui, { busy: true, busyLabel: t("busyVerifying"), error: undefined, info: undefined });
+  render();
+  const start = await send<{ options: Record<string, unknown>; token: string; server: string }>({ type: "passkeyLoginStart" });
+  try {
+    if (!start.ok) throw new Error(start.error);
+    const assertion = await passkeyAssertion(start.data.options);
+    await act({ type: "passkeyLogin", server: start.data.server, token: start.data.token, ...assertion }, t("busyLoggingIn"));
+  } catch (e) {
+    Object.assign(ui, { busy: false, busyLabel: undefined, error: (e as Error).message });
+    render();
+  }
+}
+
 export async function setupBiometric(): Promise<void> {
   const email = state?.email;
   if (!email) return;
@@ -622,6 +641,7 @@ function navButton(tab: Ui["tab"], label: string, ic: IconName) {
       "aria-current": ui.tab === tab ? "page" : undefined,
       onclick: () => {
         ui.tab = tab;
+        if (tab === "settings") retryLoginPasskeys();
         ui.pinSetup = false;
         ui.settingsQuery = undefined;
         // The "On this site" matches depend on settings edited in another tab; refresh on return.

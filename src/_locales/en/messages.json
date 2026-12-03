@@ -1322,6 +1322,9 @@
   "collections": {
     "message": "Collections"
   },
+  "myItems": {
+    "message": "My Items"
+  },
   "owner": {
     "message": "Owner"
   },
@@ -2828,5 +2831,70 @@
   },
   "signupUsernamesOffHint": {
     "message": "Only the values the form holds are offered"
+  },
+  "logInWithPasskey": {
+    "message": "Log in with passkey"
+  },
+  "passkeyLoginUnavailable": {
+    "message": "This browser refused a passkey for the server ($p1$). The server address needs a domain name, not an IP address.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "passkeyNoPrf": {
+    "message": "This passkey cannot open the vault: its authenticator has no PRF support. Use one that has (Touch ID, Windows Hello, a phone, most new security keys)."
+  },
+  "loginPasskeys": {
+    "message": "Log in with passkey"
+  },
+  "loginPasskeysHint": {
+    "message": "A passkey logs in and opens the vault without the master password. Up to 5; the server's admin must allow Warren (PASSKEY_LOGIN_EXTRA_ORIGINS)."
+  },
+  "loginPasskeyUnlocks": {
+    "message": "Logs in and opens the vault"
+  },
+  "loginPasskeyNoUnlock": {
+    "message": "Logs in only: added elsewhere without encryption"
+  },
+  "removeLoginPasskey": {
+    "message": "Remove $p1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "addLoginPasskey": {
+    "message": "Add a passkey"
+  },
+  "errPasskeyOrigin": {
+    "message": "If the server refuses every passkey, its admin must add $p1$ to PASSKEY_LOGIN_EXTRA_ORIGINS.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errPasskeyCannotUnlock": {
+    "message": "This passkey was added without encryption, so it cannot open the vault. Log in with the master password, then add the passkey again in Settings."
+  },
+  "errPasskeyLoginMissing": {
+    "message": "This server has no passkey login yet: Vaultwarden adds it after 1.37.5."
+  },
+  "errPasskeyOtherSite": {
+    "message": "The server asked for a passkey of another site ($p1$): Warren only uses the server's own.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errPasskeyServerChanged": {
+    "message": "The server changed while the passkey was asked: try again."
+  },
+  "errSendAccessChanged": {
+    "message": "This send's access changed in another app: reopen it and try again."
   }
 }

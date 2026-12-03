@@ -1,5 +1,5 @@
 // Folders, organizations (collections, move to an org) and the security report.
-import type { BreachResults, SecurityReport, VaultItem } from "../shared/messages.ts";
+import type { BreachResults, Collection, SecurityReport, VaultItem } from "../shared/messages.ts";
 import { type Child, h, leave, rowOf, send, t, withChevron, switchOf } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { fetchRange } from "./pwned.ts";
@@ -13,19 +13,23 @@ import { vaultAction, twoTap } from "./vault-item.ts";
 
 /** Collections of `orgId` the user may add items to. */
 export const writableCollections = (orgId: string) => (st.list?.collections ?? []).filter((c) => c.organizationId === orgId && !c.readOnly);
+/** A collection's label: the user's "My Items" one by that name, like the official apps. */
+export const collectionName = (c: Collection) => (c.myItems ? t("myItems") : c.name);
 export const writableOrgs = () => (st.list?.organizations ?? []).filter((o) => writableCollections(o.id).length);
 
 /** One switch per writable collection of `orgId`; `chosen` is changed in place. */
-export function collectionPicker(ctx: Ctx, orgId: string, chosen: string[]): HTMLElement {
+/** `current`: the item's collections before the edit; one only in shared ones can't go (back) into My Items (server rule). */
+export function collectionPicker(ctx: Ctx, orgId: string, chosen: string[], current: string[] = []): HTMLElement {
+  const offered = writableCollections(orgId).filter((c) => !c.myItems || !current.length || current.includes(c.id));
   return h(
     "div",
     { class: "group", role: "group", "aria-label": t("collections") },
-    ...writableCollections(orgId).map((c) =>
+    ...offered.map((c) =>
       h(
         "label",
         { class: "row check-card" },
         icon("folder"),
-        h("div", { class: "body" }, h("span", { class: "title" }, c.name)),
+        h("div", { class: "body" }, h("span", { class: "title" }, collectionName(c))),
         switchOf(
           h("input", {
             type: "checkbox",
@@ -89,7 +93,7 @@ export function orgView(ctx: Ctx, id: string): HTMLElement {
         )
       : null,
     moving ? h("p", { class: "caption" }, t("moveToOrgHint")) : null,
-    orgDraft.orgId ? collectionPicker(ctx, orgDraft.orgId, orgDraft.ids) : null,
+    orgDraft.orgId ? collectionPicker(ctx, orgDraft.orgId, orgDraft.ids, moving || !Array.isArray(item?.collectionIds) ? [] : (item.collectionIds as string[])) : null,
     fixed.length ? h("p", { class: "caption" }, t("collectionsReadOnly", String(fixed.length))) : null,
     st.busy ? progress() : null,
     h("button", { type: "button", class: "btn filled wide", disabled: st.busy || !item, onclick: submit }, icon("check"), t(moving ? "moveToOrg" : "save")),

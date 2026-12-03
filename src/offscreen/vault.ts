@@ -71,7 +71,14 @@ export function loadVault(encCiphers: unknown[], encFolders: unknown[], encSends
   // Collection names use their organization's key (decryptFolders picks it by organizationId).
   const decrypted = (JSON.parse(core.decryptFolders(JSON.stringify(encCollections))) as { folders: Json[] }).folders;
   const byId = new Map(decrypted.map((c) => [s(ci(c, "id")), c]));
-  collections = named({ folders: decrypted }).map((c) => ({ ...c, organizationId: s(ci(byId.get(c.id), "organizationId")), readOnly: ci(byId.get(c.id), "readOnly") === true }));
+  // Type 1 is the user's own "My Items" collection (Vaultwarden after 1.37.5): listed first, like the official apps.
+  // One that outlived its owner's membership is shared and named after them (`defaultUserCollectionEmail`).
+  collections = named({ folders: decrypted })
+    .map((c) => {
+      const raw = byId.get(c.id);
+      return { ...c, name: s(ci(raw, "defaultUserCollectionEmail")) || c.name, organizationId: s(ci(raw, "organizationId")), readOnly: ci(raw, "readOnly") === true, ...(ci(raw, "type") === 1 ? { myItems: true as const } : {}) };
+    })
+    .sort((a, b) => Number(!!b.myItems) - Number(!!a.myItems) || a.name.localeCompare(b.name));
   organizations = orgs;
 }
 
@@ -555,18 +562,37 @@ export function listSends(): SendEntry[] {
 export function sendEdit(cur: Json, send: Json): Json {
   const edited = new Set(Object.keys(send).map((k) => k.toLowerCase()));
   const kept = Object.entries(cur).filter(([k]) => k.toLowerCase() !== "password" && !edited.has(k.toLowerCase()));
-  return { ...Object.fromEntries(kept), ...send };
+  // A text edit carries only what changed (the text, or Hide text): the other one stays the stored send's.
+  const text = ci(send, "text");
+  const stored = ci(cur, "text");
+  const merged =
+    text && typeof text === "object" && stored && typeof stored === "object"
+      ? { text: { text: ci(stored, "text"), hidden: ci(stored, "hidden"), ...(text as Json) } }
+      : {};
+  return { ...Object.fromEntries(kept), ...send, ...merged };
+}
+
+/**
+ * Vaultwarden after 1.37.5 requires `authType` (0 email codes, 1 password, 2 none) and applies it on every save:
+ * a newly typed password is 1; an edit keeps the server's authType (a stored password's hash stays when no `password`
+ * is sent); a send without one is 1 with a stored password, else open (2). Older servers ignore the field.
+ */
+export function withAuthType(send: Json, cur?: Json, open = false): Json {
+  const stored = open ? 2 : cur && ci(cur, "authType");
+  // An edit keeps the server's own value as it is, even one it can't satisfy (0 without emails refuses everyone).
+  const authType = s(ci(send, "password")) ? 1 : stored === 0 || stored === 1 || stored === 2 ? stored : cur && s(ci(cur, "password")) ? 1 : 2;
+  return { ...Object.fromEntries(Object.entries(send).filter(([k]) => k.toLowerCase() !== "authtype")), authType };
 }
 
 /** A send with an `id` is an edit: the changes go on top of the stored send, with its key (the link stays). */
-export function prepareSend(send: Json): Json {
+/** `open`: the edit removes the access password (authType 2; a newly typed one still wins). */
+export function prepareSend(send: Json, current?: Json, open = false): Json {
   const id = s(ci(send, "id"));
-  let plain = send;
-  if (id) {
-    const cur = sends.get(id);
-    if (!cur || cur.failed) throw new Error("send not found");
-    plain = sendEdit(cur, send);
-  }
+  if (current && (!id || s(ci(current, "id")) !== id)) throw new Error("send not found");
+  if (current) upsertSend(current);
+  const cur = id ? sends.get(id) : undefined;
+  if (id && (!cur || cur.failed)) throw new Error("send not found");
+  const plain = withAuthType(cur ? sendEdit(cur, send) : send, cur, open);
   return JSON.parse(core.encryptSend(JSON.stringify(plain))) as Json;
 }
 
@@ -579,9 +605,11 @@ export function getSend(id: string): Json {
   return send;
 }
 
+/** One that no longer decrypts replaces the cached copy too (as failed): an edit must never fall back to a stale one. */
 export function upsertSend(enc: Json): void {
+  const id = s(ci(enc, "id"));
   const r = JSON.parse(core.decryptSendList(JSON.stringify([enc]))) as { sends: Json[] };
-  for (const x of r.sends) sends.set(s(ci(x, "id")), x);
+  sends.set(id, r.sends[0] ?? { id, failed: true });
 }
 
 export const removeSend = (id: string): void => void sends.delete(id);

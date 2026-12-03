@@ -25,6 +25,7 @@ import {
   setCipherCollections,
   shareCipher,
   trashCipher,
+  getSend as apiGetSend,
   updateSend,
   uploadSendFile,
   verifyPassword,
@@ -372,15 +373,37 @@ function cacheSends(epoch: number, update: (sends: unknown[]) => unknown[], work
 }
 
 /** Creates a text send, or a file send when `file` is given (content base64); a send with an id is edited. */
-export async function saveSend(send: Json, file?: { name: string; data: string }): Promise<SendItem[]> {
+/**
+ * `removePassword` (an edit): the save drops the access password too, in the same PUT (authType 2), which the next
+ * Vaultwarden applies; an older one (1.37.5 also answers with authType but ignores it on a write) keeps the password,
+ * so its remove-password route follows. The edit goes first: a send being disabled is never open in between.
+ */
+export async function saveSend(send: Json, file?: { name: string; data: string }, removePassword = false): Promise<SendItem[]> {
   const epoch = lockEpoch();
   const { base, token } = await auth();
   let saved: Json;
   if (typeof send.id === "string") {
-    const enc = await coreCall<Json>({ op: "prepareSend", send });
+    // Its access (password, emails) as the server has it now: a stale cache would send another authType and clear it.
+    const current = await apiGetSend(base, token, send.id);
+    // Another app switched it to email codes: a password (new or removed) would drop the recipient list.
+    if (ci(current, "authType") === 0 && (removePassword || String(ci(send, "password") ?? "")))
+      throw new UserError("invalid", msg("errSendAccessChanged"));
+    assertEpoch(epoch);
+    // One worker op takes it and merges the edit: a sync landing in between can't put an older copy back.
+    const enc = await coreCall<Json>({ op: "prepareSend", send, current, ...(removePassword ? { open: true } : {}) });
     assertEpoch(epoch);
     saved = await updateSend(base, token, send.id, enc);
-    await cacheSends(epoch, (s) => s.map((x) => ((x as Json).id === saved.id ? saved : x)), { op: "upsertSend", send: saved });
+    const cache = (sent: Json) => cacheSends(epoch, (s) => s.map((x) => ((x as Json).id === sent.id ? sent : x)), { op: "upsertSend", send: sent });
+    if (removePassword && ci(saved, "password")) {
+      assertEpoch(epoch);
+      const edited = saved;
+      // The edit is saved: the cache takes it even when the removal is refused.
+      saved = await apiRemoveSendPassword(base, token, send.id).catch(async (e: unknown) => {
+        await cache(edited);
+        throw e;
+      });
+    }
+    await cache(saved);
     return sendList();
   }
   if (file) {
@@ -401,16 +424,6 @@ export async function saveSend(send: Json, file?: { name: string; data: string }
     saved = await createSend(base, token, enc);
   }
   await cacheSends(epoch, (s) => [...s, saved], { op: "upsertSend", send: saved });
-  return sendList();
-}
-
-/** Removes the access password in place; the link and the content stay the same. */
-export async function removeSendPassword(id: string): Promise<SendItem[]> {
-  const epoch = lockEpoch();
-  const { base, token } = await auth();
-  assertEpoch(epoch);
-  const saved = await apiRemoveSendPassword(base, token, id);
-  await cacheSends(epoch, (s) => s.map((x) => ((x as Json).id === saved.id ? saved : x)), { op: "upsertSend", send: saved });
   return sendList();
 }
 

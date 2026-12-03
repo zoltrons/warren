@@ -28,6 +28,8 @@ services:
       SSO_AUTHORITY: "http://localhost:9090"
       SSO_CLIENT_ID: "vaultwarden"
       SSO_CLIENT_SECRET: "test-only-secret"
+      # The e2e build's fixed id (tools/build.mjs): passkey logins from Warren come from this origin.
+      PASSKEY_LOGIN_EXTRA_ORIGINS: "chrome-extension://dohmhofkhlkcdphkpjfnljokmonbdiio"
     volumes:
       - vw-data:/data
     # The image checks once a minute, so `up --wait` sat a minute on a server that answers within a second.

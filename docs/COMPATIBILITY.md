@@ -258,6 +258,42 @@ the e2e `vectors` group (registration, login, list, edit) on every server that c
   served without a token. Warren never reads it: it downloads through `GET /api/ciphers/<id>/attachment/<attId>`,
   which returns a signed URL.
 
+## Vaultwarden main after 1.37.5-baff1cab (reviewed up to e8ad85f7, 2026-12-03)
+
+* Sends (#7363): `POST /api/sends`, `/api/sends/file/v2` and `PUT /api/sends/<id>` require `authType` (0 email codes,
+  1 password, 2 none; a missing one is a 422) and apply it on every save: `2` drops a stored password, `1` without a
+  stored or a new password is refused. Warren sends it (`withAuthType`, offscreen `vault.ts`): a typed password is 1,
+  an edit keeps a stored password (1) or an email-verified send's `emails` list (0), anything else is 2. An edit
+  first reads the send (`GET /api/sends/<id>`), so access another client set since the last sync is kept; one set
+  between that read and the save is lost (the server has no revision check for sends). Older servers
+  ignore the field. Warren doesn't create email-verified sends. The Send controls policy (21, #7519) replaces "Disable
+  Send" and "Send Options"; the server enforces it on every save and Warren shows its error.
+* My Items (#7776): a collection with `type: 1` is the user's own default collection of the organization. Warren lists it first under the label "My Items", like the official apps; the server refuses
+  adding items to another member's. One that outlived its owner's membership turns shared (`type: 0`) and carries
+  `defaultUserCollectionEmail`, which Warren shows as its name, like the official apps.
+* Auth requests (#8001) answer `requestApproved: false` instead of `null` while pending, and add
+  `requestDeviceIdentifier` / `requestDeviceTypeValue`; Warren treats both as not approved. A move into an
+  organization (`/ciphers/<id>/share`) now counts the moved attachments against the organization's storage and can
+  fail with "Attachment storage limit exceeded with this file".
+* Log in with a passkey (#7968): `GET /identity/accounts/webauthn/assertion-options` → `{options, token}` (webauthn-rs
+  JSON with `null` members, which Warren drops before `PublicKeyCredential.parseRequestOptionsFromJSON`), then
+  `POST /identity/connect/token` with `grant_type=webauthn`, `token`, `deviceResponse` (the assertion as JSON:
+  `id`, `rawId`, `type`, `response.{authenticatorData, clientDataJSON, signature, userHandle}`, base64url) and the
+  usual device fields. The answer carries `UserDecryptionOptions.WebAuthnPrfOption {EncryptedPrivateKey,
+  EncryptedUserKey}` for a passkey with a key set, and the email only in the access token's `email` claim. The
+  server only accepts origins it knows: the official extensions' and `PASSKEY_LOGIN_EXTRA_ORIGINS`, so a server
+  for Warren needs `PASSKEY_LOGIN_EXTRA_ORIGINS=chrome-extension://nkaabaakdmjjoplnpijkcnpmenphaikf` (the e2e
+  build's id is `dohmhofkhlkcdphkpjfnljokmonbdiio`, `dev/vaultwarden/docker-compose.yml`); otherwise every
+  assertion is "Invalid credential". The RP ID is the host of the server's `DOMAIN`, so an IP address cannot work.
+  Managing them: `GET /api/webauthn` (`prfStatus` 0 enabled, 1 supported, 2 unsupported), `POST
+  /api/webauthn/attestation-options {masterPasswordHash}`, `POST /api/webauthn {deviceResponse, name, token,
+  supportsPrf, encryptedUserKey, encryptedPublicKey, encryptedPrivateKey}` (at most 5, names up to 50), `POST
+  /api/webauthn/<id>/delete {masterPasswordHash}`. e2e `webauthn` adds one in the settings and logs in with it
+  (`testing`; `latest` has no such routes and the step is left out).
+* Not used by Warren: the `shared-folders` cipher routes (#8025), which only rename the `collections` routes Warren
+  uses (and `latest` lacks them); turning on encryption for an existing passkey (`PUT /api/webauthn`); email-verified
+  Sends (#7363); the server-side KDF iteration upgrade (#7855); the sync-unlock flags.
+
 ## Not yet verified
 
 * Organization items: edit/trash/restore follow the server's per-item `edit` flag (`PUT /api/ciphers/<id>`), covered by e2e for an org owner, and for a member of a "Hide passwords" collection (invited and confirmed through the API: the password, hidden fields and history stay in the worker and survive an edit); creating org items (`/api/ciphers/create` + `collectionIds`) by e2e "organizations"; other limited permissions (read-only collections, custom roles) are untested.

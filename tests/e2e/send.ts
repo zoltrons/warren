@@ -70,7 +70,7 @@ await step("Send: password-protected file send; server checks our password hash"
   assert.deepEqual([r.name, r.fileName, r.file?.toString("utf8")], ["Report", "report.txt", "quarterly numbers\n"]);
 });
 
-await step("Send: edit renames, keeps link and password; disabling stops access", async () => {
+await step("Send: edit renames, keeps link and password; removing it opens the link; disabling stops access", async () => {
   // The row itself opens the Send for editing (there is no separate Edit button).
   await page.getByRole("listitem").filter({ hasText: "Report" }).locator(".row-main").click();
   await page.getByRole("heading", { name: "Edit Send" }).waitFor();
@@ -78,11 +78,18 @@ await step("Send: edit renames, keeps link and password; disabling stops access"
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("listitem").filter({ hasText: "Report Q3" }).waitFor();
   assert.equal((await receive(reportLink, "s3nd-pw")).name, "Report Q3");
+  // Remove password, saved with an edit: one PUT on a server that applies authType, the old route after it otherwise.
   await page.getByRole("listitem").filter({ hasText: "Report Q3" }).locator(".row-main").click();
+  await fill("Name", "Report Q4");
+  await page.getByLabel("Remove password").check();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("listitem").filter({ hasText: "Report Q4" }).waitFor();
+  assert.equal((await receive(reportLink)).name, "Report Q4");
+  await page.getByRole("listitem").filter({ hasText: "Report Q4" }).locator(".row-main").click();
   await page.getByLabel("Disable this Send").check();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("listitem").filter({ hasText: "Disabled" }).waitFor();
-  await assert.rejects(receive(reportLink, "s3nd-pw"));
+  await assert.rejects(receive(reportLink));
 });
 
 await step("Send: delete removes it on the server", async () => {
