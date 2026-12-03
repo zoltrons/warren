@@ -286,7 +286,7 @@ async function handle(req: Request): Promise<unknown> {
       const epoch = lockEpoch();
       await requireUnlocked();
       await touchAutoLock();
-      if (req.type === "loginPasskeyCreateStart") return loginPasskeyCreateStart(req.password);
+      if (req.type === "loginPasskeyCreateStart") return loginPasskeyCreateStart(epoch, req.password);
       if (req.type === "loginPasskeys") return loginPasskeyList();
       if (req.type === "loginPasskeyAdd") await loginPasskeyAdd(epoch, req.token, req.deviceResponse, req.name, req.prf);
       else await loginPasskeyRemove(epoch, req.id, req.password);

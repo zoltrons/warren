@@ -644,8 +644,9 @@ export async function loginPasskeyList(): Promise<LoginPasskeyInfo[]> {
 }
 
 /** Registration options for a new login passkey; the server wants the master password first. */
-export async function loginPasskeyCreateStart(password: string): Promise<PasskeyOptions> {
+export async function loginPasskeyCreateStart(epoch: number, password: string): Promise<PasskeyOptions> {
   const { base, token, authHash } = await withPasswordHash(password);
+  assertEpoch(epoch);
   const o = await loginPasskeyCreateOptions(base, token, authHash).catch(passkeyRefused);
   return ownRp(base, o, (o.options.rp as { id?: unknown } | undefined)?.id);
 }
