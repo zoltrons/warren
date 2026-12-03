@@ -472,10 +472,13 @@ async function passkeyRequest(req: Request): Promise<void> {
 async function addLoginPasskey(name: string, password: string): Promise<void> {
   Object.assign(ui, { busy: true, busyLabel: t("busyVerifying"), error: undefined, info: undefined });
   render();
+  const asked = sessionNow();
   try {
     const start = await send<{ options: Record<string, unknown>; token: string }>({ type: "loginPasskeyCreateStart", password });
     if (!start.ok) throw new Error(start.error);
     const created = await passkeyRegistration(start.data.options);
+    // A lock (or another account) while the authenticator asked: this enrollment belonged to the session before.
+    if (asked !== sessionNow()) return void (Object.assign(ui, { busy: false, busyLabel: undefined }), render());
     await passkeyRequest({ type: "loginPasskeyAdd", token: start.data.token, name, ...created });
   } catch (e) {
     Object.assign(ui, { busy: false, busyLabel: undefined, error: (e as Error).message });
@@ -513,7 +516,7 @@ function loginPasskeySection(): Child {
       pk.adding
         ? form(
             (f) => void addLoginPasskey(value(f, "name").trim() || "Warren", value(f, "password")),
-            h("input", { name: "name", type: "text", maxlength: 50, autocomplete: "off", value: "Warren", "aria-label": t("name"), placeholder: t("name") }),
+            h("input", { name: "name", type: "text", maxLength: 50, autocomplete: "off", value: "Warren", "aria-label": t("name"), placeholder: t("name") }),
             Object.assign(passwordInput(), { name: "password" }),
             h("button", { type: "submit", class: "btn tonal small", disabled: ui.busy }, t("add")),
           )
