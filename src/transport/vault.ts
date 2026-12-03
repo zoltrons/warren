@@ -149,6 +149,11 @@ export async function uploadSendFile(base: string, token: string, sendId: string
   await call(base, "POST", `/api/sends/${encodeURIComponent(sendId)}/file/${encodeURIComponent(fileId)}`, { token, data, signal: uploadTimeout() });
 }
 
+/** The send as the server has it now: an edit merges with this, not with a cache another client may have outdated. */
+export async function getSend(base: string, token: string, id: string): Promise<Record<string, unknown>> {
+  return parse(record, await call(base, "GET", `/api/sends/${encodeURIComponent(id)}`, { token }));
+}
+
 export async function updateSend(base: string, token: string, id: string, send: Record<string, unknown>): Promise<Record<string, unknown>> {
   return parse(record, await call(base, "PUT", `/api/sends/${encodeURIComponent(id)}`, { token, json: send }));
 }

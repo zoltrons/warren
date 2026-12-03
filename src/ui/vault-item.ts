@@ -14,7 +14,7 @@ import { qrSvg } from "./qr.ts";
 import { type Json, type Ctx, st, timers, TOTP_SOON, REPROMPT_CHECK_MS, stopRepromptWatch, str, obj, webUrl, tile, toast, copy, iconButton, copyButton, errorBox, topBar, spacer, sectionTitle, progress, type MenuItem, menu, copyOnClick, actOnClick, charKind, refreshPageMatches, open, colorize, section } from "./vault-shared.ts";
 import { TYPE_LABEL, fill } from "./vault-list.ts";
 import { startEdit, uriMatchLabel } from "./vault-edit.ts";
-import { writableCollections, writableOrgs } from "./vault-tools.ts";
+import { collectionName, writableCollections, writableOrgs } from "./vault-tools.ts";
 
 // ---------- item types ----------
 
@@ -656,7 +656,7 @@ export function itemView(ctx: Ctx, id: string): HTMLElement {
   const folder = st.list?.folders.find((f) => f.id === item.folderId);
   const attachments = Array.isArray(item.attachments) ? (item.attachments as Json[]) : [];
   const org = st.list?.organizations?.find((o) => o.id === item.organizationId);
-  const collections = (Array.isArray(item.collectionIds) ? (item.collectionIds as string[]) : []).map((c) => st.list?.collections?.find((x) => x.id === c)?.name).filter(Boolean);
+  const collections = (Array.isArray(item.collectionIds) ? (item.collectionIds as string[]) : []).map((c) => st.list?.collections?.find((x) => x.id === c)).filter((c) => c !== undefined).map(collectionName).filter(Boolean);
   const date = (v: unknown) => (typeof v === "string" && v ? when(v) : "");
   const confirm = st.confirmDelete > 0 && st.armed === "item";
   const password = type === 1 ? str(data.password) : "";

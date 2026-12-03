@@ -1,7 +1,7 @@
 // Identity endpoints (mirrors vaultwarden src/api/identity.rs, see upstream-map.yaml).
 import { CLIENT_NAME, DEVICE_NAME, DEVICE_TYPE, TWO_FACTOR } from "../shared/constants.ts";
 import type { KdfParams, TwoFactorChallenge } from "../shared/messages.ts";
-import { arr, bool, ci, literal, num, obj, opt, parse, str, u32 } from "../shared/validate.ts";
+import { arr, bool, ci, literal, num, obj, opt, parse, record, str, u32 } from "../shared/validate.ts";
 import { ApiError, call } from "./http.ts";
 
 // PBKDF2 or Argon2id, and whole numbers the crypto core's u32 parameters hold: anything else is refused here,
@@ -33,6 +33,8 @@ const tokenResponse = obj({
   KdfMemory: opt(u32),
   KdfParallelism: opt(u32),
   TwoFactorToken: opt(str),
+  /** A passkey login with a PRF key set (Vaultwarden after 1.37.5): what opens the vault instead of the master key. */
+  UserDecryptionOptions: opt(obj({ WebAuthnPrfOption: opt(obj({ EncryptedPrivateKey: str, EncryptedUserKey: str })) })),
 });
 export type TokenResponse = ReturnType<typeof tokenResponse>;
 
@@ -127,6 +129,48 @@ export async function passwordToken(base: string, g: PasswordGrant): Promise<Tok
 /** SSO: redeems the code Vaultwarden handed to `redirectUri` (PKCE). */
 export async function authorizationCodeToken(base: string, code: string, verifier: string, redirectUri: string, deviceId: string): Promise<TokenResponse> {
   return grant(base, { grant_type: "authorization_code", code, code_verifier: verifier, redirect_uri: redirectUri, ...deviceForm(deviceId) });
+}
+
+// ---------- Log in with a passkey (vaultwarden src/api/core/webauthn_login.rs) ----------
+
+/** WebAuthn options as the server's JSON (base64url buffers) and the signed state `token` the next call returns. */
+const passkeyOptions = obj({ options: record, token: str });
+export type PasskeyOptions = ReturnType<typeof passkeyOptions>;
+
+/** Anonymous: a discoverable-credential challenge for the `webauthn` grant. */
+export async function passkeyLoginOptions(base: string): Promise<PasskeyOptions> {
+  return parse(passkeyOptions, await call(base, "GET", "/identity/accounts/webauthn/assertion-options"));
+}
+
+/** The `webauthn` grant: `deviceResponse` is the assertion as JSON (never its PRF results). */
+export async function passkeyToken(base: string, token: string, deviceResponse: string, deviceId: string): Promise<TokenResponse> {
+  return grant(base, { grant_type: "webauthn", token, deviceResponse, ...deviceForm(deviceId) });
+}
+
+/** The account's login passkeys; `prfStatus` 0 = can open the vault, 1 = could (no key set), 2 = can't. */
+const loginPasskey = obj({ id: str, name: str, prfStatus: num });
+export type LoginPasskeyInfo = ReturnType<typeof loginPasskey>;
+
+export async function loginPasskeys(base: string, token: string): Promise<LoginPasskeyInfo[]> {
+  return parse(obj({ data: arr(loginPasskey) }), await call(base, "GET", "/api/webauthn", { token })).data;
+}
+
+export async function loginPasskeyCreateOptions(base: string, token: string, masterPasswordHash: string): Promise<PasskeyOptions> {
+  return parse(passkeyOptions, await call(base, "POST", "/api/webauthn/attestation-options", { token, json: { masterPasswordHash } }));
+}
+
+export interface PasskeyKeySet {
+  encryptedUserKey: string;
+  encryptedPublicKey: string;
+  encryptedPrivateKey: string;
+}
+
+export async function addLoginPasskey(base: string, token: string, r: { token: string; deviceResponse: unknown; name: string; keys: PasskeyKeySet }): Promise<void> {
+  await call(base, "POST", "/api/webauthn", { token, json: { deviceResponse: r.deviceResponse, name: r.name, token: r.token, supportsPrf: true, ...r.keys } });
+}
+
+export async function removeLoginPasskey(base: string, token: string, id: string, masterPasswordHash: string): Promise<void> {
+  await call(base, "POST", `/api/webauthn/${encodeURIComponent(id)}/delete`, { token, json: { masterPasswordHash } });
 }
 
 /** Errors unless Vaultwarden has SSO turned on. */

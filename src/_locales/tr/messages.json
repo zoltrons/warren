@@ -1322,6 +1322,9 @@
   "collections": {
     "message": "Koleksiyonlar"
   },
+  "myItems": {
+    "message": "Öğelerim"
+  },
   "owner": {
     "message": "Sahip"
   },
@@ -2827,5 +2830,70 @@
   },
   "signupUsernamesOffHint": {
     "message": "Yalnızca formdaki değerler önerilir"
+  },
+  "logInWithPasskey": {
+    "message": "Passkey ile giriş yap"
+  },
+  "passkeyLoginUnavailable": {
+    "message": "Tarayıcı bu sunucu için passkey'i reddetti ($p1$). Sunucu adresinin IP değil, alan adı olması gerekir.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "passkeyNoPrf": {
+    "message": "Bu passkey kasayı açamaz: kimlik doğrulayıcısında PRF desteği yok. Destekleyen birini kullanın (Touch ID, Windows Hello, telefon, çoğu yeni güvenlik anahtarı)."
+  },
+  "loginPasskeys": {
+    "message": "Passkey ile giriş"
+  },
+  "loginPasskeysHint": {
+    "message": "Passkey, ana parola olmadan giriş yapar ve kasayı açar. En fazla 5 tane; sunucu yöneticisinin Warren'a izin vermesi gerekir (PASSKEY_LOGIN_EXTRA_ORIGINS)."
+  },
+  "loginPasskeyUnlocks": {
+    "message": "Giriş yapar ve kasayı açar"
+  },
+  "loginPasskeyNoUnlock": {
+    "message": "Yalnızca giriş yapar: başka yerde şifrelemesiz eklenmiş"
+  },
+  "removeLoginPasskey": {
+    "message": "$p1$ kaldır",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "addLoginPasskey": {
+    "message": "Passkey ekle"
+  },
+  "errPasskeyOrigin": {
+    "message": "Sunucu her passkey'i reddediyorsa yöneticisi $p1$ adresini PASSKEY_LOGIN_EXTRA_ORIGINS'e eklemelidir.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errPasskeyCannotUnlock": {
+    "message": "Bu passkey şifrelemesiz eklenmiş, kasayı açamaz. Ana parolayla giriş yapın, sonra passkey'i Ayarlar'dan yeniden ekleyin."
+  },
+  "errPasskeyLoginMissing": {
+    "message": "Bu sunucuda henüz passkey ile giriş yok: Vaultwarden 1.37.5 sonrasında ekliyor."
+  },
+  "errPasskeyOtherSite": {
+    "message": "Sunucu başka bir sitenin passkey'ini istedi ($p1$): Warren yalnızca sunucunun kendisininkini kullanır.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errPasskeyServerChanged": {
+    "message": "Passkey sorulurken sunucu değişti: yeniden deneyin."
+  },
+  "errSendAccessChanged": {
+    "message": "Bu Send'in erişimi başka bir uygulamada değişti: yeniden açıp tekrar deneyin."
   }
 }

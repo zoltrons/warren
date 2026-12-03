@@ -179,6 +179,55 @@ fn prf_user_key(prf_b64: &str, protected_user_key: &str) -> Result<SymmetricCryp
     SymmetricCryptoKey::try_from(&BitwardenLegacyKeyBytes::from(bytes)).map_err(err)
 }
 
+// ---------- Log in with a passkey (Vaultwarden's WebAuthn credentials) ----------
+
+/// The key set that lets a passkey's PRF output open the vault, as the SDK's `RotateableKeySet`: a fresh RSA-2048
+/// pair whose public half wraps the user key (`encryptedUserKey`) and is itself wrapped by the user key
+/// (`encryptedPublicKey`, for key rotation), and whose private half is wrapped by the PRF key
+/// (`encryptedPrivateKey`).
+pub fn passkey_key_set(prf_b64: &str) -> Result<String> {
+    let prf = STANDARD.decode(prf_b64).map_err(err)?;
+    let prf_key = derive_symmetric_key_from_prf(&prf).map_err(|_| "invalid PRF output")?;
+    let pair = PrivateKey::make(PublicKeyEncryptionAlgorithm::RsaOaepSha1);
+    with_session(|s| {
+        #[allow(deprecated)]
+        // Vaultwarden's passkey key sets are unsigned RSA-OAEP-SHA1, like the SDK's
+        let user_key = UnsignedSharedKey::encapsulate_key_unsigned(&s.user, &pair.to_public_key())
+            .map_err(err)?;
+        let public = pair.to_public_key().to_der().map_err(err)?;
+        let private = pair.to_der().map_err(err)?;
+        Ok(serde_json::json!({
+            "encryptedUserKey": user_key.to_string(),
+            "encryptedPublicKey": public.encrypt_with_key(&s.user).map_err(err)?.to_string(),
+            "encryptedPrivateKey": private.encrypt_with_key(&prf_key).map_err(err)?.to_string(),
+        })
+        .to_string())
+    })
+}
+
+/// Opens the session from a passkey login: the PRF key unwraps the key set's private key, which unwraps the user
+/// key (the login response's `WebAuthnPrfOption`). `account_keys` as in `open_session`.
+pub fn unlock_with_passkey(
+    prf_b64: &str,
+    encrypted_private_key: &str,
+    encrypted_user_key: &str,
+    account_keys: Option<&str>,
+) -> Result<()> {
+    let prf = STANDARD.decode(prf_b64).map_err(err)?;
+    let prf_key = derive_symmetric_key_from_prf(&prf).map_err(|_| "invalid PRF output")?;
+    let der: Vec<u8> = EncString::from_str(encrypted_private_key)
+        .map_err(err)?
+        .decrypt_with_key(&prf_key)
+        .map_err(err)?;
+    let private = PrivateKey::from_der(&Pkcs8PrivateKeyBytes::from(der)).map_err(err)?;
+    #[allow(deprecated)]
+    let user = UnsignedSharedKey::from_str(encrypted_user_key)
+        .map_err(err)?
+        .decapsulate_key_unsigned(&private)
+        .map_err(err)?;
+    open_session(user, account_keys)
+}
+
 // ---------- Log in with device (Bitwarden auth requests) ----------
 
 thread_local! {

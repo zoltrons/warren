@@ -157,6 +157,20 @@ freed rather than zeroed in place.
     Biometric unlock uses WebAuthn's PRF extension with `userVerification: "required"`, an RP ID of the
     extension origin and a random salt, and refuses authenticators without PRF instead of degrading to
     "biometrics as a UI gate".
+    Log in with a passkey (Vaultwarden after 1.37.5) is the server's `webauthn` grant: the RP ID is the server's
+    domain, which the popup may claim through its host permission (Chromium 122+), and the server accepts the
+    assertion only from an origin its admin listed in `PASSKEY_LOGIN_EXTRA_ORIGINS`. Warren may claim every host it
+    reaches, so options naming any RP ID but the server's own hostname are refused (`ownRp`, `account.ts`), and a
+    login assertion goes only to the server that issued its challenge. It opens the vault only with a
+    passkey's PRF output (`userVerification: "required"`, the Bitwarden salt SHA-256("passwordless-login")): that
+    output goes from the popup to the crypto worker and is never sent anywhere; the assertion sent to the server is
+    rebuilt field by field without the extension results, at the message boundary too (`passkeyAssertion` and
+    `passkeyAttestation` in `messages.ts`). The worker unwraps the
+    passkey's key set as the SDK's `RotateableKeySet` (RSA private key under the PRF key, user key under its public
+    key, `unlock_with_passkey` in `api.rs`) and ends in `completeLogin` like every other login. A passkey without a key
+    set is refused, not half-logged in. Adding one asks for the master password (the server checks its hash) and
+    stores only the wrapped key set on the server; adding and removing one take the lock epoch before the unlocked
+    check and send nothing after a lock.
     The popup follows the same rule on screen: a screen change lands a frame later (a view transition), so each
     render carries a sequence number and a change a newer render (a lock) overtook is dropped instead of drawing
     the vault over the lock screen (`render` in `src/ui/popup.ts`). A lock or login screen never animates.

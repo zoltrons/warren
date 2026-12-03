@@ -128,6 +128,29 @@ pub fn unlock_with_prf(
     .map_err(js)
 }
 
+/// A passkey's key set for its PRF output (base64): `{"encryptedUserKey", "encryptedPublicKey", "encryptedPrivateKey"}`.
+#[wasm_bindgen(js_name = passkeyKeySet)]
+pub fn passkey_key_set(prf_b64: &str) -> Result<String, JsError> {
+    api::passkey_key_set(prf_b64).map_err(js)
+}
+
+/// Opens the session from a passkey login's PRF output and the server's `WebAuthnPrfOption`.
+#[wasm_bindgen(js_name = unlockWithPasskey)]
+pub fn unlock_with_passkey(
+    prf_b64: &str,
+    encrypted_private_key: &str,
+    encrypted_user_key: &str,
+    account_keys: Option<String>,
+) -> Result<(), JsError> {
+    api::unlock_with_passkey(
+        prf_b64,
+        encrypted_private_key,
+        encrypted_user_key,
+        account_keys.as_deref(),
+    )
+    .map_err(js)
+}
+
 /// Log in with device: a new RSA-2048 key pair, kept for the request. Returns `{"publicKey", "fingerprint"}`.
 #[wasm_bindgen(js_name = authRequestCreate)]
 pub fn auth_request_create(email: &str) -> Result<String, JsError> {

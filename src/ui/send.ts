@@ -27,6 +27,11 @@ interface Draft {
   maxAccess: string;
   /** Edit: the send currently has an access password. */
   originalHasPassword: boolean;
+  /**
+   * Edit: the fields as opened. Only the ones changed are sent; the rest come from the server's copy at save time, so
+   * a limit or a disable another app set meanwhile is not undone by an untouched field.
+   */
+  orig?: Pick<Draft, "maxAccess" | "disabled" | "text" | "hidden">;
   /** Edit: remove the access password (PUT /sends/{id}/remove-password). */
   removePassword: boolean;
 }
@@ -115,6 +120,7 @@ async function editSend(ctx: Ctx, item: SendItem) {
       return ctx.rerender();
     }
   }
+  d.orig = { maxAccess: d.maxAccess, disabled: d.disabled, text: d.text, hidden: d.hidden };
   sd.draft = d;
   ctx.rerender();
 }
@@ -193,27 +199,22 @@ async function create(ctx: Ctx, d: Draft) {
     name: d.name.trim(),
     ...(d.password ? { password: d.password } : {}),
     ...(d.days ? { deletionDate: new Date(Date.now() + d.days * 86_400_000).toISOString() } : {}),
-    maxAccessCount: d.maxAccess ? Number(d.maxAccess) : null,
-    disabled: d.disabled,
+    ...(d.orig?.maxAccess === d.maxAccess ? {} : { maxAccessCount: d.maxAccess ? Number(d.maxAccess) : null }),
+    ...(d.orig?.disabled === d.disabled ? {} : { disabled: d.disabled }),
   };
+  const textEdit = { ...(d.orig?.text !== d.text ? { text: d.text } : {}), ...(d.orig?.hidden !== d.hidden ? { hidden: d.hidden } : {}) };
   const body = d.id
-    ? { id: d.id, ...common, ...(d.kind === "text" ? { text: { text: d.text, hidden: d.hidden } } : {}) }
+    ? { id: d.id, ...common, ...(d.kind === "text" && Object.keys(textEdit).length ? { text: textEdit } : {}) }
     : { ...common, ...(d.kind === "text" ? { text: { text: d.text, hidden: d.hidden } } : {}), hideEmail: d.hideEmail };
   const asked = sessionNow();
   const file = !d.id && d.kind === "file" && d.file ? { name: d.file.name, data: new Uint8Array(await d.file.arrayBuffer()).toBase64() } : undefined;
   // A lock or another account while the file was read: this send was meant for the session before.
   if (asked !== sessionNow()) return void ((sd.busy = false), ctx.rerender());
   const before = new Set((sd.list ?? []).map((s) => s.id));
-  const r = await send<SendItem[]>({ type: "saveSend", send: body, ...(file ? { file } : {}) });
+  const r = await send<SendItem[]>({ type: "saveSend", send: body, ...(file ? { file } : {}), ...(d.id && d.removePassword ? { removePassword: true } : {}) });
   if (!r.ok) return ((sd.busy = false), (sd.error = r.error), ctx.rerender());
-  let next = r.data;
-  if (d.id && d.removePassword) {
-    const removed = await send<SendItem[]>({ type: "removeSendPassword", id: d.id });
-    if (!removed.ok) return ((sd.busy = false), (sd.error = removed.error), ctx.rerender());
-    next = removed.data;
-  }
   sd.busy = false;
-  sd.list = next;
+  sd.list = r.data;
   sd.draft = undefined;
   const created = r.data.find((s) => !before.has(s.id));
   if (created) await copy(ctx, created.link).catch(() => toast(ctx, t("saved")));

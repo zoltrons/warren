@@ -19,6 +19,12 @@ import {
   PENDING_ALARM,
   removeBiometric,
   setBiometric,
+  loginPasskeyAdd,
+  loginPasskeyCreateStart,
+  loginPasskeyList,
+  loginPasskeyRemove,
+  passkeyLogin,
+  passkeyLoginStart,
   setPin,
   startDeviceLogin,
   startSso,
@@ -58,7 +64,7 @@ import { ensurePasskeyScripts, onPasskeyPort, onWindowRemoved, passkeyDecision, 
 import { startFieldPicker, takeFieldPick } from "./picker.ts";
 import { AUTOFILL_COMMAND, autofillFromGesture, fillShownTab, onContextMenu, pageMatches, readPageLogin, resumeFill, updateTabUi } from "./autofill.ts";
 import { generateAlias, getAliasSettings, saveAliasSettings } from "./alias.ts";
-import { archive, addAttachment, breachEmails, deleteAttachment, moveToOrg, setCollections, addGeneratorHistory, CLIPBOARD_ALARM, downloadAttachment, exportVault, importVault, clearClipboard, clearGeneratorHistory, deleteFolder, generatorHistory, isUnlocked, deleteSend, getSend, purge, removeSendPassword, restore, saveFolder, scheduleClipboardClear, list as vaultList, requireUnlocked, save, saveSend, sendList, sync, trash } from "./vault.ts";
+import { archive, addAttachment, breachEmails, deleteAttachment, moveToOrg, setCollections, addGeneratorHistory, CLIPBOARD_ALARM, downloadAttachment, exportVault, importVault, clearClipboard, clearGeneratorHistory, deleteFolder, generatorHistory, isUnlocked, deleteSend, getSend, purge, restore, saveFolder, scheduleClipboardClear, list as vaultList, requireUnlocked, save, saveSend, sendList, sync, trash } from "./vault.ts";
 
 async function getState(): Promise<State> {
   const [server, account, session, settings, syncedAt, bio] = await Promise.all([
@@ -157,8 +163,7 @@ async function handle(req: Request): Promise<unknown> {
     case "sendList":
     case "getSend":
     case "saveSend":
-    case "deleteSend":
-    case "removeSendPassword": {
+    case "deleteSend": {
       await requireUnlocked();
       if (!(req.type === "vaultList" && req.passive)) await touchAutoLock();
       if (req.type === "vaultList") return vaultList();
@@ -199,9 +204,8 @@ async function handle(req: Request): Promise<unknown> {
       if (req.type === "setWordlist") return setWordlist(req.text);
       if (req.type === "sendList") return sendList();
       if (req.type === "getSend") return getSend(req.id);
-      if (req.type === "saveSend") return saveSend(req.send, req.file);
+      if (req.type === "saveSend") return saveSend(req.send, req.file, req.removePassword);
       if (req.type === "deleteSend") return deleteSend(req.id);
-      if (req.type === "removeSendPassword") return removeSendPassword(req.id);
       return coreCall({ op: "generate", options: await withWordlist(req.options) });
     }
     case "totp": {
@@ -270,6 +274,25 @@ async function handle(req: Request): Promise<unknown> {
     case "deviceLoginCheck":
       await checkDeviceLogin();
       break;
+    case "passkeyLoginStart":
+      return passkeyLoginStart();
+    case "passkeyLogin":
+      await passkeyLogin(req.server, req.token, req.deviceResponse, req.prf);
+      break;
+    case "loginPasskeys":
+    case "loginPasskeyCreateStart":
+    case "loginPasskeyAdd":
+    case "loginPasskeyRemove": {
+      const epoch = lockEpoch();
+      await requireUnlocked();
+      await touchAutoLock();
+      if (req.type === "loginPasskeyCreateStart") return loginPasskeyCreateStart(req.password);
+      if (req.type === "loginPasskeys") return loginPasskeyList();
+      if (req.type === "loginPasskeyAdd") await loginPasskeyAdd(epoch, req.token, req.deviceResponse, req.name, req.prf);
+      else await loginPasskeyRemove(epoch, req.id, req.password);
+      // Done on the server: a list that fails now must not report the change as failed (a retry would add another).
+      return loginPasskeyList().catch(() => null);
+    }
     case "loginRequests":
       await requireUnlocked();
       return loginRequests();

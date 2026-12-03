@@ -49,6 +49,15 @@ export type Request =
   | { type: "deviceLogin"; email: string }
   /** Polled while the request waits; finishes the login once another device approved it. */
   | { type: "deviceLoginCheck" }
+  /** Log in with a passkey: the server's challenge (`PasskeyOptions`), then its assertion with the PRF output. */
+  | { type: "passkeyLoginStart" }
+  /** `server`: the one passkeyLoginStart named; the assertion goes only there. */
+  | { type: "passkeyLogin"; server: string; token: string; deviceResponse: PasskeyAssertion; prf: string }
+  /** The account's login passkeys (`LoginPasskeyInfo[]`, also the answer of add and remove). */
+  | { type: "loginPasskeys" }
+  | { type: "loginPasskeyCreateStart"; password: string }
+  | { type: "loginPasskeyAdd"; token: string; deviceResponse: PasskeyAttestation; name: string; prf: string }
+  | { type: "loginPasskeyRemove"; id: string; password: string }
   /** Pending login requests from other devices, with the fingerprint phrase each must show. */
   | { type: "loginRequests" }
   /** `fingerprint`: the phrase the user compared; approval is refused for a key that does not give it. */
@@ -163,10 +172,9 @@ export type Request =
   // Send
   | { type: "sendList" }
   | { type: "getSend"; id: string }
-  | { type: "saveSend"; send: Record<string, unknown>; file?: { name: string; data: string } }
+  | { type: "saveSend"; send: Record<string, unknown>; file?: { name: string; data: string }; removePassword?: boolean }
   | { type: "deleteSend"; id: string }
   /** Removes the access password of an existing send (PUT /api/sends/{id}/remove-password). */
-  | { type: "removeSendPassword"; id: string }
   // passkeys: the approval window opened for a website request
   | { type: "passkeyPrompt"; id: string }
   /** `replace`: the user confirmed that a new passkey takes the place of the one `itemId` holds. */
@@ -197,6 +205,15 @@ const collectionIds: Validator<string[]> = (v, p) => {
   return [...new Set(ids)];
 };
 
+// A login passkey's WebAuthn response (base64url fields), rebuilt from these alone: nothing else the caller put in
+// it (the PRF results of toJSON's clientExtensionResults) can reach the server.
+const b64u = capped(16 * 1024);
+const passkeyCredential = { id: b64u, rawId: b64u, type: literal("public-key") };
+const passkeyAssertion = obj({ ...passkeyCredential, response: obj({ authenticatorData: b64u, clientDataJSON: b64u, signature: b64u, userHandle: opt(b64u) }) });
+const passkeyAttestation = obj({ ...passkeyCredential, response: obj({ attestationObject: capped(64 * 1024), clientDataJSON: b64u }) });
+export type PasskeyAssertion = ReturnType<typeof passkeyAssertion>;
+export type PasskeyAttestation = ReturnType<typeof passkeyAttestation>;
+
 const requestValidators: { [K in Request["type"]]: Validator<Extract<Request, { type: K }>> } = {
   getState: obj({ type: literal("getState"), passive: opt(bool) }),
   setServer: obj({ type: literal("setServer"), url: str }),
@@ -207,6 +224,12 @@ const requestValidators: { [K in Request["type"]]: Validator<Extract<Request, { 
   twoFactorCancel: obj({ type: literal("twoFactorCancel") }),
   ssoStart: obj({ type: literal("ssoStart") }),
   deviceLogin: obj({ type: literal("deviceLogin"), email: str }),
+  passkeyLoginStart: obj({ type: literal("passkeyLoginStart") }),
+  passkeyLogin: obj({ type: literal("passkeyLogin"), server: capped(2048), token: capped(16 * 1024), deviceResponse: passkeyAssertion, prf: capped(128) }),
+  loginPasskeys: obj({ type: literal("loginPasskeys") }),
+  loginPasskeyCreateStart: obj({ type: literal("loginPasskeyCreateStart"), password: str }),
+  loginPasskeyAdd: obj({ type: literal("loginPasskeyAdd"), token: capped(16 * 1024), deviceResponse: passkeyAttestation, name: capped(50), prf: capped(128) }),
+  loginPasskeyRemove: obj({ type: literal("loginPasskeyRemove"), id: str, password: str }),
   deviceLoginCheck: obj({ type: literal("deviceLoginCheck") }),
   loginRequests: obj({ type: literal("loginRequests") }),
   answerLoginRequest: obj({ type: literal("answerLoginRequest"), id: secret, approve: bool, fingerprint: capped(256) }),
@@ -324,14 +347,13 @@ const requestValidators: { [K in Request["type"]]: Validator<Extract<Request, { 
   sendList: obj({ type: literal("sendList") }),
   getSend: obj({ type: literal("getSend"), id: str }),
   saveSend: (v, p) => {
-    const s = obj({ type: literal("saveSend"), send: record, file: opt(obj({ name: str, data: str })) })(v, p);
+    const s = obj({ type: literal("saveSend"), send: record, file: opt(obj({ name: str, data: str })), removePassword: opt(bool) })(v, p);
     if (typeof s.send.name !== "string" || !s.send.name.trim()) throw new ValidationError("send.name: required");
     // An edit (id) changes the stored send; a file send's content cannot change.
     if (s.send.id !== undefined && (typeof s.send.id !== "string" || s.file)) throw new ValidationError("send.id: invalid edit");
     return s;
   },
   deleteSend: obj({ type: literal("deleteSend"), id: str }),
-  removeSendPassword: obj({ type: literal("removeSendPassword"), id: str }),
   setDefaultManager: obj({ type: literal("setDefaultManager"), enabled: bool }),
   passkeyPrompt: obj({ type: literal("passkeyPrompt"), id: str }),
   passkeyDecision: obj({ type: literal("passkeyDecision"), id: str, action: literal("use", "fallback"), itemId: opt(str), credentialId: opt(str), replace: opt(bool) }),
@@ -495,6 +517,8 @@ export interface Collection extends Folder {
   organizationId: string;
   /** The user may not add items to it or take them out. */
   readOnly: boolean;
+  /** The user's own "My Items" collection of the organization (shown under that label, not its stored name). */
+  myItems?: true;
 }
 
 /** The server's answer for a list of e-mail addresses; `stopped` when it failed or throttled part-way. */
@@ -617,6 +641,10 @@ export type CoreRequest =
   // log in with device (auth requests): RSA key pair here, user key wrapped for / by the other device
   | { op: "authRequestCreate"; email: string }
   | { op: "authRequestUnlock"; key: string; encryptedPrivateKey?: string }
+  /** A login passkey's key set for its PRF output (`PasskeyKeySet`). */
+  | { op: "passkeyKeySet"; prf: string }
+  /** Passkey login: the PRF output opens the key set (`WebAuthnPrfOption`), which opens the user key. */
+  | { op: "unlockPasskey"; prf: string; keySetPrivateKey: string; keySetUserKey: string; encryptedPrivateKey?: string }
   | { op: "authRequestApprove"; publicKey: string }
   | { op: "authRequestFingerprint"; email: string; publicKey: string }
   | { op: "emergencyView"; grantId: string; keyEncrypted: string; ciphers: unknown[] }
@@ -661,7 +689,8 @@ export type CoreRequest =
   // Send
   | { op: "listSends" }
   | { op: "getSend"; id: string }
-  | { op: "prepareSend"; send: Record<string, unknown> }
+  /** `current`: an edited send as the server has it now (encrypted), taken in before the merge. */
+  | { op: "prepareSend"; send: Record<string, unknown>; current?: Record<string, unknown>; open?: boolean }
   | { op: "encryptSendFile"; key: string; data: string }
   | { op: "upsertSend"; send: Record<string, unknown> }
   | { op: "removeSend"; id: string }
@@ -727,6 +756,8 @@ const coreValidators: { [K in CoreRequest["op"]]: Validator<Extract<CoreRequest,
   freeKey: obj({ op: literal("freeKey"), handle: num }),
   authRequestCreate: obj({ op: literal("authRequestCreate"), email: str }),
   authRequestUnlock: obj({ op: literal("authRequestUnlock"), key: str, encryptedPrivateKey: opt(str) }),
+  passkeyKeySet: obj({ op: literal("passkeyKeySet"), prf: str }),
+  unlockPasskey: obj({ op: literal("unlockPasskey"), prf: str, keySetPrivateKey: str, keySetUserKey: str, encryptedPrivateKey: opt(str) }),
   authRequestApprove: obj({ op: literal("authRequestApprove"), publicKey: str }),
   authRequestFingerprint: obj({ op: literal("authRequestFingerprint"), email: str, publicKey: str }),
   emergencyView: obj({ op: literal("emergencyView"), grantId: str, keyEncrypted: str, ciphers: arr(unknownValue) }),
@@ -768,7 +799,7 @@ const coreValidators: { [K in CoreRequest["op"]]: Validator<Extract<CoreRequest,
   encryptAttachment: obj({ op: literal("encryptAttachment"), cipherId: str, fileName: str, data: str }),
   listSends: obj({ op: literal("listSends") }),
   getSend: obj({ op: literal("getSend"), id: str }),
-  prepareSend: obj({ op: literal("prepareSend"), send: record }),
+  prepareSend: obj({ op: literal("prepareSend"), send: record, current: opt(record), open: opt(bool) }),
   encryptSendFile: obj({ op: literal("encryptSendFile"), key: str, data: str }),
   upsertSend: obj({ op: literal("upsertSend"), send: record }),
   removeSend: obj({ op: literal("removeSend"), id: str }),

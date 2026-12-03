@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Psl } from "../autofill/match.ts";
-import { loginMatch, passkeyAssert, passkeyCreate, sendEdit, summary } from "./vault.ts";
+import { loginMatch, passkeyAssert, passkeyCreate, sendEdit, summary, withAuthType } from "./vault.ts";
 
 test("a send edit replaces stored fields in any casing and never sends the stored password hash back", () => {
   const stored = { Id: "s", Key: "wrapped", Name: "old", Text: { Text: "old", Hidden: false }, Password: "server-hash" };
@@ -14,6 +14,26 @@ test("a send edit replaces stored fields in any casing and never sends the store
     text: { text: "new", hidden: true },
   });
   assert.deepEqual(sendEdit({ password: "server-hash", key: "k" }, { password: "typed" }), { key: "k", password: "typed" });
+  // Only Hide text changed: the stored text (another app may have just changed it) stays.
+  assert.deepEqual(sendEdit(stored, { id: "s", name: "old", text: { hidden: true } }).text, { text: "old", hidden: true });
+  assert.deepEqual(sendEdit({ ...stored, Text: { Text: "old", Hidden: true } }, { id: "s", name: "old", text: { text: "new" } }).text, { text: "new", hidden: true });
+});
+
+test("a send save carries the authType the server applies: typed password, else the server's own, else open", () => {
+  const at = (send: Record<string, unknown>, cur?: Record<string, unknown>) => withAuthType(send, cur).authType;
+  assert.equal(at({ name: "n" }), 2);
+  assert.equal(at({ name: "n", password: "typed" }), 1);
+  // A password added on edit to an open send: the stored authType 2 must not win.
+  assert.equal(at(sendEdit({ authType: 2, key: "k" }, { password: "typed" }), { authType: 2 }), 1);
+  assert.equal(at({ name: "n" }, { Password: "server-hash", authType: 1 }), 1);
+  assert.equal(at({ name: "n" }, { authType: 0, emails: "a@b.c" }), 0);
+  // Email verification without emails refuses every recipient: an edit must not open it.
+  assert.equal(at({ name: "n" }, { authType: 0, emails: null }), 0);
+  assert.equal(at({ name: "n" }, { Password: "server-hash" }), 1);
+  // Remove password on an edit: open, unless a new one was typed.
+  assert.equal(withAuthType({ name: "n" }, { Password: "server-hash", authType: 1 }, true).authType, 2);
+  assert.equal(withAuthType({ name: "n", password: "typed" }, { authType: 1 }, true).authType, 1);
+  assert.deepEqual(withAuthType({ AuthType: 2, password: "p" }), { password: "p", authType: 1 });
 });
 
 test("passkeys: the worker checks the RP ID against the origin before it signs or creates", async () => {
