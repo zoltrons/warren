@@ -2,6 +2,39 @@
 
 All notable changes to Warren. Versions match the `v*` release tags.
 
+## 0.1.1 — 2026-12-05
+
+### Security
+
+- Cipher, folder and Send decryption now matches field names using Unicode case folding (matching JavaScript) and
+  rejects duplicate-cased keys before reading blob data or folder names, so a compromised server cannot smuggle
+  unauthenticated plaintext fields.
+- Master-password re-prompt is now enforced on edits, organization moves, collection changes, trash/archive/delete and
+  attachment changes; if a grant expires while editing, the master-password screen opens without losing the draft.
+- Closed lock-epoch races in pending login saves, attachment downloads, vault exports, sync recovery, two-step retries
+  and inline passkey clicks; cleared the regex match cache on lock.
+- Hardened case-insensitive object lookups against prototype-chain properties, preserved hidden organization passwords
+  when a save omits `login`, rejected bare `https://`/`http://` `StartsWith` matches and empty/double-dot public
+  suffixes, and rejected invalid `kdfType` values in password-protected exports.
+
+### Changed
+
+- Replaced hand-written Base32 decoding, UUID v4 generation, CSPRNG sampling/shuffling and auth-request fingerprint
+  math in `core-wasm` with `data-encoding`, `uuid`, `rand` and `bitwarden_crypto::fingerprint` (already in the
+  dependency tree via `bitwarden-crypto`).
+- Faster large-vault matching, listing, security reports and CSV exports: indexed login URIs by registrable domain,
+  cached vault summaries and compiled regex patterns, parallelized deduplicated SHA-1 breach hashing, eliminated
+  quadratic scans in the autofill resolver, and avoided full popup DOM rebuilds when dismissing toasts.
+- Added property-based test suites in Rust (`proptest` dev-dependency) and TypeScript covering historical bug classes
+  and safety invariants.
+
+### Fixed
+
+- Biometric (WebAuthn PRF) unlock now preserves V2 (`XAes256Gcm`) user keys while continuing to open legacy V1 wrapped
+  keys.
+- `otpauth://` TOTP URIs with a `#fragment` now parse cleanly instead of failing Base32 decoding.
+- Page-load autofill skips any field carrying `autocomplete="new-password"`, including non-password inputs.
+
 ## 0.1.0 — 2026-12-03
 
 ### Added
