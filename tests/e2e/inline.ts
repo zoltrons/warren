@@ -743,8 +743,13 @@ await step("save bar: a re-prompt item is never offered an update from inside a 
   s.done();
   assert.equal(c?.login.password, "guard-pass");
   const id = saved.data.items.find((i: { name: string }) => i.name === "Guarded login").id;
-  await page.evaluate((id) => chrome.runtime.sendMessage({ type: "deleteItem", id }), id);
-  await page.evaluate((id) => chrome.runtime.sendMessage({ type: "purgeItem", id }), id);
+  const blocked = await page.evaluate((id) => chrome.runtime.sendMessage({ type: "deleteItem", id }), id);
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.code, "reprompt");
+  const granted = await page.evaluate(({ id, password }) => chrome.runtime.sendMessage({ type: "confirmReprompt", id, password }), { id, password: vaultUser.password });
+  assert.equal(granted.ok, true);
+  assert.equal((await page.evaluate((id) => chrome.runtime.sendMessage({ type: "deleteItem", id }), id)).ok, true);
+  assert.equal((await page.evaluate((id) => chrome.runtime.sendMessage({ type: "purgeItem", id }), id)).ok, true);
 });
 
 await step("save bar: change-password form offers the new password, not the current one", async () => {
