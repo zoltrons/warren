@@ -69,7 +69,7 @@ let dismissed: HTMLInputElement | undefined;
  * the page cannot read this; a menu the page frames itself does not have it and is refused.
  * (crypto.getRandomValues, not randomUUID: content scripts also run on plain-http pages.)
  */
-const nonce = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+const nonce = crypto.getRandomValues(new Uint8Array(16)).toHex();
 /** Focus generation: an in-flight open() must not reopen the menu after a newer focus or close. */
 let gen = 0;
 /** Last login field focused, also when the menu had nothing to offer: a later passkey request reopens it. */
@@ -208,7 +208,7 @@ async function show(el: HTMLInputElement, mine: number, details: ReturnType<type
   if (window !== top && (box.bottom + 4 + height > innerHeight || innerWidth < 300)) {
     const mine2 = gen;
     // Only a frame right under the top one: its parent is the top frame, which reads the token's sender.
-    const token = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const token = crypto.getRandomValues(new Uint8Array(16)).toHex();
     if (parent === top) parent.postMessage({ warrenFrame: token }, "*");
     const shown = parent === top && ((await toTop({ op: "show", token, rect: { x: box.left, y: box.top, w: box.width, h: box.height }, height })) as { data?: unknown } | undefined)?.data === true;
     if (mine2 !== gen || active() !== el) return void (shown && toTop({ op: "hide" }));

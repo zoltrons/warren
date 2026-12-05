@@ -1,5 +1,6 @@
 // Forwarder request shaping: the URLs, auth headers and bodies the official clients send, and the
 // fields they read back. Ported from clients libs/tools/generator/core/src/integration/*.spec.ts.
+import "./uint8-polyfill.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {

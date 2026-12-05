@@ -91,7 +91,11 @@ impl FieldDetails {
     }
 
     pub fn has_autocomplete(&self, token: &str) -> bool {
-        self.autocomplete_tokens().iter().any(|t| t == token)
+        self.autocomplete_type
+            .as_deref()
+            .unwrap_or("")
+            .split_whitespace()
+            .any(|t| t.eq_ignore_ascii_case(token))
     }
 
     pub fn is_password(&self) -> bool {

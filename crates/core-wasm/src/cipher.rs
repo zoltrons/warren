@@ -58,13 +58,21 @@ const PLAIN_KEYS: &[&str] = &[
     "key",
 ];
 
-fn get_ci<'a>(obj: &'a Map<String, Value>, name: &str) -> Option<&'a Value> {
-    obj.iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case(name))
-        .map(|(_, v)| v)
+/// Unicode case-insensitive equality matching JS `String.prototype.toLowerCase()`
+/// (with a zero-allocation ASCII fast path).
+pub(crate) fn eq_ci(a: &str, b: &str) -> bool {
+    if a.is_ascii() && b.is_ascii() {
+        a.eq_ignore_ascii_case(b)
+    } else {
+        a.to_lowercase() == b.to_lowercase()
+    }
 }
 
-fn str_ci<'a>(obj: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
+pub(crate) fn get_ci<'a>(obj: &'a Map<String, Value>, name: &str) -> Option<&'a Value> {
+    obj.iter().find(|(k, _)| eq_ci(k, name)).map(|(_, v)| v)
+}
+
+pub(crate) fn str_ci<'a>(obj: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
     get_ci(obj, name)
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
@@ -102,7 +110,7 @@ fn walk(v: &mut Value, f: &mut Leaf) -> Result<()> {
         Value::Array(items) => items.iter_mut().try_for_each(|i| walk(i, f))?,
         Value::Object(obj) => {
             for (k, child) in obj.iter_mut() {
-                if !PLAIN_KEYS.iter().any(|p| k.eq_ignore_ascii_case(p)) {
+                if !PLAIN_KEYS.iter().any(|p| eq_ci(k, p)) {
                     walk(child, f)?;
                 }
             }
@@ -114,17 +122,14 @@ fn walk(v: &mut Value, f: &mut Leaf) -> Result<()> {
 
 fn apply(obj: &mut Map<String, Value>, f: &mut Leaf) -> Result<()> {
     for (k, v) in obj.iter_mut() {
-        let k = k.to_ascii_lowercase();
+        let k = k.to_lowercase();
         if k == "name" || k == "notes" || CONTAINERS.contains(&k.as_str()) {
             walk(v, f)?;
         } else if k == "attachments"
             && let Value::Array(items) = v
         {
             for a in items.iter_mut().filter_map(Value::as_object_mut) {
-                if let Some((_, name)) = a
-                    .iter_mut()
-                    .find(|(k, _)| k.eq_ignore_ascii_case("fileName"))
-                {
+                if let Some((_, name)) = a.iter_mut().find(|(k, _)| eq_ci(k, "fileName")) {
                     walk(name, f)?;
                 }
             }
@@ -146,7 +151,7 @@ fn decrypt_str(key: &SymmetricCryptoKey, s: &str) -> Result<Option<String>> {
 
 /// Refuses an object holding one name twice in different case (`login` and `Login`), at any depth: this code and
 /// the TypeScript `ci` helper may each pick another one, so what was checked here would not be what is used.
-fn unique_keys(v: &Value) -> Result<()> {
+pub(crate) fn unique_keys(v: &Value) -> Result<()> {
     match v {
         Value::Object(m) => {
             let mut seen = std::collections::HashSet::new();
@@ -164,23 +169,22 @@ fn unique_keys(v: &Value) -> Result<()> {
 }
 
 pub fn decrypt(s: &Session, cipher: &mut Value) -> Result<()> {
+    unique_keys(cipher)?;
     let obj = cipher.as_object_mut().ok_or("cipher is not an object")?;
     // `data` is Vaultwarden's legacy duplicate of the typed fields, or, for a blob-encrypted cipher, all of its
     // content (blob.rs). Either way it leaves the plaintext view.
     let data = obj
         .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case("data"))
+        .find(|(k, _)| eq_ci(k, "data"))
         .map(|(_, v)| v.clone())
         .filter(blob::is_blob);
-    obj.retain(|k, _| !k.eq_ignore_ascii_case("data"));
-    unique_keys(cipher)?;
-    let obj = cipher.as_object_mut().ok_or("cipher is not an object")?;
+    obj.retain(|k, _| !eq_ci(k, "data"));
     let (base, item) = cipher_keys(s, obj)?;
     let key = item.as_ref().unwrap_or(base);
     if let Some(data) = data {
         // Only the blob counts: legacy fields next to it are dropped, not decrypted and mixed in.
         obj.retain(|k, _| {
-            let k = k.to_ascii_lowercase();
+            let k = k.to_lowercase();
             k != "name" && k != "notes" && k != "type" && !CONTAINERS.contains(&k.as_str())
         });
         apply(obj, &mut |v| decrypt_str(key, v))?; // attachment names stay field-encrypted
@@ -210,13 +214,9 @@ pub fn decrypt(s: &Session, cipher: &mut Value) -> Result<()> {
 fn login_uris(cipher: &mut Map<String, Value>) -> Option<&mut Vec<Value>> {
     cipher
         .iter_mut()
-        .find(|(k, _)| k.eq_ignore_ascii_case("login"))
+        .find(|(k, _)| eq_ci(k, "login"))
         .and_then(|(_, login)| login.as_object_mut())
-        .and_then(|login| {
-            login
-                .iter_mut()
-                .find(|(k, _)| k.eq_ignore_ascii_case("uris"))
-        })
+        .and_then(|login| login.iter_mut().find(|(k, _)| eq_ci(k, "uris")))
         .and_then(|(_, uris)| uris.as_array_mut())
 }
 
@@ -229,7 +229,7 @@ fn set_uri_checksums(cipher: &mut Map<String, Value>) {
         .filter_map(Value::as_object_mut)
     {
         let checksum = str_ci(uri, "uri").map(|u| STANDARD.encode(Sha256::digest(u.as_bytes())));
-        uri.retain(|k, _| !k.eq_ignore_ascii_case("uriChecksum"));
+        uri.retain(|k, _| !eq_ci(k, "uriChecksum"));
         if let Some(checksum) = checksum {
             uri.insert("uriChecksum".into(), checksum.into());
         }
@@ -241,7 +241,7 @@ fn set_uri_checksums(cipher: &mut Map<String, Value>) {
 /// their checksums (see `decrypt`). Replaces any key it came with (a clone's).
 pub fn add_key(s: &Session, cipher: &mut Value) -> Result<()> {
     let obj = cipher.as_object_mut().ok_or("cipher is not an object")?;
-    obj.retain(|k, _| !k.eq_ignore_ascii_case("key"));
+    obj.retain(|k, _| !eq_ci(k, "key"));
     let (base, _) = cipher_keys(s, obj)?;
     let key = SymmetricCryptoKey::make(SymmetricKeyAlgorithm::Aes256CbcHmac);
     obj.insert("key".into(), wrap_symmetric_key(base, &key)?.into());
@@ -275,17 +275,18 @@ pub fn move_to_org(s: &Session, cipher: &mut Value, org: &str) -> Result<()> {
         }
     };
     let wrapped = wrap_symmetric_key(org_key, &item)?;
-    obj.retain(|k, _| !k.eq_ignore_ascii_case("key") && !k.eq_ignore_ascii_case("organizationId"));
+    obj.retain(|k, _| !eq_ci(k, "key") && !eq_ci(k, "organizationId"));
     obj.insert("organizationId".into(), org.into());
     obj.insert("key".into(), wrapped.into());
     encrypt(s, cipher)
 }
 
 pub fn encrypt(s: &Session, cipher: &mut Value) -> Result<()> {
+    unique_keys(cipher)?;
     let obj = cipher.as_object_mut().ok_or("cipher is not an object")?;
     // decrypt's marker for a blob item: Warren's own, never sent.
     obj.remove("blob");
-    obj.retain(|k, _| !k.eq_ignore_ascii_case("data"));
+    obj.retain(|k, _| !eq_ci(k, "data"));
     let (base, item) = cipher_keys(s, obj)?;
     let key = item.as_ref().unwrap_or(base);
     let enc = &mut |v: &str| {
@@ -300,7 +301,7 @@ pub fn encrypt(s: &Session, cipher: &mut Value) -> Result<()> {
     }) {
         let data = blob::seal(item, obj)?;
         obj.retain(|k, _| {
-            let k = k.to_ascii_lowercase();
+            let k = k.to_lowercase();
             k != "name" && k != "notes" && !CONTAINERS.contains(&k.as_str())
         });
         apply(obj, enc)?; // attachment names stay field-encrypted, as in the SDK
@@ -392,7 +393,7 @@ pub fn decrypt_folders(s: &Session, folders: Vec<Value>) -> Value {
     let mut ok = Vec::with_capacity(folders.len());
     let mut failed = Vec::new();
     for mut f in folders {
-        let r = match f.as_object_mut() {
+        let r = unique_keys(&f).and_then(|()| match f.as_object_mut() {
             Some(obj) => {
                 let key = match str_ci(obj, "organizationId") {
                     Some(org) => s
@@ -401,17 +402,14 @@ pub fn decrypt_folders(s: &Session, folders: Vec<Value>) -> Value {
                         .ok_or("missing organization key"),
                     None => Ok(&s.user),
                 };
-                match (
-                    key,
-                    obj.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case("name")),
-                ) {
+                match (key, obj.iter_mut().find(|(k, _)| eq_ci(k, "name"))) {
                     (Ok(key), Some((_, name))) => walk(name, &mut |v| decrypt_str(key, v)),
                     (Err(e), _) => Err(e.into()),
                     (Ok(_), None) => Ok(()),
                 }
             }
             None => Err("folder is not an object".into()),
-        };
+        });
         match r {
             Ok(()) => ok.push(f),
             Err(e) => failed.push(json!({ "id": id_of(&f), "error": e })),
@@ -694,5 +692,35 @@ mod tests {
         assert!(decrypt(&session(HashMap::new()), &mut orphan).is_err());
         let mut unsaved = json!({ "organizationId": "ORG-1", "type": 2, "name": "shared" });
         assert!(encrypt(&session(HashMap::new()), &mut unsaved).is_err());
+    }
+
+    #[test]
+    fn unicode_case_folding_cannot_smuggle_plaintext_or_duplicate_data() {
+        let s = session(HashMap::new());
+        // Kelvin sign U+212A folds to 'k' in JS toLowerCase(); Rust must decrypt/authenticate it too.
+        let mut forged = json!({
+            "type": 5,
+            "ssh\u{212A}ey": { "privateKey": "forged-plaintext" }
+        });
+        assert!(decrypt(&s, &mut forged).is_err());
+
+        let mut forged_bank = json!({
+            "type": 6,
+            "ban\u{212A}Account": { "bankName": "forged-plaintext" }
+        });
+        assert!(decrypt(&s, &mut forged_bank).is_err());
+
+        // Duplicate `Data` + `data` must be rejected before `data` is stripped.
+        let mut dup_data = json!({ "type": 2, "Data": {}, "data": "{}" });
+        assert!(decrypt(&s, &mut dup_data).is_err());
+
+        // Duplicate `Name` + `name` in folders must be rejected so plaintext `name` cannot slip past `Name`.
+        let valid_enc = "real".encrypt_with_key(&s.user).unwrap().to_string();
+        let res = decrypt_folders(
+            &s,
+            vec![json!({ "id": "f1", "Name": valid_enc, "name": "Forged Plaintext" })],
+        );
+        assert_eq!(res["folders"].as_array().unwrap().len(), 0);
+        assert_eq!(res["failed"].as_array().unwrap().len(), 1);
     }
 }

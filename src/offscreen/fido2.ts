@@ -54,7 +54,7 @@ function cbor(v: unknown): number[] {
 }
 
 /** ECDSA raw r||s (WebCrypto) to the DER encoding WebAuthn signatures use. */
-function derSignature(raw: Uint8Array): Uint8Array {
+export function derSignature(raw: Uint8Array): Uint8Array {
   const int = (b: Uint8Array) => {
     let i = 0;
     while (i < b.length - 1 && b[i] === 0) i++;

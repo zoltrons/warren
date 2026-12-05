@@ -18,17 +18,13 @@ use bitwarden_crypto::{
 use serde_json::{Map, Value, json};
 use zeroize::Zeroizing;
 
-use crate::api::{Result, Session, err};
+use crate::{
+    api::{Result, Session, err},
+    cipher::{eq_ci, str_ci, unique_keys},
+};
 
 /// PBKDF2 rounds for the access password hash (bitwarden-send `SEND_ITERATIONS`).
 const SEND_ITERATIONS: u32 = 100_000;
-
-fn get_str<'a>(o: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
-    o.iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case(name))
-        .and_then(|(_, v)| v.as_str())
-        .filter(|s| !s.is_empty())
-}
 
 fn unwrap_secret(s: &Session, wrapped: &str) -> Result<Zeroizing<[u8; 16]>> {
     let bytes: Vec<u8> = EncString::from_str(wrapped)
@@ -51,15 +47,14 @@ type Leaf<'a> = dyn FnMut(&str) -> Result<String> + 'a;
 /// Applies `f` to the encrypted string fields of a send.
 fn apply(send: &mut Map<String, Value>, f: &mut Leaf) -> Result<()> {
     for (k, v) in send.iter_mut() {
-        let leaf = match (k.to_ascii_lowercase().as_str(), v) {
+        let leaf = match (k.to_lowercase().as_str(), v) {
             ("name" | "notes", v) => Some(v),
-            ("text", Value::Object(o)) => o
-                .iter_mut()
-                .find(|(k, _)| k.eq_ignore_ascii_case("text"))
-                .map(|(_, v)| v),
+            ("text", Value::Object(o)) => {
+                o.iter_mut().find(|(k, _)| eq_ci(k, "text")).map(|(_, v)| v)
+            }
             ("file", Value::Object(o)) => o
                 .iter_mut()
-                .find(|(k, _)| k.eq_ignore_ascii_case("fileName"))
+                .find(|(k, _)| eq_ci(k, "fileName"))
                 .map(|(_, v)| v),
             _ => None,
         };
@@ -73,8 +68,9 @@ fn apply(send: &mut Map<String, Value>, f: &mut Leaf) -> Result<()> {
 }
 
 fn decrypt(s: &Session, send: &mut Value) -> Result<()> {
+    unique_keys(send)?;
     let obj = send.as_object_mut().ok_or("send is not an object")?;
-    let secret = unwrap_secret(s, get_str(obj, "key").ok_or("send has no key")?)?;
+    let secret = unwrap_secret(s, str_ci(obj, "key").ok_or("send has no key")?)?;
     let key = content_key(&secret);
     apply(obj, &mut |v| {
         EncString::from_str(v)
@@ -107,9 +103,10 @@ pub fn decrypt_list(s: &Session, sends: Vec<Value>) -> Value {
 /// A plaintext `password` is replaced by its PBKDF2 hash salted with the secret. An edit that keeps the
 /// current access password sends none at all: the server keeps the stored one and would hash anything we send.
 pub fn encrypt(s: &Session, send: &mut Value) -> Result<()> {
+    unique_keys(send)?;
     let obj = send.as_object_mut().ok_or("send is not an object")?;
-    obj.retain(|k, _| !k.eq_ignore_ascii_case("urlKey"));
-    let secret = match get_str(obj, "key") {
+    obj.retain(|k, _| !eq_ci(k, "urlKey"));
+    let secret = match str_ci(obj, "key") {
         Some(wrapped) => unwrap_secret(s, wrapped)?,
         None => {
             let secret = generate_random_bytes::<[u8; 16]>();
@@ -124,8 +121,8 @@ pub fn encrypt(s: &Session, send: &mut Value) -> Result<()> {
     apply(obj, &mut |v| {
         Ok(v.encrypt_with_key(&key).map_err(err)?.to_string())
     })?;
-    let typed = get_str(obj, "password").map(str::to_owned);
-    obj.retain(|k, _| !k.eq_ignore_ascii_case("password"));
+    let typed = str_ci(obj, "password").map(str::to_owned);
+    obj.retain(|k, _| !eq_ci(k, "password"));
     if let Some(password) = typed {
         let hash = pbkdf2(password.as_bytes(), secret.as_slice(), SEND_ITERATIONS);
         obj.insert("password".into(), STANDARD.encode(hash).into());

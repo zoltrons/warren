@@ -33,16 +33,11 @@ export function wordsStartWith(text: string, query: string): boolean {
 }
 
 export const THEMES = ["system", "light", "dark", "black"] as const;
-export function savedTheme(): string {
-  try {
-    return localStorage.getItem("theme") ?? "system";
-  } catch {
-    return "system"; // blocked third-party storage (menu/bar frames inside websites)
-  }
-}
+export type UiPrefKey = "theme" | "width" | "compact" | "motion" | "breachSave" | "defaultAsked" | "attentionBanner";
+export const savedTheme = (): string => uiPref("theme");
 /** Popup width, compact rows and animations: per-device like the theme, as data-* on <html>. */
 export const WIDTHS = ["default", "wide", "extraWide"] as const;
-export function uiPref(key: "theme" | "width" | "compact" | "motion" | "breachSave" | "defaultAsked" | "attentionBanner" | "attentionBanner"): string {
+export function uiPref(key: UiPrefKey): string {
   const fallback = { theme: "system", width: "default", compact: "off", motion: "on", breachSave: "off", defaultAsked: "no", attentionBanner: "on" }[key];
   try {
     return localStorage.getItem(key) ?? fallback;
@@ -50,7 +45,7 @@ export function uiPref(key: "theme" | "width" | "compact" | "motion" | "breachSa
     return fallback;
   }
 }
-export function setUiPref(key: "theme" | "width" | "compact" | "motion" | "breachSave" | "defaultAsked" | "attentionBanner" | "attentionBanner", value: string) {
+export function setUiPref(key: UiPrefKey, value: string) {
   localStorage.setItem(key, value);
   applyTheme();
 }

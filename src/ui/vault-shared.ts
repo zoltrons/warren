@@ -293,7 +293,7 @@ export function toast(ctx: Ctx, text: string, opts: { error?: boolean; action?: 
     setTimeout(() => {
       if (toastId !== id) return;
       Object.assign(st, { toast: "", toastAction: undefined, toastLeaving: false });
-      ctx.rerender();
+      document.querySelector(".toast")?.remove();
     }, 160);
   };
   setTimeout(hide, opts.action ? 5000 : 1800);
@@ -302,13 +302,12 @@ export function toast(ctx: Ctx, text: string, opts: { error?: boolean; action?: 
 export async function copy(ctx: Ctx, value: string, key?: string) {
   await navigator.clipboard.writeText(value);
   void send({ type: "clipboardCopied", hash: await clipboardDigest(value) }); // schedules clearing
+  // The copy icon turns into a check for a moment, so the action is visible without reading the toast.
+  if (key) st.copied = key;
   // Says when the clipboard is cleared, as set in Settings (default one minute; never says nothing).
   const delay = settingsOf()?.clearClipboardDelay;
   toast(ctx, delay && delay !== "never" ? t("copiedClears", t(delay)) : t("copiedOnly"));
   if (!key) return;
-  // The copy icon turns into a check for a moment, so the action is visible without reading the toast.
-  st.copied = key;
-  ctx.rerender();
   setTimeout(() => {
     if (st.copied === key) {
       st.copied = "";

@@ -24,9 +24,7 @@ import { readBytes } from "../transport/http.ts";
 import { httpUrl } from "../shared/url.ts";
 import { activeTab } from "./autofill.ts";
 import { ci } from "../shared/validate.ts";
-import { UserError } from "./account.ts";
-import { msg } from "./errors.ts";
-import { coreCall } from "./core.ts";
+import { UserError, msg } from "./errors.ts";
 import { getLocal, setLocal } from "./store.ts";
 import { BLOCK, seal, unseal } from "./seal.ts";
 

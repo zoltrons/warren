@@ -6,9 +6,9 @@
 pub mod api;
 mod blob;
 mod cipher;
-mod generator;
+pub mod generator;
 mod send;
-mod totp;
+pub mod totp;
 
 use wasm_bindgen::prelude::*;
 
@@ -274,16 +274,41 @@ pub fn totp(input: &str, unix_ms: f64) -> Result<String, JsError> {
     totp::totp(input, unix_ms).map_err(js)
 }
 
+thread_local! {
+    static REGEX_CACHE: std::cell::RefCell<Vec<(String, Option<regex_lite::Regex>)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub(crate) fn clear_regex_cache() {
+    REGEX_CACHE.with_borrow_mut(Vec::clear);
+}
+
 /// A saved URI's "Regular expression" match against a page URL, case-insensitive. The pattern is the
 /// user's, the URL the page's: regex-lite runs in linear time, where a backtracking engine could hang on
-/// `(a+)+$`. An invalid pattern matches nothing.
+/// `(a+)+$`. An invalid pattern matches nothing. Compiled patterns are cached in a small thread-local
+/// LRU (bounded to 64 entries) so repeated URI matching does not recompile regexes on every navigation.
 #[wasm_bindgen(js_name = regexTest)]
 pub fn regex_test(pattern: &str, text: &str) -> bool {
-    regex_lite::RegexBuilder::new(pattern)
-        .case_insensitive(true)
-        .size_limit(1 << 20)
-        .build()
-        .is_ok_and(|r| r.is_match(text))
+    const CAP: usize = 64;
+    REGEX_CACHE.with_borrow_mut(|cache| {
+        if let Some(pos) = cache.iter().position(|(p, _)| p == pattern) {
+            let entry = cache.remove(pos);
+            let matched = entry.1.as_ref().is_some_and(|r| r.is_match(text));
+            cache.push(entry);
+            return matched;
+        }
+        let compiled = regex_lite::RegexBuilder::new(pattern)
+            .case_insensitive(true)
+            .size_limit(1 << 20)
+            .build()
+            .ok();
+        let matched = compiled.as_ref().is_some_and(|r| r.is_match(text));
+        if cache.len() >= CAP {
+            cache.remove(0);
+        }
+        cache.push((pattern.to_owned(), compiled));
+        matched
+    })
 }
 
 #[wasm_bindgen(js_name = generatePassword)]

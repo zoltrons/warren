@@ -51,7 +51,7 @@ export const literal =
 export function ci(o: unknown, key: string): unknown {
   if (!o || typeof o !== "object") return undefined;
   const rec = o as Record<string, unknown>;
-  if (key in rec) return rec[key];
+  if (Object.hasOwn(rec, key)) return rec[key];
   const k = key.toLowerCase();
   for (const name of Object.keys(rec)) if (name.toLowerCase() === k) return rec[name];
   return undefined;

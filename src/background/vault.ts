@@ -117,7 +117,7 @@ export async function sync(force: boolean): Promise<boolean> {
     // Locked, the worker cannot load (no key) and the next unlock does. Unlocked, a failed load must not leave the
     // cache claiming this revision, or every later sync would stop at it while the worker keeps the old vault.
     await load(next, epoch).catch(async (e: unknown) => {
-      if (await isUnlocked()) await setLocal("vault", { ...next, revision: 0 });
+      if (epoch === lockEpoch() && (await isUnlocked())) await setLocal("vault", { ...next, revision: 0 });
       throw e;
     });
   });
@@ -152,18 +152,30 @@ export async function list(): Promise<VaultList> {
   return { ...l, syncedAt: await getLocal("syncedAt"), opened: await readPrivate().then((d) => d.opened, () => ({})) };
 }
 
-export const save = async (item: Record<string, unknown>, collectionIds?: string[]): Promise<VaultList> =>
-  saveEncrypted(await coreCall<Record<string, unknown>>({ op: "prepareSave", item }), undefined, collectionIds);
+async function requireReprompt(id: string): Promise<void> {
+  if (repromptPending(await coreCall<VaultItem>({ op: "cipherSummary", id }))) throw new UserError("reprompt", REPROMPT_MESSAGE);
+}
+
+export async function save(item: Record<string, unknown>, collectionIds?: string[]): Promise<VaultList> {
+  const existingId = ci(item, "id");
+  if (typeof existingId === "string" && existingId) await requireReprompt(existingId);
+  return saveEncrypted(await coreCall<Record<string, unknown>>({ op: "prepareSave", item }), undefined, collectionIds);
+}
 
 export async function moveToOrg(id: string, organizationId: string, collectionIds: string[]): Promise<VaultList> {
   const epoch = lockEpoch();
+  await requireReprompt(id);
   const account = await getLocal("account");
   if (!account?.userId) throw new UserError("sessionExpired", msg("errPleaseLogInAgain"));
-  const enc = await coreCall<Record<string, unknown>>({ op: "prepareShare", id, organizationId });
+  const enc = await coreCall<Record<string, unknown>>({ op: "prepareShare", id, organizationId }, () => assertEpoch(epoch));
   return thenSync((b, t) => shareCipher(b, t, id, { ...enc, encryptedFor: account.userId }, collectionIds), epoch);
 }
 
-export const setCollections = (id: string, collectionIds: string[]) => thenSync((b, t) => setCipherCollections(b, t, id, collectionIds));
+export async function setCollections(id: string, collectionIds: string[]): Promise<VaultList> {
+  const epoch = lockEpoch();
+  await requireReprompt(id);
+  return thenSync((b, t) => setCipherCollections(b, t, id, collectionIds), epoch);
+}
 
 /**
  * Sends an item the worker already encrypted (prepareSave, preparePassword, passkeyCreate) and returns the
@@ -210,10 +222,22 @@ async function thenSync(change: (base: string, token: string) => Promise<void>, 
   return list();
 }
 
-export const trash = (id: string) => thenSync((b, t) => trashCipher(b, t, id));
+export async function trash(id: string): Promise<VaultList> {
+  const epoch = lockEpoch();
+  await requireReprompt(id);
+  return thenSync((b, t) => trashCipher(b, t, id), epoch);
+}
 export const restore = (id: string) => thenSync((b, t) => restoreCipher(b, t, id));
-export const archive = (id: string, archived: boolean) => thenSync((b, t) => archiveCipher(b, t, id, archived));
-export const purge = (id: string) => thenSync((b, t) => purgeCipher(b, t, id));
+export async function archive(id: string, archived: boolean): Promise<VaultList> {
+  const epoch = lockEpoch();
+  await requireReprompt(id);
+  return thenSync((b, t) => archiveCipher(b, t, id, archived), epoch);
+}
+export async function purge(id: string): Promise<VaultList> {
+  const epoch = lockEpoch();
+  await requireReprompt(id);
+  return thenSync((b, t) => purgeCipher(b, t, id), epoch);
+}
 export const deleteFolder = (id: string) => thenSync((b, t) => apiDeleteFolder(b, t, id));
 
 export async function saveFolder(name: string, id?: string): Promise<VaultList> {
@@ -267,14 +291,16 @@ export async function clearClipboard(): Promise<void> {
 // ---------- Import / export ----------
 
 export async function exportVault(password: string, format: ExportFormat, filePassword?: string): Promise<string> {
+  const epoch = lockEpoch();
   // The whole vault in clear text: ask the server to confirm the master password first, like the official clients.
   await verifyMasterPassword(password);
+  assertEpoch(epoch);
   if (format === "encrypted" && !filePassword) throw new UserError("invalid", msg("errEnterAFilePassword"));
   await ensureLoaded();
   // A file can be attacked offline: it gets the account's KDF only when that is a strong one.
   const account = await getLocal("account");
   const kdf = account && safeKdf(account.kdf) ? account.kdf : { ...PIN_KDF };
-  return coreCall<string>({ op: "exportVault", format, ...(format === "encrypted" ? { password: filePassword, kdf } : {}) });
+  return coreCall<string>({ op: "exportVault", format, ...(format === "encrypted" ? { password: filePassword, kdf } : {}) }, () => assertEpoch(epoch));
 }
 
 export async function importVault(text: string, password?: string): Promise<{ imported: number; skipped: number }> {
@@ -313,21 +339,32 @@ export function longNotesError(e: unknown, longNotes: { index: number; name: str
 // Bodies travel base64 through the message hops like Send files (same size cap).
 
 export async function downloadAttachment(cipherId: string, attachmentId: string): Promise<{ fileName: string; data: string }> {
-  if (repromptPending(await coreCall<VaultItem>({ op: "cipherSummary", id: cipherId }))) throw new UserError("reprompt", REPROMPT_MESSAGE);
+  const epoch = lockEpoch();
+  await requireReprompt(cipherId);
   const { base, token } = await auth();
+  assertEpoch(epoch);
   const body = await apiDownloadAttachment(base, token, cipherId, attachmentId);
-  return coreCall<{ fileName: string; data: string }>({ op: "decryptAttachment", cipherId, attachmentId, data: body.toBase64() });
+  return coreCall<{ fileName: string; data: string }>(
+    { op: "decryptAttachment", cipherId, attachmentId, data: body.toBase64() },
+    () => assertEpoch(epoch),
+  );
 }
 
 export async function addAttachment(cipherId: string, file: { name: string; data: string }): Promise<VaultList> {
   if ((file.data.length * 3) / 4 > MAX_SEND_FILE_BYTES) throw new UserError("invalid", msg("errTheFileIsTooLarge"));
   const epoch = lockEpoch();
-  const enc = await coreCall<{ key: string; fileName: string; data: string }>({ op: "encryptAttachment", cipherId, fileName: file.name, data: file.data });
+  await requireReprompt(cipherId);
+  const enc = await coreCall<{ key: string; fileName: string; data: string }>(
+    { op: "encryptAttachment", cipherId, fileName: file.name, data: file.data },
+    () => assertEpoch(epoch),
+  );
   return thenSync((b, t) => apiAddAttachment(b, t, cipherId, { key: enc.key, fileName: enc.fileName }, Uint8Array.fromBase64(enc.data)), epoch);
 }
 
 export async function deleteAttachment(cipherId: string, attachmentId: string): Promise<VaultList> {
-  return thenSync((b, t) => apiDeleteAttachment(b, t, cipherId, attachmentId));
+  const epoch = lockEpoch();
+  await requireReprompt(cipherId);
+  return thenSync((b, t) => apiDeleteAttachment(b, t, cipherId, attachmentId), epoch);
 }
 
 // ---------- Generator history ----------
