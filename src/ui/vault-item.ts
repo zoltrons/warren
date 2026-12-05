@@ -164,7 +164,11 @@ export function repromptView(ctx: Ctx, id: string): HTMLElement {
   return h(
     "form",
     { class: "page center", onsubmit },
-    topBar(iconButton("back", t("back"), () => open(ctx, { kind: "list" }))),
+    topBar(
+      iconButton("back", t("back"), () =>
+        st.route.kind === "edit" ? ((st.repromptFor = undefined), (st.error = undefined), ctx.rerender()) : open(ctx, { kind: "list" }),
+      ),
+    ),
     h("div", { class: "brand" }, h("div", { class: "logo" }, icon("lock")), h("h1", {}, t("repromptTitle")), h("p", {}, t("repromptHint"))),
     h("div", { class: "field" }, h("label", { for: "reprompt-password" }, h("span", {}, t("masterPassword")), input)),
     errorBox(),
@@ -383,7 +387,23 @@ export async function vaultAction(ctx: Ctx, req: Parameters<typeof send>[0], don
   const r = await send<VaultList>(req);
   st.busy = false;
   st.confirmDelete = 0;
-  if (!r.ok) return ((st.error = r.error), ctx.rerender(), false);
+  if (!r.ok) {
+    if (r.code === "reprompt") {
+      const targetId =
+        "id" in req && typeof req.id === "string"
+          ? req.id
+          : "cipherId" in req && typeof req.cipherId === "string"
+            ? req.cipherId
+            : "item" in req && req.item && typeof req.item === "object"
+              ? str((req.item as Json).id)
+              : "";
+      if (targetId) {
+        if (st.route.kind !== "item" && st.route.kind !== "edit") st.route = { kind: "item", id: targetId };
+        return (hideForReprompt(ctx, targetId), false);
+      }
+    }
+    return ((st.error = r.error), ctx.rerender(), false);
+  }
   st.list = r.data;
   st.item = undefined;
   await refreshPageMatches(); // e.g. a restored login of this site is back under "On this site"

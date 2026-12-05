@@ -5,7 +5,7 @@
 import { generatorScreen } from "./generator.ts";
 import { type Ctx, st, setCurrentCtx, closeMenu, loadList } from "./vault-shared.ts";
 import { listView } from "./vault-list.ts";
-import { qrView, largeTypeView, itemView } from "./vault-item.ts";
+import { qrView, largeTypeView, itemView, repromptView } from "./vault-item.ts";
 import { editView } from "./vault-edit.ts";
 import { orgView, reportView, foldersView } from "./vault-tools.ts";
 
@@ -42,6 +42,7 @@ export function vaultScreen(ctx: Ctx): HTMLElement {
         : {}),
     });
   }
+  if (r.kind === "edit" && st.draft && st.repromptFor) return repromptView(ctx, st.repromptFor);
   if (r.kind === "edit" && st.draft) return editView(ctx, r.isNew);
   if (r.kind === "folders") return foldersView(ctx);
   if (r.kind === "report") return reportView(ctx);

@@ -1,3 +1,4 @@
+import "./uint8-polyfill.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseRequest } from "./messages.ts";

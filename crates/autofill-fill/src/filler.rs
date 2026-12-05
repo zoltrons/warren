@@ -106,7 +106,10 @@ fn plan_login(
         state
             .fields
             .iter()
-            .filter(|f| f.kind == autofill_clue::LoginKind::New)
+            .filter(|f| {
+                f.kind == autofill_clue::LoginKind::New
+                    || f.details.has_autocomplete("new-password")
+            })
             .map(|f| f.details.field_id),
     );
     let choice = state.choice;
@@ -122,7 +125,9 @@ fn plan_login(
         return FillPlan::default();
     }
     let mut ops: Vec<FillOp> = vec![];
-    if let Some(i) = choice.username {
+    if let Some(i) = choice.username
+        && !(only_empty && state.fields[i].details.has_autocomplete("new-password"))
+    {
         ops.push(op(state.fields[i].details, "username"));
     }
     if let Some(p) = password {

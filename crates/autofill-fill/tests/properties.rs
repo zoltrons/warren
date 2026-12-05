@@ -167,7 +167,7 @@ proptest! {
             if f.has_autocomplete("one-time-code") {
                 prop_assert_ne!(op.source.as_str(), "password", "password filled into OTP field");
             }
-            if only_empty && f.is_password() {
+            if only_empty {
                 prop_assert!(
                     !f.has_autocomplete("new-password"),
                     "page-load fill targeted new-password field {}",

@@ -4,7 +4,7 @@ import type { Collection, Folder, KdfParams, PasskeyCandidate, SecurityReport, S
 import { csvToExport, itemsToCsv } from "../shared/csv.ts";
 import { shownBrand } from "../shared/card.ts";
 import { linkedValue } from "../shared/linked-fields.ts";
-import { passwordLevel } from "../shared/strength.ts";
+import { commonWordsVersion, passwordLevel } from "../shared/strength.ts";
 import { parseRange, sha1Hex } from "../shared/pwned-range.ts";
 import { isInsecureUri } from "../shared/uri-tools.ts";
 import { b64u, emailAt } from "../shared/url.ts";
@@ -34,8 +34,8 @@ let archive = new Map<string, Json>();
 const collator = new Intl.Collator();
 const byName = (a: { name: string }, b: { name: string }) => collator.compare(a.name, b.name);
 
-/** Cached listVault() result and URI domain index, invalidated whenever ciphers/folders change. */
-let cachedList: VaultList | undefined;
+/** Cached listVault() result and URI domain index, invalidated whenever ciphers/folders or strength dict change. */
+let cachedList: { version: number; value: VaultList } | undefined;
 let uriIndex: { defaultMatch: number; byBase: Map<string, Set<Json>>; always: Set<Json> } | undefined;
 
 function invalidateCaches(): void {
@@ -66,6 +66,7 @@ export function loadVault(encCiphers: unknown[], encFolders: unknown[], encSends
   ciphers = new Map();
   trash = new Map();
   archive = new Map();
+  invalidateCaches();
   for (const c of r.ciphers) put(c);
   // Keep undecryptable items visible instead of silently hiding them.
   // `personal`: a live personal item, which an export must not leave out without saying so.
@@ -144,7 +145,8 @@ export function summary(c: Json): VaultItem {
 
 export function listVault(): VaultList | null {
   if (!ciphers) return null;
-  if (cachedList) return cachedList;
+  const version = commonWordsVersion();
+  if (cachedList && cachedList.version === version) return cachedList.value;
   const sorted = (m: Map<string, Json>) => [...m.values()].map(summary).sort(byName);
   // Reuse and weakness are worked out here so the list can flag them without ever receiving a password.
   const uses = new Map<string, number>();
@@ -165,8 +167,9 @@ export function listVault(): VaultList | null {
       return { ...item, ...(count > 1 ? { reused: count } : {}), ...(passwordLevel(pw) === 0 ? { weak: true } : {}) };
     })
     .sort(byName);
-  cachedList = { items, folders, trash: sorted(trash), archive: sorted(archive), organizations, collections };
-  return cachedList;
+  const value: VaultList = { items, folders, trash: sorted(trash), archive: sorted(archive), organizations, collections };
+  cachedList = { version, value };
+  return value;
 }
 
 /**

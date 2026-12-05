@@ -379,6 +379,11 @@ export function editView(ctx: Ctx, isNew: boolean): HTMLElement {
       if (fresh.ok) d.base = { ...d.base, revisionDate: fresh.data.revisionDate };
       return ((st.error = t("editConflict")), ctx.rerender());
     }
+    if (!r.ok && r.code === "reprompt" && !isNew) {
+      // Preserve the unsaved draft while asking for the master password so the user can retry saving.
+      st.repromptFor = str(d.base.id);
+      return ctx.rerender();
+    }
     if (!r.ok) return ((st.error = r.error), ctx.rerender());
     st.list = r.data;
     st.item = undefined;

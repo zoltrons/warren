@@ -27,12 +27,26 @@ struct Params {
 }
 
 fn decode_b32(s: &str) -> Result<Vec<u8>> {
-    let cleaned: Vec<u8> = s
+    let mut cleaned: Vec<u8> = s
         .bytes()
         .filter(|c| !matches!(c, b' ' | b'-' | b'='))
         .map(|c| c.to_ascii_uppercase())
         .collect();
-    let out = data_encoding::BASE32_NOPAD
+    if !cleaned
+        .iter()
+        .all(|c| matches!(c, b'A'..=b'Z' | b'2'..=b'7'))
+    {
+        return Err("invalid base32 secret".into());
+    }
+    // Preserve complete-byte decoding for imported/stored secrets with a dangling symbol
+    // (lengths mod 8 of 1, 3, or 6) or nonzero trailing bits.
+    if matches!(cleaned.len() % 8, 1 | 3 | 6) {
+        cleaned.pop();
+    }
+    let mut spec = data_encoding::BASE32_NOPAD.specification();
+    spec.check_trailing_bits = false;
+    let encoding = spec.encoding().expect("valid base32 specification");
+    let out = encoding
         .decode(&cleaned)
         .map_err(|_| "invalid base32 secret")?;
     if out.is_empty() {
@@ -216,5 +230,21 @@ mod tests {
         let c = code_at(&p, 59);
         assert_eq!(c.len(), 5);
         assert!(c.bytes().all(|b| STEAM_CHARS.contains(&b)));
+    }
+
+    #[test]
+    fn decode_b32_accepts_nonzero_trailing_bits_and_dangling_lengths() {
+        // Canonical 16-symbol secret ("Hello!\xDE\xAD\xBE\xEF")
+        let canonical = decode_b32("JBSWY3DPEHPK3PXP").unwrap();
+        assert_eq!(canonical.len(), 10);
+        // 18 symbols with nonzero trailing bits: decodes the 11 complete bytes.
+        let trailing = decode_b32("JBSWY3DPEHPK3PXPAB").unwrap();
+        assert_eq!(trailing.len(), 11);
+        assert_eq!(&trailing[..10], canonical.as_slice());
+        // 17 symbols (1 mod 8): discards the dangling 5 bits, decodes the 10 complete bytes.
+        let dangling = decode_b32("JBSWY3DPEHPK3PXPA").unwrap();
+        assert_eq!(dangling, canonical);
+        // Invalid symbol is still rejected even in the dangling position.
+        assert!(decode_b32("JBSWY3DPEHPK3PXP!").is_err());
     }
 }

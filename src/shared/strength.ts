@@ -4,6 +4,10 @@ const COMMON = new Set(
 );
 
 let full: Promise<void> | undefined;
+let dictVersion = 0;
+
+/** Incremented once `common-words.json` finishes loading, so cached weakness classifications invalidate. */
+export const commonWordsVersion = (): number => dictVersion;
 
 /**
  * Adds the base words of the 10 000 most common passwords (common-words.json, tools/common-words.mjs) to the check.
@@ -12,7 +16,10 @@ let full: Promise<void> | undefined;
 export function loadCommonWords(): Promise<void> {
   return (full ??= fetch(new URL("common-words.json", import.meta.url))
     .then((r) => r.json() as Promise<string[]>)
-    .then((words) => void words.forEach((w) => COMMON.add(w)))
+    .then((words) => {
+      words.forEach((w) => COMMON.add(w));
+      dictVersion++;
+    })
     .catch(() => void (full = undefined)));
 }
 
