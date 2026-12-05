@@ -16,7 +16,10 @@ use bitwarden_crypto::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::api::{Result, err};
+use crate::{
+    api::{Result, err},
+    cipher::get_ci,
+};
 
 key_slot_ids! {
     #[symmetric]
@@ -156,13 +159,7 @@ pub(crate) fn open(key: &SymmetricCryptoKey, data: &Value) -> Result<Map<String,
 /// The reverse of `to_legacy`: a `CipherBlobV1` from a plaintext cipher's fields. Only the schema's fields go in
 /// (bitwarden-vault `cipher/blob/v1.rs`): a URI's checksum and the legacy single `uri` have no place in a blob.
 fn from_legacy(cipher: &Map<String, Value>) -> Result<Value> {
-    let get = |k: &str| {
-        cipher
-            .iter()
-            .find(|(n, _)| n.eq_ignore_ascii_case(k))
-            .map(|(_, v)| v.clone())
-            .filter(|v| !v.is_null())
-    };
+    let get = |k: &str| get_ci(cipher, k).cloned().filter(|v| !v.is_null());
     let kind = get("type")
         .and_then(|t| t.as_u64())
         .ok_or("cipher has no type")?;

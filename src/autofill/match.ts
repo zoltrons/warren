@@ -14,6 +14,7 @@ export class Psl {
   /** True for "com", "co.uk", "github.io" (and "com.": read like baseDomain reads it): nobody owns them. */
   isPublicSuffix(domain: string): boolean {
     const d = domain.toLowerCase().replace(/\.$/, "");
+    if (!d || !d.split(".").every(Boolean)) return false;
     return this.baseDomain(`x.${d}`) === `x.${d}`;
   }
 
@@ -42,7 +43,7 @@ export class Psl {
  * Saved URIs may lack a scheme ("example.com"); Bitwarden treats those as http(s). Other schemes are not
  * websites: `androidapp://com.ebay.mobile` must not match the registrable domain ebay.mobile.
  */
-function parseUri(uri: string): URL | undefined {
+export function parseUri(uri: string): URL | undefined {
   try {
     const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(uri) ? uri : `http://${uri}`);
     return u.protocol === "http:" || u.protocol === "https:" ? u : undefined;
@@ -61,7 +62,15 @@ const jsRegexTest: RegexTest = (pattern, text) => {
   }
 };
 
-export function uriMatches(saved: string, match: number | null | undefined, page: URL, psl: Psl, defaultMatch: number = MATCH.Domain, regexTest: RegexTest = jsRegexTest): boolean {
+export function uriMatches(
+  saved: string,
+  match: number | null | undefined,
+  page: URL,
+  psl: Psl,
+  defaultMatch: number = MATCH.Domain,
+  regexTest: RegexTest = jsRegexTest,
+  pageBase?: string,
+): boolean {
   if (page.protocol !== "https:" && page.protocol !== "http:") return false;
   // A login saved for https must not be offered on a cleartext page (downgrade / SSL stripping).
   if (page.protocol === "http:" && /^https:\/\//i.test(saved) && !isLoopback(page.hostname)) return false;
@@ -69,12 +78,13 @@ export function uriMatches(saved: string, match: number | null | undefined, page
     case MATCH.Domain: {
       const s = parseUri(saved);
       if (!s?.hostname) return false;
-      return s.hostname === page.hostname || psl.baseDomain(s.hostname) === psl.baseDomain(page.hostname);
+      return s.hostname === page.hostname || psl.baseDomain(s.hostname) === (pageBase ?? psl.baseDomain(page.hostname));
     }
     case MATCH.Host:
       return parseUri(saved)?.host === page.host;
     case MATCH.StartsWith:
-      // The prefix must end at a URL boundary: "https://example.com" is not "https://example.com.evil.net".
+      // The prefix must include a host and end at a URL boundary: "https://example.com" is not "https://example.com.evil.net".
+      if (/^https?:\/\/$/i.test(saved)) return false;
       return page.href.startsWith(saved) && (saved.endsWith("/") || "/?#".includes(page.href[saved.length] ?? "/"));
     case MATCH.Exact:
       return page.href === saved;

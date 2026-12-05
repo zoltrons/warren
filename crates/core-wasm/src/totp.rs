@@ -27,22 +27,14 @@ struct Params {
 }
 
 fn decode_b32(s: &str) -> Result<Vec<u8>> {
-    let mut out = Vec::with_capacity(s.len() * 5 / 8);
-    let (mut buf, mut bits) = (0u32, 0u32);
-    for c in s.bytes().filter(|c| !matches!(c, b' ' | b'-' | b'=')) {
-        let v = match c.to_ascii_uppercase() {
-            c @ b'A'..=b'Z' => c - b'A',
-            c @ b'2'..=b'7' => c - b'2' + 26,
-            _ => return Err("invalid base32 secret".into()),
-        };
-        buf = (buf << 5) | u32::from(v);
-        bits += 5;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((buf >> bits) as u8);
-            buf &= (1 << bits) - 1;
-        }
-    }
+    let cleaned: Vec<u8> = s
+        .bytes()
+        .filter(|c| !matches!(c, b' ' | b'-' | b'='))
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    let out = data_encoding::BASE32_NOPAD
+        .decode(&cleaned)
+        .map_err(|_| "invalid base32 secret")?;
     if out.is_empty() {
         return Err("empty secret".into());
     }
@@ -81,7 +73,11 @@ fn parse(input: &str) -> Result<Params> {
     let input = input.trim();
     let lower = input.to_ascii_lowercase();
     if lower.starts_with("otpauth://") {
-        let query = input.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let without_fragment = input.split_once('#').map(|(u, _)| u).unwrap_or(input);
+        let query = without_fragment
+            .split_once('?')
+            .map(|(_, q)| q)
+            .unwrap_or("");
         let mut p = Params {
             secret: Vec::new(),
             algorithm: Algorithm::Sha1,

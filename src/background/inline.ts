@@ -242,8 +242,8 @@ async function loginSubmitted(tabId: number, url: string, username: string, pass
     if (!usernames.length) usernames = earlier.usernames ?? [];
   }
   if (!(await isUnlocked())) {
-    // Logged out: there is nothing to unlock. A replay that a lock overtook keeps nothing.
-    if (resumed || !(await getLocal("account"))) return;
+    // Logged out: there is nothing to unlock. A replay, generated password, or lock that overtook this call keeps nothing.
+    if (epoch !== lockEpoch() || resumed || generated || !(await getLocal("account"))) return;
     // Kept until it expires or the next lock, like any pending save: the bar asks for an unlock, then decides.
     // (Never a generated password: generating needs the vault open, and a lock drops its prompt.)
     await setTabState("save", tabId, { kind: "locked", url, username, password, token: "", expiresAt: Date.now() + SAVE_TTL_MS, ...(usernames.length ? { usernames } : {}) });
@@ -449,12 +449,12 @@ export async function handleFrame(req: FrameRequest, tabId: number): Promise<unk
     await chrome.action.openPopup().catch(() => undefined);
     return null;
   }
+  if (!(await isUnlocked())) return { kind: ctx.kind, locked: true, items: [], passkey: false, create: false, alias: false, generate: false } satisfies MenuData;
   if (req.type === "inlinePasskey") {
     await touchAutoLock(); // a pick counts as activity
     await openConditional(tabId, ctx.frameId);
     return null;
   }
-  if (!(await isUnlocked())) return { kind: ctx.kind, locked: true, items: [], passkey: false, create: false, alias: false, generate: false } satisfies MenuData;
   if (req.type === "inlineBlock") {
     const host = pageHost(ctx.url);
     if (host) await updatePrivate((d) => (d.blocked = [...d.blocked.filter((h) => h !== host), host]));

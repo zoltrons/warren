@@ -7,11 +7,10 @@ import { linkedValue } from "../shared/linked-fields.ts";
 import { passwordLevel } from "../shared/strength.ts";
 import { parseRange, sha1Hex } from "../shared/pwned-range.ts";
 import { isInsecureUri } from "../shared/uri-tools.ts";
-import { emailAt } from "../shared/url.ts";
+import { b64u, emailAt } from "../shared/url.ts";
 import { loadTotpSites, offersTotp } from "../shared/totp-sites.ts";
 import { asObject as o, asString as s, ci, ciKey } from "../shared/validate.ts";
-import { MATCH, Psl, uriMatches } from "../autofill/match.ts";
-import { b64u } from "../shared/url.ts";
+import { MATCH, Psl, parseUri, uriMatches } from "../autofill/match.ts";
 import * as fido2 from "./fido2.ts";
 import { restorePasskeyKeys, withoutPasskeyKeys } from "./passkey-keys.ts";
 import { hidesPasswords, restoreHiddenPasswords, withoutHiddenPasswords } from "./hidden-passwords.ts";
@@ -32,12 +31,25 @@ let trash = new Map<string, Json>();
 /** Archived items: listed only in the archive view, never matched, filled or offered for a passkey sign-in. */
 let archive = new Map<string, Json>();
 
+const collator = new Intl.Collator();
+const byName = (a: { name: string }, b: { name: string }) => collator.compare(a.name, b.name);
+
+/** Cached listVault() result and URI domain index, invalidated whenever ciphers/folders change. */
+let cachedList: VaultList | undefined;
+let uriIndex: { defaultMatch: number; byBase: Map<string, Set<Json>>; always: Set<Json> } | undefined;
+
+function invalidateCaches(): void {
+  cachedList = undefined;
+  uriIndex = undefined;
+}
+
 function put(c: Json): void {
   const id = s(ci(c, "id"));
   ciphers!.delete(id);
   trash.delete(id);
   archive.delete(id);
   (ci(c, "deletedDate") ? trash : ci(c, "archivedDate") ? archive : ciphers!).set(id, c);
+  invalidateCaches();
 }
 
 export function loadVault(encCiphers: unknown[], encFolders: unknown[], encSends: unknown[], orgKeys: Record<string, string>, encCollections: unknown[], orgs: Folder[]): void {
@@ -80,6 +92,7 @@ export function loadVault(encCiphers: unknown[], encFolders: unknown[], encSends
     })
     .sort((a, b) => Number(!!b.myItems) - Number(!!a.myItems) || a.name.localeCompare(b.name));
   organizations = orgs;
+  invalidateCaches();
 }
 
 export function upsertCipher(enc: Json): void {
@@ -131,20 +144,29 @@ export function summary(c: Json): VaultItem {
 
 export function listVault(): VaultList | null {
   if (!ciphers) return null;
-  const sorted = (m: Map<string, Json>) => [...m.values()].map(summary).sort((a, b) => a.name.localeCompare(b.name));
+  if (cachedList) return cachedList;
+  const sorted = (m: Map<string, Json>) => [...m.values()].map(summary).sort(byName);
   // Reuse and weakness are worked out here so the list can flag them without ever receiving a password.
-  const passwordOf = (c: Json) => (Number(ci(c, "type")) === 1 ? s(ci(o(ci(c, "login")), "password")) : "");
   const uses = new Map<string, number>();
-  for (const c of ciphers.values()) uses.set(passwordOf(c), (uses.get(passwordOf(c)) ?? 0) + 1);
+  const passwords = new Map<Json, string>();
+  for (const c of ciphers.values()) {
+    const pw = Number(ci(c, "type")) === 1 ? s(ci(o(ci(c, "login")), "password")) : "";
+    if (pw) {
+      passwords.set(c, pw);
+      uses.set(pw, (uses.get(pw) ?? 0) + 1);
+    }
+  }
   const items = [...ciphers.values()]
     .map((c) => {
-      const pw = passwordOf(c);
+      const pw = passwords.get(c);
       const item = summary(c);
       if (!pw) return item;
-      return { ...item, ...(uses.get(pw)! > 1 ? { reused: uses.get(pw)! } : {}), ...(passwordLevel(pw) === 0 ? { weak: true } : {}) };
+      const count = uses.get(pw)!;
+      return { ...item, ...(count > 1 ? { reused: count } : {}), ...(passwordLevel(pw) === 0 ? { weak: true } : {}) };
     })
-    .sort((a, b) => a.name.localeCompare(b.name));
-  return { items, folders, trash: sorted(trash), archive: sorted(archive), organizations, collections };
+    .sort(byName);
+  cachedList = { items, folders, trash: sorted(trash), archive: sorted(archive), organizations, collections };
+  return cachedList;
 }
 
 /**
@@ -166,7 +188,12 @@ export async function securityReport(): Promise<SecurityReport> {
   for (const c of logins) if (pw(c)) uses.set(pw(c), (uses.get(pw(c)) ?? 0) + 1);
   const id = (c: Json) => s(ci(c, "id"));
   reportHashes = new Map();
-  for (const c of logins) if (pw(c)) reportHashes.set(id(c), { hash: await sha1Hex(pw(c)), rev: s(ci(c, "revisionDate")) });
+  const uniquePws = [...uses.keys()];
+  const hashed = new Map<string, string>(await Promise.all(uniquePws.map(async (p) => [p, await sha1Hex(p)] as const)));
+  for (const c of logins) {
+    const p = pw(c);
+    if (p) reportHashes.set(id(c), { hash: hashed.get(p)!, rev: s(ci(c, "revisionDate")) });
+  }
   return {
     reused: logins.filter((c) => pw(c) && uses.get(pw(c))! > 1).map(id),
     weak: logins.filter((c) => pw(c) && passwordLevel(pw(c)) === 0).map(id),
@@ -365,21 +392,69 @@ async function getPsl(): Promise<Psl> {
   return psl;
 }
 
+function getUriIndex(p: Psl, defaultMatch: number): { byBase: Map<string, Set<Json>>; always: Set<Json> } {
+  if (uriIndex && uriIndex.defaultMatch === defaultMatch) return uriIndex;
+  const byBase = new Map<string, Set<Json>>();
+  const always = new Set<Json>();
+  for (const c of ciphers!.values()) {
+    if (Number(ci(c, "type")) !== 1) continue;
+    const uris = ci(o(ci(c, "login")), "uris");
+    if (!Array.isArray(uris)) continue;
+    for (const u of uris) {
+      const raw = s(ci(u, "uri"));
+      if (!raw) continue;
+      const m = (ci(u, "match") as number | null | undefined) ?? defaultMatch;
+      if (m === MATCH.Never) continue;
+      if (m === MATCH.RegularExpression) {
+        always.add(c);
+        continue;
+      }
+      const parsed = parseUri(raw);
+      if (parsed?.hostname) {
+        const base = p.baseDomain(parsed.hostname);
+        let bucket = byBase.get(base);
+        if (!bucket) byBase.set(base, (bucket = new Set()));
+        bucket.add(c);
+      } else {
+        always.add(c);
+      }
+    }
+  }
+  uriIndex = { defaultMatch, byBase, always };
+  return uriIndex;
+}
+
 /** Personal and org logins whose URIs match `url`; `defaultMatch` applies to URIs without one. */
 export async function matchUri(url: string, defaultMatch: number): Promise<VaultItem[]> {
   if (!ciphers) throw new Error("vault not loaded");
-  await getPsl();
+  const p = await getPsl();
   const page = new URL(url);
-  return [...ciphers.values()]
-    .flatMap((c) => loginMatch(c, page, psl!, defaultMatch, core.regexTest) ?? [])
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const pageBase = p.baseDomain(page.hostname);
+  const idx = getUriIndex(p, defaultMatch);
+  const candidates = new Set<Json>(idx.byBase.get(pageBase));
+  for (const c of idx.always) candidates.add(c);
+  const out: VaultItem[] = [];
+  for (const c of candidates) {
+    const hit = loginMatch(c, page, p, defaultMatch, core.regexTest, pageBase);
+    if (hit) out.push(hit);
+  }
+  return out.sort(byName);
 }
 
 /** The login's summary when one of its URIs matches `page`. */
-export function loginMatch(c: Json, page: URL, psl: Psl, defaultMatch: number, regexTest?: (pattern: string, text: string) => boolean): VaultItem | undefined {
+export function loginMatch(
+  c: Json,
+  page: URL,
+  psl: Psl,
+  defaultMatch: number,
+  regexTest?: (pattern: string, text: string) => boolean,
+  pageBase?: string,
+): VaultItem | undefined {
   if (Number(ci(c, "type")) !== 1) return undefined;
   const uris = ci(o(ci(c, "login")), "uris");
-  const hits = Array.isArray(uris) ? uris.filter((u) => uriMatches(s(ci(u, "uri")), ci(u, "match") as number | null, page, psl, defaultMatch, regexTest)) : [];
+  const hits = Array.isArray(uris)
+    ? uris.filter((u) => uriMatches(s(ci(u, "uri")), ci(u, "match") as number | null, page, psl, defaultMatch, regexTest, pageBase))
+    : [];
   if (!hits.length) return undefined;
   // A URI's match type is not encrypted: a server can turn "https://bank.test" into an unanchored regular
   // expression that matches any page. A login only such a URI matches is offered, but never filled unasked.
@@ -438,17 +513,18 @@ const EXPORT_KEYS = ["id", "folderId", "type", "reprompt", "name", "notes", "fav
  * JSON, CSV (logins and notes only, like upstream), or JSON protected by a file password.
  */
 export function exportVault(format: "json" | "csv" | "encrypted", password?: string, kdf?: KdfParams): string {
-  const plain = exportJson();
-  if (format === "json") return plain;
+  const data = exportData();
   if (format === "csv") {
-    const data = JSON.parse(plain) as { folders: Folder[]; items: Json[] };
-    return itemsToCsv(data.items, (id) => data.folders.find((f) => f.id === id)?.name ?? "").csv;
+    const folderNames = new Map(data.folders.map((f) => [f.id, f.name]));
+    return itemsToCsv(data.items, (id) => folderNames.get(id) ?? "").csv;
   }
+  const plain = JSON.stringify(data, null, 2);
+  if (format === "json") return plain;
   if (!password || !kdf) throw new Error("A file password is needed");
   return core.passwordProtectExport(plain, password, kdf.type, kdf.iterations, kdf.memory, kdf.parallelism);
 }
 
-function exportJson(): string {
+function exportData(): { encrypted: false; folders: Folder[]; items: Json[] } {
   if (!ciphers) throw new Error("vault not loaded");
   const broken = [...ciphers.values()].filter((c) => c.failed && c.personal).length;
   if (broken) throw new Error(`${broken} item(s) could not be decrypted, so the export would be incomplete. Nothing was exported.`);
@@ -457,7 +533,7 @@ function exportJson(): string {
   const items = [...ciphers.values(), ...archive.values()]
     .filter((c) => !c.failed && !ci(c, "organizationId"))
     .map((c) => ({ ...Object.fromEntries(EXPORT_KEYS.map((k) => [k, ci(c, k) ?? null])), organizationId: null, collectionIds: null, deletedDate: null }));
-  return JSON.stringify({ encrypted: false, folders, items }, null, 2);
+  return { encrypted: false, folders, items };
 }
 
 interface ImportRequest {

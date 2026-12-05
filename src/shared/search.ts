@@ -76,7 +76,7 @@ function clauseMatches(c: Clause, i: Searchable): boolean {
     case "is":
       return i.flags.includes(c.value);
     default:
-      return [i.name, i.sub, ...i.uris].some(has);
+      return has(i.name) || has(i.sub) || i.uris.some(has);
   }
 }
 
@@ -87,11 +87,11 @@ export const matchesQuery = (clauses: Clause[], item: Searchable): boolean => cl
  * Search results, best first: the name starting with the query, then a word of the name starting with it, then the
  * name containing it, then the rest (a username or website match). Ties keep the chosen sort order.
  */
-export function byRelevance<T extends { name: string }>(items: T[], query: string): T[] {
+export function byRelevance<T extends { name: string }>(items: T[], query: string, foldedName?: (item: T) => string): T[] {
   const q = fold(query.trim());
-  const rank = (name: string) => {
-    const n = fold(name);
+  const rank = (item: T) => {
+    const n = foldedName ? foldedName(item) : fold(item.name);
     return n.startsWith(q) ? 0 : n.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(q)) ? 1 : n.includes(q) ? 2 : 3;
   };
-  return items.map((i, at) => ({ i, at, r: rank(i.name) })).sort((a, b) => a.r - b.r || a.at - b.at).map((x) => x.i);
+  return items.map((i, at) => ({ i, at, r: rank(i) })).sort((a, b) => a.r - b.r || a.at - b.at).map((x) => x.i);
 }

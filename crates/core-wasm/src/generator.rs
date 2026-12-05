@@ -2,6 +2,7 @@
 //! bitwarden-generators (password.rs, passphrase.rs); see upstream-map.yaml.
 
 use bitwarden_crypto::EFF_LONG_WORD_LIST;
+use rand::{RngExt, seq::IndexedRandom, seq::SliceRandom};
 use serde_json::{Map, Value};
 
 use crate::api::Result;
@@ -14,22 +15,8 @@ const LOWER_AMBIGUOUS: &str = "l";
 const UPPER_AMBIGUOUS: &str = "IO";
 const NUMBER_AMBIGUOUS: &str = "01";
 
-/// Uniform integer in `0..n` (rejection sampling, no modulo bias).
-fn rand_below(n: u32) -> u32 {
-    assert!(n > 0);
-    let zone = u32::MAX - (u32::MAX % n);
-    loop {
-        let mut b = [0u8; 4];
-        getrandom::fill(&mut b).expect("CSPRNG available");
-        let v = u32::from_le_bytes(b);
-        if v < zone {
-            return v % n;
-        }
-    }
-}
-
-fn pick(set: &[char]) -> char {
-    set[rand_below(set.len() as u32) as usize]
+fn pick(rng: &mut impl RngExt, set: &[char]) -> char {
+    *set.choose(rng).expect("character set is non-empty")
 }
 
 fn charset(all: &str, ambiguous: &str, avoid: bool) -> Vec<char> {
@@ -148,15 +135,18 @@ fn password_from(o: &Map<String, Value>, sets: Vec<(bool, Vec<char>, u32)>) -> R
     all.sort_unstable();
     all.dedup(); // overlapping site sets must not weigh a character twice
     // A random password breaks the limit only by chance; a rule that leaves no room (one character, limit 1) errors.
+    let mut rng = rand::rng();
     for _ in 0..1000 {
-        let mut out: Vec<char> = enabled
-            .iter()
-            .flat_map(|(_, set, min)| (0..*min).map(|_| pick(set)))
-            .collect();
-        out.extend((out.len() as u32..length).map(|_| pick(&all)));
-        for i in (1..out.len()).rev() {
-            out.swap(i, rand_below(i as u32 + 1) as usize);
+        let mut out = Vec::with_capacity(length as usize);
+        for (_, set, min) in &enabled {
+            for _ in 0..*min {
+                out.push(pick(&mut rng, set));
+            }
         }
+        while (out.len() as u32) < length {
+            out.push(pick(&mut rng, &all));
+        }
+        out.shuffle(&mut rng);
         if within_consecutive(&out, max_consecutive) {
             return Ok(out.into_iter().collect());
         }
@@ -171,9 +161,13 @@ fn passphrase(o: &Map<String, Value>) -> Result<String> {
         .and_then(Value::as_str)
         .unwrap_or("-");
     let capitalize = opt_bool(o, "capitalize", false);
+    let mut rng = rand::rng();
     let mut words: Vec<String> = (0..n)
         .map(|_| {
-            EFF_LONG_WORD_LIST[rand_below(EFF_LONG_WORD_LIST.len() as u32) as usize].to_owned()
+            (*EFF_LONG_WORD_LIST
+                .choose(&mut rng)
+                .expect("EFF word list is non-empty"))
+            .to_owned()
         })
         .collect();
     if capitalize {
@@ -184,8 +178,8 @@ fn passphrase(o: &Map<String, Value>) -> Result<String> {
         }
     }
     if opt_bool(o, "includeNumber", false) {
-        let i = rand_below(n as u32) as usize;
-        words[i].push(char::from(b'0' + rand_below(10) as u8));
+        let i = rng.random_range(0..n);
+        words[i].push(char::from(b'0' + rng.random_range(0..10u8)));
     }
     Ok(words.join(sep))
 }

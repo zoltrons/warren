@@ -10,17 +10,20 @@ pub fn run(state: &mut State) {
     let in_active_form =
         |f: &FieldDetails| active.is_some_and(|a| a.form_id.is_some() && a.form_id == f.form_id);
     let visible: Vec<&FieldDetails> = page.fields.iter().filter(|f| !f.is_hidden).collect();
+    let mut vis_idx = 0usize;
     for field in &page.fields {
         let (mut kind, mut weight, ty) = classify(field);
         if weight > 0 && in_active_form(field) {
             weight += weights::ACTIVE_FORM_BONUS;
         }
         // A text field right before a password is its username, unless another field names itself.
-        let neighbour = visible
-            .iter()
-            .position(|f| f.field_id == field.field_id)
-            .and_then(|i| next_textlike_field_type(&visible, i))
-            == Some("password");
+        let neighbour = if !field.is_hidden {
+            let i = vis_idx;
+            vis_idx += 1;
+            next_textlike_field_type(&visible, i) == Some("password")
+        } else {
+            false
+        };
         // Unnamed numbers are amounts and quantities, unless the password follows: a numeric account id.
         if kind == LoginKind::Text && field.field_type == "number" && !neighbour {
             kind = LoginKind::None;

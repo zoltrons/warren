@@ -1,7 +1,6 @@
 // Device data that tells what the user does: sites they never save on, which items they fill and open, and the
 // generator's address. It is stored like the vault, encrypted with the user key (one EncString in
 // storage.local "private"), so only an unlocked vault can read it. Every read and write needs the vault unlocked.
-import { coreCall } from "./core.ts";
 import { getLocal, removeLocal, setLocal, updateSettings } from "./store.ts";
 import { BLOCK, seal, unseal } from "./seal.ts";
 

@@ -10,11 +10,10 @@ use std::{cell::RefCell, collections::HashMap, num::NonZeroU32, str::FromStr};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use bitwarden_crypto::{
-    BitwardenLegacyKeyBytes, CoseSerializable, CoseSign1Bytes, EFF_LONG_WORD_LIST, EncString,
-    HashPurpose, Kdf, KeyDecryptable, KeyEncryptable, KeyStore, MasterKey, PinKey,
-    Pkcs8PrivateKeyBytes, PrivateKey, PublicKey, PublicKeyEncryptionAlgorithm, SignedObject,
-    SignedPublicKey, SigningNamespace, SpkiPublicKeyBytes, SymmetricCryptoKey, UnsignedSharedKey,
-    derive_symmetric_key_from_prf,
+    BitwardenLegacyKeyBytes, CoseSerializable, CoseSign1Bytes, EncString, HashPurpose, Kdf,
+    KeyDecryptable, KeyEncryptable, KeyStore, MasterKey, PinKey, Pkcs8PrivateKeyBytes, PrivateKey,
+    PublicKey, PublicKeyEncryptionAlgorithm, SignedObject, SignedPublicKey, SigningNamespace,
+    SpkiPublicKeyBytes, SymmetricCryptoKey, UnsignedSharedKey, derive_symmetric_key_from_prf,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -27,13 +26,13 @@ pub(crate) fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-pub struct Session {
-    pub user: SymmetricCryptoKey,
-    pub private: Option<PrivateKey>,
-    pub orgs: HashMap<String, SymmetricCryptoKey>,
+pub(crate) struct Session {
+    pub(crate) user: SymmetricCryptoKey,
+    pub(crate) private: Option<PrivateKey>,
+    pub(crate) orgs: HashMap<String, SymmetricCryptoKey>,
     /// The account's verified security version: 1 for a V1 account, the signed state's for a V2 one (the SDK's
     /// `BLOB_SECURITY_VERSION` 2 and up means personal items are written as blobs).
-    pub security_version: u64,
+    pub(crate) security_version: u64,
 }
 
 thread_local! {
@@ -143,15 +142,7 @@ pub fn unlock_with_pin(
 pub fn prf_protect_user_key(prf_b64: &str) -> Result<String> {
     let prf = STANDARD.decode(prf_b64).map_err(err)?;
     let key = derive_symmetric_key_from_prf(&prf).map_err(|_| "invalid PRF output")?;
-    with_session(|s| {
-        // The legacy key encoding as text, encrypted under the PRF-derived key. (bitwarden-crypto
-        // has a key-typed encoder for this; going through String keeps the wrapper minimal.)
-        let encoded = STANDARD.encode(s.user.to_encoded().to_vec());
-        encoded
-            .encrypt_with_key(&key)
-            .map_err(err)
-            .map(|wrapped| wrapped.to_string())
-    })
+    with_session(|s| wrap_symmetric_key(&key, &s.user))
 }
 
 /// Opens the session from a user key wrapped by `prf_protect_user_key`. A different or zero PRF
@@ -168,9 +159,13 @@ pub fn unlock_with_prf(
 }
 
 /// The user key a PRF output unwraps from `prf_protect_user_key`'s result.
+/// Supports both `wrap_symmetric_key` (V1 and V2 user keys) and the earlier V1 base64-string format.
 fn prf_user_key(prf_b64: &str, protected_user_key: &str) -> Result<SymmetricCryptoKey> {
     let prf = STANDARD.decode(prf_b64).map_err(err)?;
     let key = derive_symmetric_key_from_prf(&prf).map_err(|_| "invalid PRF output")?;
+    if let Ok(user) = decrypt_symmetric_key(&key, protected_user_key) {
+        return Ok(user);
+    }
     let encoded: String = EncString::from_str(protected_user_key)
         .map_err(err)?
         .decrypt_with_key(&key)
@@ -235,28 +230,10 @@ thread_local! {
     static AUTH_REQUEST: RefCell<Option<PrivateKey>> = const { RefCell::new(None) };
 }
 
-/// Fingerprint phrase both devices show for an auth request: HKDF-SHA256-Expand(PRK = the requester's public key
-/// DER, info = email) to 32 bytes, read as a big-endian number in base 7776, five EFF words. Same as
-/// `bitwarden_crypto::fingerprint`, without its bignum crate (only the base conversion is ours).
+/// Fingerprint phrase both devices show for an auth request, delegated to `bitwarden_crypto::fingerprint`.
 pub fn auth_request_fingerprint(email: &str, public_key_b64: &str) -> Result<String> {
     let der = STANDARD.decode(public_key_b64).map_err(err)?;
-    let hkdf = hkdf::Hkdf::<sha2::Sha256>::from_prk(&der).map_err(err)?;
-    let mut n = [0u8; 32];
-    hkdf.expand(email.as_bytes(), &mut n).map_err(err)?;
-    let words = EFF_LONG_WORD_LIST.len() as u32;
-    let phrase: Vec<&str> = (0..5)
-        .map(|_| {
-            // n, rem = divmod(n, 7776), digit by digit from the most significant byte
-            let mut rem = 0u32;
-            for b in n.iter_mut() {
-                let cur = (rem << 8) | u32::from(*b);
-                *b = (cur / words) as u8;
-                rem = cur % words;
-            }
-            EFF_LONG_WORD_LIST[rem as usize]
-        })
-        .collect();
-    Ok(phrase.join("-"))
+    bitwarden_crypto::fingerprint(email, &SpkiPublicKeyBytes::from(der)).map_err(err)
 }
 
 /// Starts an auth request: a fresh RSA-2048 key pair, the private half kept here (replacing any earlier one).
@@ -466,6 +443,7 @@ pub fn lock() {
     SESSION.with_borrow_mut(|s| *s = None);
     AUTH_REQUEST.with_borrow_mut(|k| *k = None);
     MASTER_KEYS.with_borrow_mut(|(_, keys)| keys.clear());
+    crate::clear_regex_cache();
 }
 
 pub(crate) fn with_session<T>(f: impl FnOnce(&Session) -> Result<T>) -> Result<T> {
@@ -589,18 +567,7 @@ pub fn password_protect_export(plain: &str, password: &str, kdf: &Kdf) -> Result
     }
     let salt = STANDARD.encode(bitwarden_crypto::generate_random_bytes::<[u8; 16]>());
     let key = PinKey::derive(password.as_bytes(), salt.as_bytes(), kdf).map_err(err)?;
-    let mut id = bitwarden_crypto::generate_random_bytes::<[u8; 16]>();
-    id[6] = (id[6] & 0x0f) | 0x40; // a v4 UUID, like upstream's validation value
-    id[8] = (id[8] & 0x3f) | 0x80;
-    let hex: String = id.iter().map(|b| format!("{b:02x}")).collect();
-    let uuid = format!(
-        "{}-{}-{}-{}-{}",
-        &hex[..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..]
-    );
+    let uuid = uuid::Uuid::new_v4().to_string();
     let (kdf_type, iterations, memory, parallelism) = match kdf {
         Kdf::PBKDF2 { iterations } => (0, iterations.get(), Value::Null, Value::Null),
         Kdf::Argon2id {
@@ -635,13 +602,17 @@ pub fn password_open_export(file: &str, password: &str) -> Result<String> {
     if v["passwordProtected"] != Value::Bool(true) {
         return Err("This export is not password protected".into());
     }
+    let kdf_type = v["kdfType"]
+        .as_u64()
+        .and_then(|x| u8::try_from(x).ok())
+        .ok_or("The export has an invalid kdfType")?;
     let n = |k: &str| {
         v[k].as_u64()
             .and_then(|x| u32::try_from(x).ok())
             .unwrap_or(0)
     };
     let kdf = kdf_from_params(
-        u8::try_from(n("kdfType")).map_err(err)?,
+        kdf_type,
         n("kdfIterations"),
         n("kdfMemory"),
         n("kdfParallelism"),
@@ -858,5 +829,34 @@ mod tests {
         open_session(user, None).unwrap();
         let cipher = r#"{"id":"c1","attachments":[{"id":"a1"}]}"#;
         assert_eq!(decrypt_attachment(cipher, "a1", &body).unwrap(), b"old");
+    }
+
+    #[test]
+    fn prf_roundtrip_preserves_v2_xaes_and_reads_legacy_v1() {
+        let prf = STANDARD.encode([42u8; 32]);
+        // V2 XAes256Gcm user key must roundtrip without turning into a V1 Aes256CbcKey.
+        let v2 = SymmetricCryptoKey::make(SymmetricKeyAlgorithm::XAes256Gcm);
+        let expected_b64 = v2.to_base64();
+        SESSION.replace(Some(Session {
+            user: v2,
+            private: None,
+            orgs: HashMap::new(),
+            security_version: 2,
+        }));
+        let wrapped = prf_protect_user_key(&prf).unwrap();
+        let unwrapped = prf_user_key(&prf, &wrapped).unwrap();
+        assert!(matches!(unwrapped, SymmetricCryptoKey::XAes256GcmKey(_)));
+        assert_eq!(unwrapped.to_base64(), expected_b64);
+
+        // Legacy V1 base64-string wrapped PRF blob must still open.
+        let v1 = SymmetricCryptoKey::make(SymmetricKeyAlgorithm::Aes256CbcHmac);
+        let prf_key = derive_symmetric_key_from_prf(&[42u8; 32]).unwrap();
+        let legacy_blob = STANDARD
+            .encode(v1.to_encoded().to_vec())
+            .encrypt_with_key(&prf_key)
+            .unwrap()
+            .to_string();
+        let legacy_unwrapped = prf_user_key(&prf, &legacy_blob).unwrap();
+        assert_eq!(legacy_unwrapped.to_base64(), v1.to_base64());
     }
 }

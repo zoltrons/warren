@@ -194,7 +194,12 @@ fn is_login_first_step(state: &State, f: &Scored) -> bool {
         })
 }
 
-fn menu_kind(state: &State, f: &Scored) -> Option<MenuKind> {
+fn menu_kind(
+    state: &State,
+    f: &Scored,
+    any_password: bool,
+    form_passwords: &std::collections::HashSet<u32>,
+) -> Option<MenuKind> {
     let d = f.details;
     if d.is_disabled || d.is_read_only {
         return None;
@@ -211,11 +216,10 @@ fn menu_kind(state: &State, f: &Scored) -> Option<MenuKind> {
     let hint = d.hint();
     let tokens = d.autocomplete_tokens();
     let ac = tokens.last().map_or("", String::as_str);
-    let has_password = state
-        .page
-        .fields
-        .iter()
-        .any(|o| o.is_password() && (d.form_id.is_none() || o.form_id == d.form_id));
+    let has_password = match d.form_id {
+        Some(fid) => form_passwords.contains(&fid),
+        None => any_password,
+    };
     if ac.starts_with("cc-") || MENU_CARD.test(&hint) {
         return Some(MenuKind::Card);
     }
@@ -253,6 +257,17 @@ fn menu_kind(state: &State, f: &Scored) -> Option<MenuKind> {
 
 pub fn analyze(page: &CollectedPageDetails) -> AnalyzedFrameResult {
     let state = resolve(page, Intent::default());
+    let mut any_password = false;
+    let mut form_passwords = std::collections::HashSet::new();
+    for f in &page.fields {
+        if f.is_password() {
+            any_password = true;
+            if let Some(fid) = f.form_id {
+                form_passwords.insert(fid);
+            }
+        }
+    }
+    let mut signup_cache = std::collections::HashMap::new();
     let forms = state
         .forms
         .iter()
@@ -265,9 +280,11 @@ pub fn analyze(page: &CollectedPageDetails) -> AnalyzedFrameResult {
         .fields
         .iter()
         .map(|f| {
-            let menu = menu_kind(&state, f);
-            let signup =
-                menu == Some(MenuKind::Login) && form_clues::is_signup(page, f.details.form_id);
+            let menu = menu_kind(&state, f, any_password, &form_passwords);
+            let signup = menu == Some(MenuKind::Login)
+                && *signup_cache
+                    .entry(f.details.form_id)
+                    .or_insert_with(|| form_clues::is_signup(page, f.details.form_id));
             AnalyzedField {
                 field_id: f.details.field_id,
                 designation: Designation {

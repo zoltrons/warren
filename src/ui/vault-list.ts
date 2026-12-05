@@ -16,6 +16,14 @@ export const TYPE_ENGLISH: Record<number, string> = { 1: "login", 2: "note", 3: 
 
 // A new list (sync, save, rename) brings new item objects, so an entry never outlives its item's text.
 export const searchCache = new WeakMap<VaultItem, Searchable>();
+const folderNameCache = new WeakMap<readonly { id: string; name: string }[], Map<string, string>>();
+
+function folderName(id: string | undefined): string {
+  if (!id || !st.list) return "";
+  let map = folderNameCache.get(st.list.folders);
+  if (!map) folderNameCache.set(st.list.folders, (map = new Map(st.list.folders.map((f) => [f.id, f.name]))));
+  return map.get(id) ?? "";
+}
 
 export function searchable(i: VaultItem): Searchable {
   let s = searchCache.get(i);
@@ -30,7 +38,7 @@ export function searchFields(i: VaultItem): Searchable {
     name: i.name,
     sub: i.sub,
     uris: i.uris,
-    folder: st.list?.folders.find((f) => f.id === i.folderId)?.name ?? "",
+    folder: folderName(i.folderId),
     type: [typeKey ? t(typeKey) : "", TYPE_ENGLISH[i.type] ?? ""].filter(Boolean),
     flags,
   };
@@ -289,7 +297,7 @@ export function fillList(ctx: Ctx, box: HTMLElement, items: VaultItem[], q: stri
   const nodes: Child[] = [];
   // While searching, the best matches lead (relevance), so there are no letter headings to split them.
   const grouped = !q && (st.sort === "name" || st.sort === "nameDesc");
-  if (q) items = byRelevance(items, q);
+  if (q) items = byRelevance(items, q, (i) => searchable(i).name);
   // Each card is its own list; the headings between them stay outside any list.
   const pushGroup = (list: VaultItem[]) => nodes.push(h("div", { class: "group", role: "list" }, ...list.map((i) => itemRow(ctx, i))));
   const browsing = !q && !st.folder;

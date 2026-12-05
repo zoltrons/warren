@@ -33,5 +33,6 @@ export function restoreHiddenPasswords(item: Json, existing: Json | undefined): 
   const login = o(ci(item, "login"));
   const stored = o(ci(existing, "login"));
   if (login) out[ciKey(item, "login")] = { ...login, [ciKey(login, "password")]: ci(stored, "password") ?? null };
+  else if (stored) out[ciKey(item, "login")] = { ...stored };
   return out;
 }

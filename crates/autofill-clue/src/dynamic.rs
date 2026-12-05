@@ -9,15 +9,6 @@ pub fn is_textlike(f: &FieldDetails) -> bool {
     )
 }
 
-/// The nearest text-like field before index `i` among `fields`.
-pub fn prev_textlike_field_type<'a>(fields: &[&'a FieldDetails], i: usize) -> Option<&'a str> {
-    fields[..i]
-        .iter()
-        .rev()
-        .find(|f| is_textlike(f))
-        .map(|f| f.field_type.as_str())
-}
-
 /// The nearest text-like field after index `i` among `fields`.
 pub fn next_textlike_field_type<'a>(fields: &[&'a FieldDetails], i: usize) -> Option<&'a str> {
     fields

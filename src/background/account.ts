@@ -287,7 +287,7 @@ export async function submitTwoFactor(provider: number, token: string, remember:
     if (provider === TWO_FACTOR.WebAuthn || provider === TWO_FACTOR.Duo || provider === TWO_FACTOR.OrganizationDuo) {
       // Vaultwarden deletes the WebAuthn challenge (and the Duo state) on every attempt; ask for a fresh one.
       await passwordToken(base, grant).catch(async (r: unknown) => {
-        if (r instanceof TwoFactorRequired) await updateSession({ pending: { ...pending, challenge: r.challenge } });
+        if (r instanceof TwoFactorRequired && epoch === lockEpoch()) await updateSession({ pending: { ...pending, challenge: r.challenge } });
       });
     }
     throw new UserError("badTwoFactor", e instanceof ApiError ? e.message : msg("errInvalidVerificationCode"));
