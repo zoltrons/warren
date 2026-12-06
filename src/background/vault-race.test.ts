@@ -425,14 +425,19 @@ test("a conditional passkey request delayed by ROR validation never aborts a new
   const a = open();
   a.on.message!({ kind: "get", conditional: true, options: { rpId: "other.com", challenge: "Y2hhbGxlbmdl", allow: [], userVerification: "preferred" } });
   await arrived("/.well-known/webauthn");
+  // B registers and disconnects (clearing the map entry), then C registers before slow ROR request A finishes.
   const b = open();
   b.on.message!({ kind: "get", conditional: true, options: { rpId: "a.test", challenge: "Y2hhbGxlbmdl", allow: [], userVerification: "preferred" } });
+  await new Promise((r) => setTimeout(r, 20));
+  b.on.disconnect?.();
+  const c = open();
+  c.on.message!({ kind: "get", conditional: true, options: { rpId: "a.test", challenge: "Y2hhbGxlbmdl", allow: [], userVerification: "preferred" } });
   await new Promise((r) => setTimeout(r, 20));
   await answer("/.well-known/webauthn", { origins: ["https://a.test"] });
   await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual(a.posted, [{ error: { name: "AbortError", message: "This passkey request was replaced by a newer one" } }]);
-  assert.deepEqual(b.posted, [], "newer conditional request must stay alive");
-  b.on.disconnect?.();
+  assert.deepEqual(c.posted, [], "third conditional request C must stay alive after B disconnected");
+  c.on.disconnect?.();
   session.session = before;
 });
 

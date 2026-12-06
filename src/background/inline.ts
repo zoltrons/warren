@@ -98,6 +98,7 @@ interface MenuSnapshot {
   at: number;
   items: MenuItem[];
   passkeys: PasskeyCandidate[];
+  morePasskeys: boolean;
   alias: boolean;
   naming?: Record<string, unknown>;
 }
@@ -105,12 +106,17 @@ const MENU_CACHE_TTL_MS = 3000;
 const menuCache = new Map<number, MenuSnapshot>();
 onLock(() => menuCache.clear());
 
-/** Passkey rows belong on `webauthn` fields or standard login fields, never on registration, new-password or OTP boxes. */
+/** Passkey rows belong on standard login fields, never on registration, new-password or OTP boxes. */
 const allowsPasskey = (ctx: InlineContext): boolean =>
-  ctx.kind === "login" && (ctx.webauthn === true || (!ctx.signup && ctx.autofillType !== "OneTimeCode" && ctx.autofillType !== "NewPassword"));
+  ctx.kind === "login" && !ctx.signup && ctx.autofillType !== "OneTimeCode" && ctx.autofillType !== "NewPassword";
 
 /** Maximum passkey rows shown directly in the inline menu (keeps menu height bounded). */
 const MAX_INLINE_PASSKEYS = 5;
+
+const slicePasskeys = (all: PasskeyCandidate[]) => ({
+  passkeys: all.slice(0, MAX_INLINE_PASSKEYS),
+  morePasskeys: all.length > MAX_INLINE_PASSKEYS,
+});
 
 async function handleInlineFocus(req: Extract<PageRequest, { type: "inlineFocus" }>, url: string, tabId: number, frameId: number) {
   const field = await analyzeFocus(req.details);
@@ -242,16 +248,16 @@ async function onFocus(
   if (await isBlocked(url, true)) return { rows: 0 };
   const origin = new URL(url).origin;
   // Fetch all menu ingredients in parallel and cache for menu.html's immediate inlineList call.
-  const [matched, passkeys, naming, alias] = await Promise.all([
+  const [matched, pk, naming, alias] = await Promise.all([
     items(kind, url),
-    allowsPasskey(ctx) ? conditionalCandidates(tabId, frameId, origin).then((c) => c.slice(0, MAX_INLINE_PASSKEYS)) : Promise.resolve([]),
+    allowsPasskey(ctx) ? conditionalCandidates(tabId, frameId, origin).then(slicePasskeys) : Promise.resolve({ passkeys: [], morePasskeys: false }),
     privateUsername(ctx),
     offerAlias(ctx),
   ]);
-  if (epoch === lockEpoch()) menuCache.set(tabId, { nonce, epoch, at: Date.now(), items: matched, passkeys, alias, naming });
+  if (epoch === lockEpoch()) menuCache.set(tabId, { nonce, epoch, at: Date.now(), items: matched, passkeys: pk.passkeys, morePasskeys: pk.morePasskeys, alias, naming });
   // footer: the menu's "Manage passwords" row under the list, as in Chrome's own autofill dropdown.
   return {
-    rows: matched.length + passkeys.length + (offerCreate(ctx, matched.length) ? 1 : 0) + (offerGenerate(ctx) ? 1 : 0) + (naming ? 1 : 0) + (alias ? 1 : 0),
+    rows: matched.length + pk.passkeys.length + (pk.morePasskeys ? 1 : 0) + (offerCreate(ctx, matched.length) ? 1 : 0) + (offerGenerate(ctx) ? 1 : 0) + (naming ? 1 : 0) + (alias ? 1 : 0),
     footer: true,
   };
 }
@@ -570,10 +576,10 @@ export async function handleFrame(req: FrameRequest, tabId: number): Promise<unk
   const origin = new URL(ctx.url).origin;
   const available = fresh ? fresh.items : await items(ctx.kind, ctx.url);
   if (req.type === "inlineList") {
-    const [passkeys, naming, alias] = fresh
-      ? [fresh.passkeys, fresh.naming, fresh.alias]
+    const [pk, naming, alias] = fresh
+      ? [{ passkeys: fresh.passkeys, morePasskeys: fresh.morePasskeys }, fresh.naming, fresh.alias]
       : await Promise.all([
-          allowsPasskey(ctx) ? conditionalCandidates(tabId, ctx.frameId, origin).then((c) => c.slice(0, MAX_INLINE_PASSKEYS)) : Promise.resolve([]),
+          allowsPasskey(ctx) ? conditionalCandidates(tabId, ctx.frameId, origin).then(slicePasskeys) : Promise.resolve({ passkeys: [], morePasskeys: false }),
           privateUsername(ctx),
           offerAlias(ctx),
         ]);
@@ -586,7 +592,8 @@ export async function handleFrame(req: FrameRequest, tabId: number): Promise<unk
       kind: ctx.kind,
       locked: false,
       items: available,
-      ...(passkeys.length ? { passkeys } : {}),
+      ...(pk.passkeys.length ? { passkeys: pk.passkeys } : {}),
+      ...(pk.morePasskeys ? { morePasskeys: true } : {}),
       create: offerCreate(ctx, available.length),
       alias,
       generate,

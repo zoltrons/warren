@@ -23,6 +23,7 @@ async function render() {
   const passkeys = (d.passkeys ?? []).map((c) => {
     const who = c.userName || c.name || t("passkeySignInTitle");
     const sub = c.name && c.userName ? `${t("passkeySignInTitle")} · ${c.name}` : t("passkeySignInTitle");
+    const label = [t("passkeySignInTitle"), who, c.userName && c.name && c.name !== c.userName ? c.name : ""].filter(Boolean).join(", ");
     return row(
       icon("fingerprint"),
       who,
@@ -31,10 +32,25 @@ async function render() {
         const p = await ask({ type: "inlinePasskey", nonce, itemId: c.itemId, credentialId: c.credentialId });
         if (!p.ok) app.replaceChildren(h("div", { class: "note", role: "alert" }, icon("error"), p.error));
       },
-      `${t("passkeySignInTitle")}, ${who}`,
+      label,
       "option",
     );
   });
+  if (d.morePasskeys) {
+    passkeys.push(
+      row(
+        icon("fingerprint"),
+        t("passkeySignInTitle"),
+        t("appName"),
+        async () => {
+          const p = await ask({ type: "inlinePasskey", nonce });
+          if (!p.ok) app.replaceChildren(h("div", { class: "note", role: "alert" }, icon("error"), p.error));
+        },
+        t("passkeySignInTitle"),
+        "option",
+      ),
+    );
+  }
   const create = d.create ? row(icon("plus"), t("createAccount"), t("appName"), () => void ask({ type: "inlineNewLogin", nonce }), t("createAccount"), "option") : null;
   const generate = d.generate
     ? row(icon("generator"), t("inlineGenerate"), d.suggested ?? t("inlineGenerateSub"), async () => {

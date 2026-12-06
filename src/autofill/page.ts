@@ -17,13 +17,12 @@ const PASS_HINT = /passw|passwd|password|pwd|parola|[sş]ifre|passwort|kennwort|
 const norm = (s: string) => s.toLowerCase().replace(/\u0307/g, "");
 const autocompletes = (i: HTMLInputElement, token: string) => i.autocomplete.toLowerCase().split(/\s+/).includes(token);
 /** A password box, including one revealed by a "show password" toggle (`type=text` + password autocomplete) or `-webkit-text-security`. */
-const passwordField = (i: HTMLInputElement, styles?: Map<Element, CSSStyleDeclaration>) =>
-  !autocompletes(i, "one-time-code") &&
-  !autocompletes(i, "cc-csc") &&
-  (i.type === "password" ||
-    autocompletes(i, "current-password") ||
-    autocompletes(i, "new-password") ||
-    (isMaskedInput(i, styles) && PASS_HINT.test(norm([i.name, i.id, i.placeholder, extractAriaLabel(i), extractExplicitLabels(i)].join(" ")))));
+const passwordField = (i: HTMLInputElement, styles?: Map<Element, CSSStyleDeclaration>) => {
+  if (autocompletes(i, "one-time-code") || autocompletes(i, "cc-csc")) return false;
+  if (autocompletes(i, "current-password") || autocompletes(i, "new-password")) return true;
+  if (i.maxLength === 1) return false;
+  return i.type === "password" || (isMaskedInput(i, styles) && PASS_HINT.test(norm([i.name, i.id, i.placeholder, extractAriaLabel(i), extractExplicitLabels(i)].join(" "))));
+};
 /** A box that names itself an account: an e-mail, a username, a login. */
 const accountField = (i: HTMLInputElement) =>
   i.type === "email" || autocompletes(i, "username") || autocompletes(i, "email") || ACCOUNT_HINT.test(norm([i.name, i.id, extractAriaLabel(i)].join(" ")));
@@ -52,8 +51,8 @@ function readLogin(form?: HTMLFormElement | null): PageLogin | null {
   // On change-password forms (current / new / repeat) take the new password.
   const pass = passwords.find((i) => autocompletes(i, "new-password")) ?? passwords.at(-1);
   if (!pass) return null;
-  // Exclude password inputs (even revealed `type=text` ones) from username candidates so a password is never read as username.
-  const texts = inputs.filter((i) => TEXTISH.includes(i.type) && !isPass(i) && i.value.trim() && !oneTimeCode(i) && !OTP_HINT.test(hint(i)) && (!pass.form || i.form === pass.form));
+  // Exclude password inputs (even revealed `type=text` ones) and any CSS-masked inputs from username candidates.
+  const texts = inputs.filter((i) => TEXTISH.includes(i.type) && !isPass(i) && !isMaskedInput(i, styles) && i.value.trim() && !oneTimeCode(i) && !OTP_HINT.test(hint(i)) && (!pass.form || i.form === pass.form));
   const at = inputs.indexOf(pass);
   // A form is the boundary again; outside one, the fields before the password. A sign-up asks for more than the
   // account (name, phone, invite code): the field that says it is the account wins, else the nearest one; a form
@@ -64,7 +63,7 @@ function readLogin(form?: HTMLFormElement | null): PageLogin | null {
   // Outside a form any box on the page is in `texts` (a search, a newsletter): only the ones that name an account.
   const others = [...texts.filter(accountField), ...(pass.form ? texts : [])].map((i) => i.value.trim()).filter((v) => v !== username && v.length <= MAX_PAGE_STRING);
   // Outside a form, only a box before the password: a newsletter e-mail in the footer is no sign-up's account.
-  const accountBox = inputs.some((i) => TEXTISH.includes(i.type) && !isPass(i) && accountField(i) && (pass.form ? i.form === pass.form : inputs.indexOf(i) < at));
+  const accountBox = inputs.some((i) => TEXTISH.includes(i.type) && !isPass(i) && !isMaskedInput(i, styles) && accountField(i) && (pass.form ? i.form === pass.form : inputs.indexOf(i) < at));
   return { url: location.href, username, password: pass.value, usernames: [...new Set(others)].slice(0, MAX_USERNAME_CHOICES), accountBox };
 }
 

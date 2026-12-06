@@ -16,14 +16,25 @@ enum Compare {
 
 impl Compare {
     fn parse(name: &str) -> Self {
-        let lower = normalize_text(name);
-        if lower.starts_with("regex=") {
+        // Match ASCII syntax prefixes on raw `name` so Unicode normalization never shifts slice offsets.
+        if name
+            .get(..6)
+            .is_some_and(|p| p.eq_ignore_ascii_case("regex="))
+        {
             return Self::Pattern(Regex::new(&format!("(?i){}", &name[6..])).ok());
         }
-        if let Some(list) = lower.strip_prefix("csv=") {
-            return Self::Csv(list.split(',').map(|v| v.trim().to_string()).collect());
+        if name
+            .get(..4)
+            .is_some_and(|p| p.eq_ignore_ascii_case("csv="))
+        {
+            return Self::Csv(
+                normalize_text(&name[4..])
+                    .split(',')
+                    .map(|v| v.trim().to_string())
+                    .collect(),
+            );
         }
-        Self::Text(lower)
+        Self::Text(normalize_text(name))
     }
 
     fn matches(&self, value: Option<&str>) -> bool {
@@ -270,6 +281,9 @@ mod tests {
             [(1, 0)]
         );
         assert_eq!(matched(vec![field(1, "x")], &["name=regex=^X$"]), [(1, 0)]);
+        // Combining dot inside `regex=` must not panic or mis-slice into a regex pattern.
+        assert!(matched(vec![field(1, "foo")], &["regex\u{0307}=foo"]).is_empty());
+        assert!(matched(vec![field(1, "x=123")], &["re\u{0307}gex=\\d+"]).is_empty());
     }
 
     #[test]

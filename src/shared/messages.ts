@@ -1067,6 +1067,8 @@ export interface MenuData {
   items: MenuItem[];
   /** Matching passkeys for the waiting conditional request, listed directly in the inline menu for 1-click sign-in. */
   passkeys?: PasskeyCandidate[];
+  /** True when more matching passkeys exist beyond the inline cap, adding a row that opens the full chooser window. */
+  morePasskeys?: boolean;
   /** No login for this site yet, or a registration form: offer "Create account". */
   create: boolean;
   /** A registration form and an alias service is set up: offer "New e-mail alias". */

@@ -192,7 +192,11 @@ fn is_login_first_step(state: &State, f: &Scored) -> bool {
     if d.form_id.is_none() && d.block_path.is_empty() {
         return false;
     }
-    if state.forms.get(&d.form_id) != Some(&FormDesignation::None) {
+    let form_desig = match d.form_id {
+        Some(_) => state.forms.get(&d.form_id).copied(),
+        None => Some(form_clues::designate_in(page, None, &d.block_path)),
+    };
+    if form_desig != Some(FormDesignation::None) {
         return false;
     }
     let text_count = page
@@ -849,5 +853,48 @@ mod tests {
                 "expected OTP exclusion for {name}"
             );
         }
+    }
+
+    #[test]
+    fn formless_login_step_ignores_unrelated_card_form_and_secondary_signup_button() {
+        let mut cc = input(1, Some(1), "text", "card");
+        cc.autocomplete_type = Some("cc-number".into());
+        let mut email = input(2, None, "email", "email");
+        email.block_path = vec![42];
+        let mut p = page(&[1], vec![cc, email]);
+        p.buttons.push(ButtonDetails {
+            field_id: 3,
+            form_id: None,
+            text: Some("Continue".into()),
+            is_submit: false,
+            block_path: vec![42],
+            ..Default::default()
+        });
+        let res = analyze(&p);
+        assert_eq!(res.fields[1].menu, Some(MenuKind::Login));
+
+        let mut f = page(
+            &[1],
+            vec![
+                input(1, Some(1), "email", "email"),
+                input(2, Some(1), "password", "password"),
+            ],
+        );
+        f.buttons.push(ButtonDetails {
+            field_id: 3,
+            form_id: Some(1),
+            text: Some("Log in".into()),
+            is_submit: false,
+            ..Default::default()
+        });
+        f.buttons.push(ButtonDetails {
+            field_id: 4,
+            form_id: Some(1),
+            text: Some("Create account".into()),
+            is_submit: false,
+            ..Default::default()
+        });
+        let res = analyze(&f);
+        assert!(!res.fields[1].signup);
     }
 }

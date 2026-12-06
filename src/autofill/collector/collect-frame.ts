@@ -184,14 +184,26 @@ function extractFieldDetails(
   return details;
 }
 
-const getTextContent = typeof Node !== "undefined" ? Object.getOwnPropertyDescriptor(Node.prototype, "textContent")?.get : undefined;
+const getFormElements = typeof HTMLFormElement !== "undefined" ? Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, "elements")?.get : undefined;
+
+/** Visible text inside `root`, bounded to `max` chars, skipping hidden descendants without `innerText`'s layout flush. */
+function visibleFormText(root: Element, max: number): string | undefined {
+  const parts: string[] = [];
+  let len = 0;
+  const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let t = tw.nextNode(); t && len < max; t = tw.nextNode()) {
+    const chunk = (t.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (!chunk || !t.parentElement?.checkVisibility({ checkVisibilityCSS: true })) continue;
+    parts.push(chunk);
+    len += chunk.length + 1;
+  }
+  return cap(parts.join(" "), max);
+}
 
 function extractForm(form: HTMLFormElement): FormDetails {
-  // Named inputs clobber form.id, form.textContent and the like: read via prototypes, avoiding innerText's forced layout.
+  // Named inputs clobber form.id, form.innerText and the like: read attributes via prototypes and visible text via TreeWalker.
   const attr = (name: string) => cap(Element.prototype.getAttribute.call(form, name));
-  const raw = getTextContent ? getTextContent.call(form) : form.textContent;
-  const text = typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : undefined;
-  return { formId: idOf(form), htmlId: attr("id"), htmlName: attr("name"), action: attr("action"), text: cap(text, MAX_FORM_TEXT) };
+  return { formId: idOf(form), htmlId: attr("id"), htmlName: attr("name"), action: attr("action"), text: visibleFormText(form, MAX_FORM_TEXT) };
 }
 
 function extractButton(el: HTMLElement): ButtonDetails {
@@ -241,7 +253,8 @@ export function collectFrame(active: Element | undefined, mode: CollectMode): Co
     // Include any external inputs/buttons linked via the HTML `form="id"` attribute.
     const seenF = new Set<Element>(found);
     const seenB = new Set<Element>(buttons);
-    for (const c of Array.from(scopeForm.elements)) {
+    const controls = getFormElements ? (getFormElements.call(scopeForm) as ArrayLike<Element>) : scopeForm.elements;
+    for (const c of Array.from(controls)) {
       if ((c instanceof HTMLInputElement && c.type !== "hidden") || c instanceof HTMLSelectElement || c instanceof HTMLTextAreaElement) {
         if (!seenF.has(c)) found.push(c);
       }

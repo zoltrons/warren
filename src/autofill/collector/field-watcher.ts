@@ -35,6 +35,7 @@ export function watchForPasswordField(found: () => void): void {
       timer = undefined;
     }
     visObserver?.disconnect();
+    attrObserver?.disconnect();
     hiddenInputs = new WeakSet<HTMLInputElement>();
     found();
   };
@@ -52,11 +53,25 @@ export function watchForPasswordField(found: () => void): void {
         })
       : undefined;
 
+  // Narrow attribute watcher attached ONLY to hidden password inputs (never the whole subtree) for opacity/class reveals.
+  const attrObserver =
+    typeof MutationObserver === "function"
+      ? new MutationObserver((records) => {
+          for (const r of records) {
+            if (r.target instanceof HTMLInputElement && isElementVisible(r.target)) {
+              hit();
+              return;
+            }
+          }
+        })
+      : undefined;
+
   const checkPassword = (el: HTMLInputElement): boolean => {
     if (isElementVisible(el)) return true;
-    if (visObserver && !hiddenInputs.has(el)) {
+    if (!hiddenInputs.has(el)) {
       hiddenInputs.add(el);
-      visObserver.observe(el);
+      visObserver?.observe(el);
+      attrObserver?.observe(el, { attributes: true, attributeFilter: ["style", "class", "hidden"] });
     }
     return false;
   };

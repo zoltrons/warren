@@ -62,22 +62,25 @@ interface Pending {
   conditional: boolean;
   /** The vault was locked when the call came: the blocked-site list could not be read yet. */
   startedLocked: boolean;
-  /** Number of matching passkeys last shown/announced to the page's inline menu (avoids redundant menu teardown). */
-  notifiedCount: number;
+  /** Snapshot key of matching passkeys last shown/announced to the page's inline menu (avoids redundant teardown). */
+  notifiedKey: string;
   windowId?: number;
   done(r: PasskeyResult): void;
 }
 
+const candidateKey = (list: PasskeyCandidate[]) => list.map((c) => `${c.itemId}\0${c.credentialId}\0${c.userName}\0${c.name}`).join("\n");
+
 // In memory on purpose: if the service worker dies, the relay reconnects conditional gets and falls back modal calls.
 const pending = new Map<string, Pending>();
 onLock(() => {
-  for (const p of pending.values()) p.notifiedCount = 0;
+  for (const p of pending.values()) p.notifiedKey = "";
 });
 /** Rebuildable cache of parsed `.well-known/webauthn` allowed origins per RP ID (includes negative entries). */
 const rorCache = new Map<string, { at: number; ttl: number; origins: Set<string> }>();
 /** Deduplicates concurrent `.well-known/webauthn` fetches for the same RP ID. */
 const rorInflight = new Map<string, Promise<Set<string>>>();
-/** Per-frame sequence counter for conditional get requests so an older async ROR validation cannot abort a newer call. */
+/** Monotonic sequence counter + per-frame map so an older async ROR validation can never abort a newer call. */
+let nextCondSeq = 0;
 const conditionalSeq = new Map<string, number>();
 
 /** Passkey scripts are now declared statically in manifest.json; remove any legacy dynamic registrations on upgrade. */
@@ -113,10 +116,10 @@ export function parseRelatedOrigins(body: string, list: Psl): Set<string> {
     return allowed;
   }
   const origins = (raw as { origins?: unknown } | null)?.origins;
-  if (!Array.isArray(origins)) return allowed;
+  // WebAuthn L3 §12.4.1: `origins` must be a sequence of strings; reject the whole document if any entry is not a string.
+  if (!Array.isArray(origins) || !origins.every((x): x is string => typeof x === "string")) return allowed;
   const labels = new Set<string>();
   for (const item of origins) {
-    if (typeof item !== "string") continue;
     const u = URL.parse(item);
     if (!u || u.protocol !== "https:") continue;
     const host = u.hostname.toLowerCase();
@@ -154,7 +157,9 @@ async function fetchRelatedOrigins(rpId: string, list: Psl): Promise<Set<string>
         referrerPolicy: "no-referrer",
         signal: AbortSignal.timeout(ROR_TIMEOUT_MS),
       });
-      if (!res.ok) return remember(empty, ROR_FAIL_TTL_MS);
+      // WebAuthn L3 §12.4.1: status must be 200 and MIME essence must be application/json.
+      const mime = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+      if (res.status !== 200 || mime !== "application/json") return remember(empty, ROR_FAIL_TTL_MS);
       const bytes = await readBytes(res, ROR_MAX_BYTES);
       return remember(parseRelatedOrigins(new TextDecoder().decode(bytes), list), ROR_TTL_MS);
     } catch {
@@ -193,9 +198,17 @@ async function resolveRpId(rpId: string, origin: string): Promise<{ ok: true; re
   return allowed.has(new URL(origin).origin) ? { ok: true, relatedOrigin: true } : { ok: false };
 }
 
-/** Lets the content script refresh its inline menu (the passkey entry may have appeared or gone). */
-const refreshMenu = (tabId: number, frameId: number) =>
-  chrome.tabs.sendMessage(tabId, { type: "passkeyAvailable" }, { frameId }).catch(() => undefined);
+/** Lets the content script refresh its inline menu (in both the request frame and any same-origin menu frame in the tab). */
+const refreshMenu = (tabId: number, frameId: number, origin?: string) => {
+  void chrome.tabs.sendMessage(tabId, { type: "passkeyAvailable" }, { frameId }).catch(() => undefined);
+  if (!origin) return;
+  void getTabState("inline", tabId)
+    .then((ctx) => {
+      if (ctx && ctx.frameId !== frameId && URL.parse(ctx.url)?.origin === origin)
+        return chrome.tabs.sendMessage(tabId, { type: "passkeyAvailable" }, { frameId: ctx.frameId });
+    })
+    .catch(() => undefined);
+};
 
 /** Finds a waiting conditional passkey request for `(tabId, frameId)`, or same-origin frame in `tabId`. */
 const conditionalFor = (tabId: number, frameId?: number, origin?: string) => {
@@ -322,7 +335,7 @@ export function onPasskeyPort(port: chrome.runtime.Port): void {
   async function handle(call: PasskeyCall, origin: string, topOrigin: string | undefined): Promise<void> {
     const conditional = call.kind === "get" && call.conditional;
     const condKey = conditional ? `${tabId}:${frameId}` : undefined;
-    const seq = condKey ? (conditionalSeq.get(condKey) ?? 0) + 1 : 0;
+    const seq = condKey ? ++nextCondSeq : 0;
     if (condKey) conditionalSeq.set(condKey, seq);
     const clearSeq = () => {
       if (condKey && conditionalSeq.get(condKey) === seq) conditionalSeq.delete(condKey);
@@ -389,14 +402,14 @@ export function onPasskeyPort(port: chrome.runtime.Port): void {
       frameId,
       conditional,
       startedLocked: false, // set right after pending.set: no await may come between the one-per-tab check and it
-      notifiedCount: 0,
+      notifiedKey: "",
       done: (r) => {
         clearTimeout(timer);
         clearSeq();
         if (pending.get(p.id) === p) pending.delete(p.id);
         // A finished request never leaves its approval window behind.
         if (p.windowId !== undefined) void chrome.windows.remove(p.windowId).catch(() => undefined);
-        if (conditional) void refreshMenu(tabId, frameId);
+        if (conditional) void refreshMenu(tabId, frameId, origin);
         if (closed) return;
         try {
           port.postMessage(r);
@@ -426,6 +439,7 @@ export function onPasskeyPort(port: chrome.runtime.Port): void {
     if (conditional) timer = setTimeout(() => void p.done({ fallback: true }), CONDITIONAL_TTL_MS);
     if (call.kind === "get") {
       if (!p.startedLocked) {
+        const epoch = lockEpoch();
         const found = await candidates(p, call.options.allow).catch(() => []);
         if (!found.length) {
           // Passkey autofill with no matches yet: keep waiting silently (browser's own UI still races in parallel),
@@ -438,8 +452,8 @@ export function onPasskeyPort(port: chrome.runtime.Port): void {
           // If it is still not there, the window says so and offers "Use another device or browser" rather
           // than handing the call to the system dialog unasked.
           await sync(false).catch(() => false);
-        } else if (conditional) {
-          p.notifiedCount = found.length;
+        } else if (conditional && epoch === lockEpoch() && pending.get(p.id) === p) {
+          p.notifiedKey = candidateKey(found);
         }
       } else if (conditional) {
         // Vault locked at page load: never nag for the master password, and do NOT kill the request — keep it
@@ -453,7 +467,7 @@ export function onPasskeyPort(port: chrome.runtime.Port): void {
     }
     if (pending.get(p.id) !== p) return; // the page aborted (or replaced it) while we were deciding
     if (conditional) {
-      void refreshMenu(tabId, frameId); // the inline menu offers the passkey from now on
+      void refreshMenu(tabId, frameId, origin); // the inline menu offers the passkey from now on
       return;
     }
     try {
@@ -511,15 +525,17 @@ export async function resumePasskeys(): Promise<void> {
   if (!(await isUnlocked())) return;
   for (const p of [...pending.values()]) {
     if (!p.conditional || p.call.kind !== "get") continue;
+    const epoch = lockEpoch();
     if (await isBlocked(p.origin, true)) {
       p.done({ fallback: true });
       continue;
     }
     p.startedLocked = false;
     const found = await candidates(p, p.call.options.allow).catch(() => []);
-    if (pending.get(p.id) !== p || found.length === p.notifiedCount) continue;
-    p.notifiedCount = found.length;
-    void refreshMenu(p.tabId, p.frameId);
+    const key = candidateKey(found);
+    if (epoch !== lockEpoch() || pending.get(p.id) !== p || key === p.notifiedKey) continue;
+    p.notifiedKey = key;
+    void refreshMenu(p.tabId, p.frameId, p.origin);
   }
 }
 
@@ -541,9 +557,10 @@ async function joinable(p: Pending): Promise<PasskeyCandidate[]> {
 export async function conditionalCandidates(tabId: number, frameId: number, origin?: string): Promise<PasskeyCandidate[]> {
   const p = conditionalFor(tabId, frameId, origin);
   if (!p || p.call.kind !== "get") return [];
+  const epoch = lockEpoch();
   try {
     const found = await candidates(p, p.call.options.allow);
-    p.notifiedCount = found.length;
+    if (epoch === lockEpoch() && pending.get(p.id) === p) p.notifiedKey = candidateKey(found);
     return found;
   } catch {
     return [];

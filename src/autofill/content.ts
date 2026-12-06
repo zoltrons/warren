@@ -249,6 +249,7 @@ addEventListener(
     if (el !== dismissed) dismissed = undefined; // Escape holds for this visit to the field, as Chrome's dropdown does
     if (askable(el) && userFocused(el)) void open(el);
     else if (el instanceof HTMLInputElement && el.readOnly && !el.disabled && MENU_TYPES.includes(el.type) && !isPlainSearch(el) && userFocused(el)) {
+      if (el !== anchor) close();
       // Anti-autofill trick: `<input readonly onfocus="this.removeAttribute('readonly')">` clears readOnly after capture.
       setTimeout(() => {
         if (active() === el && askable(el)) void open(el);

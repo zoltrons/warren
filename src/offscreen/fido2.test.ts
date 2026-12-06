@@ -1,5 +1,6 @@
 import "../shared/uint8-polyfill.ts"; // Node 24 in CI
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Psl } from "../autofill/match.ts";
@@ -102,4 +103,21 @@ test("passkeys ROR: parseRelatedOrigins enforces HTTPS and the 5-label spec cap"
   });
   const allowed = parseRelatedOrigins(body, psl);
   assert.deepEqual([...allowed], ["https://a.com", "https://a.co.uk", "https://c.com", "https://d.com", "https://e.com", "https://f.com"]);
+  // WebAuthn L3: any non-string entry invalidates the whole origins list.
+  assert.deepEqual([...parseRelatedOrigins(JSON.stringify({ origins: [42, "https://example.de"] }), psl)], []);
+});
+
+test("passkeys: uppercase stored rpId hashes lowercase rpId in assertion authData", async () => {
+  const { fido2Credential } = await createCredential({
+    origin: "https://example.com",
+    rpId: "example.com",
+    rpName: "Example",
+    challenge: "Y2hhbGxlbmdl",
+    user: { id: "dQ", name: "u", displayName: "u" },
+    discoverable: true,
+    uv: true,
+  });
+  const got = await sign({ ...fido2Credential, rpId: "EXAMPLE.COM" }, "https://example.com", "Y2hhbGxlbmdl", true);
+  const auth = Buffer.from(got.authenticatorData, "base64url");
+  assert.ok(auth.subarray(0, 32).equals(createHash("sha256").update("example.com").digest()));
 });

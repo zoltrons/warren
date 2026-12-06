@@ -50,3 +50,16 @@ test("password constraints: revealed (type=text + new-password) and CSS-masked n
   });
   assert.deepEqual((await analyzeFocus(details)).password, { rules: "required: upper", minLength: 12, maxLength: 30 });
 });
+
+test("password constraints: formless password bounds stay scoped to the focused field's block", async () => {
+  const details = parsePageDetails({
+    origin: "https://site.test",
+    forms: [],
+    fields: [
+      field(1, { formId: undefined, blockPath: [10], type: "text", htmlName: "pw", autocompleteType: "new-password", minLength: 12, maxLength: 40, isActive: true }),
+      field(2, { formId: undefined, blockPath: [20], type: "text", htmlName: "other", autocompleteType: "new-password", maxLength: 8 }),
+    ],
+    buttons: [],
+  });
+  assert.deepEqual((await analyzeFocus(details)).password, { minLength: 12, maxLength: 40 });
+});
