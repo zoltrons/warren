@@ -21,10 +21,13 @@ export const approve = async (action: (w: Page) => Promise<void>) => {
 export const challenge = randomBytes(32);
 export let spki = "";
 
-await step("passkeys: page shim and relay are registered on every secure site", async () => {
+await step("passkeys: page shim and relay are declared statically on every secure site", async () => {
   await unlockIfLocked();
-  const scripts = await sw.evaluate(() => chrome.scripting.getRegisteredContentScripts());
-  assert.deepEqual(scripts.map((s) => s.id).sort(), ["warren-passkey-page", "warren-passkey-relay"]);
+  const manifestScripts = await sw.evaluate(() => chrome.runtime.getManifest().content_scripts ?? []);
+  const jsFiles = manifestScripts.flatMap((s) => s.js ?? []);
+  assert.ok(jsFiles.includes("passkey-page.js") && jsFiles.includes("passkey-relay.js"));
+  const dynamic = await sw.evaluate(() => chrome.scripting.getRegisteredContentScripts({ ids: ["warren-passkey-page", "warren-passkey-relay"] }));
+  assert.deepEqual(dynamic, []);
   await loginPage.reload(); // the shim applies to new documents
 });
 
@@ -175,6 +178,85 @@ await step("passkeys: a new passkey can join a login the site already has", asyn
   assert.equal(local[0]!.login.password, "local-pass-2", "joined login lost its password");
   assert.equal(local[0]!.login.fido2Credentials?.length, 1);
   assert.equal(all.filter((x) => x.login?.fido2Credentials?.length).length, 2);
+});
+
+await step("passkeys: multiple passkeys list by account in the inline menu and sign in with one click", async () => {
+  await loginPage.goto(`${SITE}/login`);
+  const got = loginPage.evaluate(async (ch) => {
+    const c = (await navigator.credentials.get({
+      mediation: "conditional",
+      publicKey: { challenge: Uint8Array.from(ch), rpId: "localhost" },
+    })) as PublicKeyCredential;
+    const r = c.response as AuthenticatorAssertionResponse;
+    return [...new Uint8Array(r.userHandle!)];
+  }, [...challenge]);
+  got.catch(() => undefined);
+  await loginPage.locator("#u").click();
+  const menu = await frameOf(loginPage, "menu.html");
+  await menu.getByRole("option", { name: "Sign in with passkey, pk-user" }).waitFor();
+  const second = menu.getByRole("option", { name: "Sign in with passkey, pk-two" });
+  await second.waitFor();
+  const opened: Page[] = [];
+  const watch = (p: Page) => opened.push(p);
+  ctx.on("page", watch);
+  await second.click();
+  const userHandle = await got;
+  ctx.off("page", watch);
+  assert.deepEqual(opened.filter((p) => p.url().includes("popup.html?passkey=")), [], "an approval window opened");
+  assert.deepEqual(userHandle, [5, 6, 7, 8], "signed in with the picked passkey");
+});
+
+await step("passkeys: a conditional get started while locked appears in the inline menu after unlocking without reloading", async () => {
+  if (page.isClosed()) await reopenPopup();
+  await page.evaluate(() => chrome.runtime.sendMessage({ type: "lock" }));
+  await loginPage.goto(`${SITE}/login`);
+  const got = loginPage.evaluate(async (ch) => {
+    const c = (await navigator.credentials.get({
+      mediation: "conditional",
+      publicKey: { challenge: Uint8Array.from(ch), rpId: "localhost" },
+    })) as PublicKeyCredential;
+    const r = c.response as AuthenticatorAssertionResponse;
+    return [...new Uint8Array(r.userHandle!)];
+  }, [...challenge]);
+  got.catch(() => undefined);
+  await loginPage.waitForTimeout(300); // let the locked conditional request register in the service worker
+  await unlockIfLocked();
+  // No page reload: focusing the field after unlock immediately offers the waiting conditional passkey.
+  await loginPage.locator("#u").click();
+  const entry = (await frameOf(loginPage, "menu.html")).getByRole("option", { name: "Sign in with passkey, pk-user" });
+  await entry.waitFor();
+  await entry.click();
+  assert.deepEqual(await got, [1, 2, 3, 4]);
+});
+
+await step("passkeys: immediate mediation opens no window when no passkey matches", async () => {
+  await loginPage.locator("#u").click();
+  const cdp = await ctx.newCDPSession(loginPage);
+  await cdp.send("WebAuthn.enable", { enableUI: false });
+  await cdp.send("WebAuthn.addVirtualAuthenticator", { options: authenticator });
+  const opened: Page[] = [];
+  const watch = (p: Page) => opened.push(p);
+  ctx.on("page", watch);
+  const res = await loginPage.evaluate(async (ch) => {
+    try {
+      await navigator.credentials.get({
+        mediation: "immediate" as CredentialMediationRequirement,
+        publicKey: {
+          challenge: Uint8Array.from(ch),
+          rpId: "localhost",
+          allowCredentials: [{ type: "public-key", id: new Uint8Array(16).fill(9) }],
+          timeout: 1000,
+        },
+      });
+      return "resolved";
+    } catch (e) {
+      return (e as DOMException).name;
+    }
+  }, [...challenge]);
+  ctx.off("page", watch);
+  await cdp.detach();
+  assert.notEqual(res, "resolved");
+  assert.deepEqual(opened.filter((p) => p.url().includes("popup.html?passkey=")), [], "immediate mediation opened Warren's window");
 });
 
 await step("passkeys: closing the window hands the call back to the browser", async () => {

@@ -136,11 +136,11 @@ function run(req: CoreRequest): unknown {
     case "removeSend":
       return vault.removeSend(req.id);
     case "passkeyCandidates":
-      return vault.passkeyCandidates(req.rpId, req.origin, req.ids);
+      return vault.passkeyCandidates(req.rpId, req.origin, req.ids, req.relatedOrigin);
     case "passkeyAssert":
-      return vault.passkeyAssert(req.itemId, req.credentialId, req.rpId, req.origin, req.challenge, req.uv, req.topOrigin);
+      return vault.passkeyAssert(req.itemId, req.credentialId, req.rpId, req.origin, req.challenge, req.uv, req.topOrigin, req.relatedOrigin);
     case "passkeyDetails":
-      return vault.passkeyDetails(req.rpId, req.origin, req.userHandle, req.name, req.displayName);
+      return vault.passkeyDetails(req.rpId, req.origin, req.userHandle, req.name, req.displayName, req.relatedOrigin);
     case "passkeyCreate":
       return vault.passkeyCreate(req.input, req.itemId);
   }

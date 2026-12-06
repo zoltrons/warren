@@ -15,5 +15,11 @@ pub fn next_textlike_field_type<'a>(fields: &[&'a FieldDetails], i: usize) -> Op
         .get(i + 1..)?
         .iter()
         .find(|f| is_textlike(f))
-        .map(|f| f.field_type.as_str())
+        .map(|f| {
+            if crate::field_clue::is_real_password(f) {
+                "password"
+            } else {
+                f.field_type.as_str()
+            }
+        })
 }

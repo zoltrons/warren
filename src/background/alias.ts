@@ -25,6 +25,7 @@ import { httpUrl } from "../shared/url.ts";
 import { activeTab } from "./autofill.ts";
 import { ci } from "../shared/validate.ts";
 import { UserError, msg } from "./errors.ts";
+import { lockEpoch, onLock } from "./lock.ts";
 import { getLocal, setLocal } from "./store.ts";
 import { BLOCK, seal, unseal } from "./seal.ts";
 
@@ -55,15 +56,34 @@ const withDefaults = (vendor: AliasVendor, store: AliasStore): AliasSettings => 
   return saved ? { ...defaultAliasSettings(vendor), ...saved, vendor } : defaultAliasSettings(vendor);
 };
 
+/** Rebuildable cache of only WHICH vendor is ready (no API tokens in SW memory), scoped to lock epoch + ciphertext. */
+let readyCache: { epoch: number; enc: string | undefined; vendor: AliasVendor | undefined } | undefined;
+onLock(() => {
+  readyCache = undefined;
+});
+
 /** The first service that is set up (key and, where needed, domain), from one read of the encrypted store. */
 export async function readyAliasVendor(): Promise<AliasVendor | undefined> {
-  const store = await readAliasStore();
-  return ALIAS_VENDORS.find((v) => !missingAliasFields(withDefaults(v, store)).length);
+  const epoch = lockEpoch();
+  const enc = await getLocal("aliasSettings");
+  if (!enc) return undefined;
+  if (readyCache && readyCache.epoch === epoch && readyCache.enc === enc) return readyCache.vendor;
+  const [json] = await unseal([enc]);
+  let store: AliasStore = {};
+  try {
+    store = JSON.parse(json ?? "") as AliasStore;
+  } catch {
+    store = {};
+  }
+  const vendor = ALIAS_VENDORS.find((v) => !missingAliasFields(withDefaults(v, store)).length);
+  if (epoch === lockEpoch()) readyCache = { epoch, enc, vendor };
+  return vendor;
 }
 
 export async function saveAliasSettings(settings: AliasSettings): Promise<void> {
   const [enc] = await seal([JSON.stringify({ ...(await readAliasStore()), [settings.vendor]: settings })], BLOCK.record);
   await setLocal("aliasSettings", enc!);
+  readyCache = undefined;
   // After the write: every field sends the whole record, so a bad URL must not drop the key typed next to it.
   // Making an alias re-checks the URL (aliasBaseUrl), so a bad one stored here never leaves the device.
   if (ALIAS_INFO[settings.vendor].selfHost && settings.baseUrl.trim()) {

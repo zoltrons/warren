@@ -52,11 +52,18 @@ export function assertOwner(...taken: number[]): void {
   if (taken.some((o) => o !== owner)) throw new UserError("sessionExpired", msg("errTheAccountChangedMeanwhilePlease"));
 }
 
+const lockHooks: (() => void)[] = [];
+/** Registers a synchronous cache-clearing hook invoked immediately on every `lockNow()`. */
+export function onLock(fn: () => void): void {
+  lockHooks.push(fn);
+}
+
 /** Resolves to the epoch this lock started: a login that begins with a lock owns that one, not a later lock's. */
 export async function lockNow(): Promise<number> {
   // First and synchronous: a re-prompt grant must survive no lock, even one that fails halfway.
   const mine = ++epoch;
   revokeReprompts();
+  for (const fn of lockHooks) fn();
   // Every step runs even when one before it fails: the keys must die whatever happens to the bookkeeping.
   const steps = await Promise.allSettled([
     updateSession({ unlocked: false, unlockedUntil: undefined, pending: undefined, picker: undefined }),

@@ -695,12 +695,12 @@ export type CoreRequest =
   | { op: "upsertSend"; send: Record<string, unknown> }
   | { op: "removeSend"; id: string }
   // passkeys (all ids and binary values base64url)
-  | { op: "passkeyCandidates"; rpId: string; origin: string; ids: string[] }
-  | { op: "passkeyAssert"; itemId: string; credentialId: string; rpId: string; origin: string; challenge: string; uv: boolean; topOrigin?: string }
+  | { op: "passkeyCandidates"; rpId: string; origin: string; ids: string[]; relatedOrigin?: boolean }
+  | { op: "passkeyAssert"; itemId: string; credentialId: string; rpId: string; origin: string; challenge: string; uv: boolean; topOrigin?: string; relatedOrigin?: boolean }
   /** Result: the item to save, already encrypted (the new private key never leaves the worker), and the page's response. */
   | { op: "passkeyCreate"; input: PasskeyCreateInput; itemId?: string }
   /** signalCurrentUserDetails: the site's new name for one of its accounts. Returns the items to save (encrypted). */
-  | { op: "passkeyDetails"; rpId: string; origin: string; userHandle: string; name: string; displayName: string }
+  | { op: "passkeyDetails"; rpId: string; origin: string; userHandle: string; name: string; displayName: string; relatedOrigin?: boolean }
   // handled by the offscreen document itself, not the worker
   | { op: "writeClipboard"; text: string }
   /** Empties the clipboard, but with a `hash` only while it still holds the text with that clipboardDigest. */
@@ -743,6 +743,7 @@ const passkeyCreateInput: Validator<PasskeyCreateInput> = obj({
   uv: bool,
   up: opt(bool),
   topOrigin: opt(str),
+  relatedOrigin: opt(bool),
 });
 
 const coreValidators: { [K in CoreRequest["op"]]: Validator<Extract<CoreRequest, { op: K }>> } = {
@@ -803,9 +804,9 @@ const coreValidators: { [K in CoreRequest["op"]]: Validator<Extract<CoreRequest,
   encryptSendFile: obj({ op: literal("encryptSendFile"), key: str, data: str }),
   upsertSend: obj({ op: literal("upsertSend"), send: record }),
   removeSend: obj({ op: literal("removeSend"), id: str }),
-  passkeyCandidates: obj({ op: literal("passkeyCandidates"), rpId: str, origin: str, ids: arr(str) }),
-  passkeyDetails: obj({ op: literal("passkeyDetails"), rpId: str, origin: str, userHandle: str, name: capped(1024), displayName: capped(1024) }),
-  passkeyAssert: obj({ op: literal("passkeyAssert"), itemId: str, credentialId: str, rpId: str, origin: str, challenge: str, uv: bool, topOrigin: opt(str) }),
+  passkeyCandidates: obj({ op: literal("passkeyCandidates"), rpId: str, origin: str, ids: arr(str), relatedOrigin: opt(bool) }),
+  passkeyDetails: obj({ op: literal("passkeyDetails"), rpId: str, origin: str, userHandle: str, name: capped(1024), displayName: capped(1024), relatedOrigin: opt(bool) }),
+  passkeyAssert: obj({ op: literal("passkeyAssert"), itemId: str, credentialId: str, rpId: str, origin: str, challenge: str, uv: bool, topOrigin: opt(str), relatedOrigin: opt(bool) }),
   passkeyCreate: obj({ op: literal("passkeyCreate"), input: passkeyCreateInput, itemId: opt(str) }),
   writeClipboard: obj({ op: literal("writeClipboard"), text: str }),
   clearClipboard: obj({ op: literal("clearClipboard"), hash: opt(str) }),
@@ -834,6 +835,8 @@ interface PasskeyCreateInput {
   up?: boolean;
   /** Set for a call from a frame that is not same-origin with its ancestors: the top-level origin. */
   topOrigin?: string;
+  /** True only after the service worker validated `origin` against `https://<rpId>/.well-known/webauthn` (ROR). */
+  relatedOrigin?: boolean;
 }
 
 /** The RP's `userVerification`. WebAuthn: an unknown value is ignored, which means "preferred". */
@@ -849,7 +852,7 @@ export type PasskeyCall =
       ancestors?: string[];
       options: { rpId?: string; rpName: string; user: { id: string; name: string; displayName: string }; challenge: string; exclude: string[]; discoverable: boolean; userVerification: UserVerification };
     }
-  | { kind: "get"; conditional: boolean; ancestors?: string[]; options: { rpId?: string; challenge: string; allow: string[]; userVerification: UserVerification } }
+  | { kind: "get"; conditional: boolean; immediate?: boolean; ancestors?: string[]; options: { rpId?: string; challenge: string; allow: string[]; userVerification: UserVerification } }
   /** PublicKeyCredential.signalCurrentUserDetails: the site renamed an account (WebAuthn L3 Signal API). */
   | { kind: "details"; options: { rpId?: string; user: { id: string; name: string; displayName: string } } };
 
@@ -877,7 +880,7 @@ export function parsePasskeyCall(v: unknown): PasskeyCall {
       options: obj({ rpId: opt(rpIdField), rpName: capped(1024), user, challenge: challengeField, exclude: credIdList, discoverable: bool, userVerification: uvField }),
     })(v, "");
   if (kind === "details") return obj({ kind: literal("details"), options: obj({ rpId: opt(rpIdField), user }) })(v, "");
-  return obj({ kind: literal("get"), conditional: bool, ancestors: ancestorList, options: obj({ rpId: opt(rpIdField), challenge: challengeField, allow: credIdList, userVerification: uvField }) })(v, "");
+  return obj({ kind: literal("get"), conditional: bool, immediate: opt(bool), ancestors: ancestorList, options: obj({ rpId: opt(rpIdField), challenge: challengeField, allow: credIdList, userVerification: uvField }) })(v, "");
 }
 
 // ---------- content script (every page) and our menu.html / bar.html iframes -> service worker ----------
@@ -927,6 +930,7 @@ const fieldDetails = obj({
   isActive: opt(bool),
   isChecked: opt(bool),
   isHidden: opt(bool),
+  isMasked: opt(bool),
   isReadOnly: opt(bool),
   isDisabled: opt(bool),
   isAriaDisabled: opt(bool),
@@ -1006,7 +1010,7 @@ const pageValidators: { [K in PageRequest["type"]]: Validator<Extract<PageReques
 export type FrameRequest =
   | { type: "inlineList"; nonce: string }
   | { type: "inlineFill"; id: string; nonce: string }
-  | { type: "inlinePasskey"; nonce: string }
+  | { type: "inlinePasskey"; nonce: string; itemId?: string; credentialId?: string }
   /** Opens the popup: to unlock, or from the menu's "Manage passwords" row. */
   | { type: "inlineOpen"; nonce: string }
   | { type: "inlineNewLogin"; nonce: string }
@@ -1026,7 +1030,7 @@ export type FrameRequest =
 const frameValidators: { [K in FrameRequest["type"]]: Validator<Extract<FrameRequest, { type: K }>> } = {
   inlineList: obj({ type: literal("inlineList"), nonce: secret }),
   inlineFill: obj({ type: literal("inlineFill"), id: str, nonce: secret }),
-  inlinePasskey: obj({ type: literal("inlinePasskey"), nonce: secret }),
+  inlinePasskey: obj({ type: literal("inlinePasskey"), nonce: secret, itemId: opt(secret), credentialId: opt(capped(1024)) }),
   inlineOpen: obj({ type: literal("inlineOpen"), nonce: secret }),
   inlineAlias: obj({ type: literal("inlineAlias"), nonce: secret }),
   inlineNewLogin: obj({ type: literal("inlineNewLogin"), nonce: secret }),
@@ -1061,8 +1065,10 @@ export interface MenuData {
   kind: FieldKind;
   locked: boolean;
   items: MenuItem[];
-  /** A website's conditional passkey sign-in is waiting: offer "Sign in with a passkey". */
-  passkey: boolean;
+  /** Matching passkeys for the waiting conditional request, listed directly in the inline menu for 1-click sign-in. */
+  passkeys?: PasskeyCandidate[];
+  /** True when more matching passkeys exist beyond the inline cap, adding a row that opens the full chooser window. */
+  morePasskeys?: boolean;
   /** No login for this site yet, or a registration form: offer "Create account". */
   create: boolean;
   /** A registration form and an alias service is set up: offer "New e-mail alias". */

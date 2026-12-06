@@ -36,3 +36,30 @@ test("password constraints: passwordrules count on any password field, lengths o
   });
   assert.deepEqual((await analyzeFocus(details)).password, { rules: "minlength: 12" });
 });
+
+test("password constraints: revealed (type=text + new-password) and CSS-masked new-password fields are included", async () => {
+  const details = parsePageDetails({
+    origin: "https://site.test",
+    forms: [{ formId: 1, action: "/signup" }],
+    fields: [
+      field(1, { type: "email", htmlName: "email", autocompleteType: "email", isActive: true }),
+      field(2, { type: "text", htmlName: "pw", autocompleteType: "new-password", minLength: 12, maxLength: 40, passwordRules: "required: upper" }),
+      field(3, { type: "text", htmlName: "confirm", isMasked: true, maxLength: 30 }),
+    ],
+    buttons: [],
+  });
+  assert.deepEqual((await analyzeFocus(details)).password, { rules: "required: upper", minLength: 12, maxLength: 30 });
+});
+
+test("password constraints: formless password bounds stay scoped to the focused field's block", async () => {
+  const details = parsePageDetails({
+    origin: "https://site.test",
+    forms: [],
+    fields: [
+      field(1, { formId: undefined, blockPath: [10], type: "text", htmlName: "pw", autocompleteType: "new-password", minLength: 12, maxLength: 40, isActive: true }),
+      field(2, { formId: undefined, blockPath: [20], type: "text", htmlName: "other", autocompleteType: "new-password", maxLength: 8 }),
+    ],
+    buttons: [],
+  });
+  assert.deepEqual((await analyzeFocus(details)).password, { minLength: 12, maxLength: 40 });
+});

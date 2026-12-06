@@ -1,6 +1,7 @@
 // Device data that tells what the user does: sites they never save on, which items they fill and open, and the
 // generator's address. It is stored like the vault, encrypted with the user key (one EncString in
 // storage.local "private"), so only an unlocked vault can read it. Every read and write needs the vault unlocked.
+import { lockEpoch, onLock } from "./lock.ts";
 import { getLocal, removeLocal, setLocal, updateSettings } from "./store.ts";
 import { BLOCK, seal, unseal } from "./seal.ts";
 
@@ -67,14 +68,24 @@ export function sanitize(v: unknown): PrivateData {
   return d;
 }
 
+/** Rebuildable cache of decrypted device policy (no vault secrets), scoped to the current lock epoch and ciphertext. */
+let cached: { epoch: number; enc: string; data: PrivateData } | undefined;
+onLock(() => {
+  cached = undefined;
+});
+
 export async function readPrivate(): Promise<PrivateData> {
+  const epoch = lockEpoch();
   const enc = await getLocal("private");
   if (!enc) return empty();
+  if (cached && cached.epoch === epoch && cached.enc === enc) return structuredClone(cached.data);
   const [json] = await unseal([enc]);
   // An unreadable record must not be taken as empty and then written over: that would lose it.
   if (!json) throw new Error("private data could not be decrypted");
   try {
-    return sanitize(JSON.parse(json));
+    const data = sanitize(JSON.parse(json));
+    if (epoch === lockEpoch()) cached = { epoch, enc, data };
+    return structuredClone(data);
   } catch {
     throw new Error("private data is damaged");
   }
@@ -85,12 +96,14 @@ let writes: Promise<unknown> = Promise.resolve();
 
 export function updatePrivate(change: (d: PrivateData) => void): Promise<PrivateData> {
   const write = async () => {
+    const epoch = lockEpoch();
     const d = await readPrivate();
     change(d);
     const next = sanitize(d);
     const [enc] = await seal([JSON.stringify(next)], BLOCK.record);
     if (!enc) throw new Error("private data could not be encrypted");
     await setLocal("private", enc);
+    if (epoch === lockEpoch()) cached = { epoch, enc, data: structuredClone(next) };
     return next;
   };
   const result = writes.then(write, write);

@@ -3,16 +3,20 @@ import { type CoreRequest, type CoreResult, OFFSCREEN_TARGET } from "../shared/m
 
 const OFFSCREEN_URL = "offscreen.html";
 let creating: Promise<void> | undefined;
+/** Incremented whenever the offscreen document is found missing or recreated, so caches never survive doc replacement. */
+let offscreenGen = 0;
 
 async function ensureOffscreen(): Promise<void> {
   if (await chrome.offscreen.hasDocument()) return;
-  creating ??= chrome.offscreen
-    .createDocument({
+  creating ??= (async () => {
+    offscreenGen++;
+    await chrome.offscreen.createDocument({
       url: OFFSCREEN_URL,
       reasons: [chrome.offscreen.Reason.WORKERS, chrome.offscreen.Reason.CLIPBOARD],
       justification:
         "Runs the vault crypto (WebAssembly) in a dedicated worker that holds the unlocked keys, and clears copied passwords from the clipboard.",
-    })
+    });
+  })()
     // A caller that checked before another's creation finished tries again; the document being there is success.
     .catch(async (e: unknown) => {
       if (!(await chrome.offscreen.hasDocument())) throw e;
@@ -61,4 +65,10 @@ export async function coreShutdown(): Promise<void> {
   }
 }
 
-export const coreAlive = () => chrome.offscreen.hasDocument();
+export const coreGeneration = (): number => offscreenGen;
+
+export const coreAlive = async (): Promise<boolean> => {
+  const alive = await chrome.offscreen.hasDocument();
+  if (!alive) offscreenGen++;
+  return alive;
+};

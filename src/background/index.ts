@@ -60,7 +60,7 @@ import {
 } from "./store.ts";
 import { generatorPrefs, hostOf, readPrivate, setGeneratorPrefs, setWordlist, updatePrivate, withWordlist } from "./private.ts";
 import { handleFrame, handlePage, resumeSaves, showBar } from "./inline.ts";
-import { ensurePasskeyScripts, onPasskeyPort, onWindowRemoved, passkeyDecision, passkeyPrompt } from "./passkey.ts";
+import { ensurePasskeyScripts, onPasskeyPort, onWindowRemoved, passkeyDecision, passkeyPrompt, resumePasskeys } from "./passkey.ts";
 import { startFieldPicker, takeFieldPick } from "./picker.ts";
 import { AUTOFILL_COMMAND, autofillFromGesture, fillShownTab, onContextMenu, pageMatches, readPageLogin, resumeFill, updateTabUi } from "./autofill.ts";
 import { generateAlias, getAliasSettings, saveAliasSettings } from "./alias.ts";
@@ -167,7 +167,11 @@ async function handle(req: Request): Promise<unknown> {
       await requireUnlocked();
       if (!(req.type === "vaultList" && req.passive)) await touchAutoLock();
       if (req.type === "vaultList") return vaultList();
-      if (req.type === "sync") return (await sync(req.force)) ? vaultList() : null;
+      if (req.type === "sync") {
+        const changed = await sync(req.force);
+        if (changed) void resumePasskeys().catch(() => undefined);
+        return changed ? vaultList() : null;
+      }
       if (req.type === "getItem") {
         // A flagged item does not leave the worker until the master password is re-entered.
         if (repromptPending(await coreCall<VaultItem>({ op: "cipherSummary", id: req.id }))) throw new UserError("reprompt", REPROMPT_MESSAGE);
@@ -405,9 +409,11 @@ async function handle(req: Request): Promise<unknown> {
       break;
   }
   const state = await getState();
-  // What was asked for while locked happens now: the fill, and the save or update prompt.
+  // What was asked for while locked happens now: the fill, the save/update prompt, and waiting conditional passkeys.
   if (state.phase === "unlocked" && (req.type === "unlock" || req.type === "unlockPin" || req.type === "unlockBiometric"))
-    void resumeFill().then(resumeSaves).catch((e: unknown) => console.warn("after unlock", e));
+    void resumeFill().then(resumeSaves).then(resumePasskeys).catch((e: unknown) => console.warn("after unlock", e));
+  else if (state.phase === "unlocked" && (req.type === "login" || req.type === "twoFactorSubmit" || req.type === "deviceLoginCheck" || req.type === "passkeyLogin"))
+    void resumePasskeys().catch((e: unknown) => console.warn("after login passkeys", e));
   if (state.phase === "unlocked" && !(req.type === "getState" && req.passive)) await touchAutoLock();
   if (state.phase === "unlocked" || state.phase === "locked") void ensurePush().catch(() => undefined);
   return state;
@@ -451,7 +457,7 @@ chrome.runtime.onMessage.addListener((msg: unknown, sender, reply: (r: Response<
   // The SSO callback content script (registered only for <server>/sso-connector.html during a login).
   if (sender.id === chrome.runtime.id && sender.tab?.id !== undefined && sender.url && (msg as { type?: unknown } | null)?.type === "ssoCallback") {
     const [url, tabId] = [sender.url, sender.tab.id];
-    queue = queue.then(() => finishSso(url, tabId)).catch((e: unknown) => console.error(e));
+    queue = queue.then(() => finishSso(url, tabId)).then(() => resumePasskeys()).catch((e: unknown) => console.error(e));
     return false;
   }
   // URL check is enough: our pages are not web-accessible, so only the extension can load them (also when opened in a tab).
@@ -593,7 +599,9 @@ function queueSync(): void {
   clearTimeout(pushSync);
   pushSync = setTimeout(() => {
     queue = queue
-      .then(async () => (await isUnlocked()) && sync(false))
+      .then(async () => {
+        if ((await isUnlocked()) && (await sync(false))) void resumePasskeys().catch(() => undefined);
+      })
       .catch((e: unknown) => console.error(e))
       .then(updateTabUi);
   }, 1000);

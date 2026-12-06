@@ -5,9 +5,9 @@ use autofill_clue::field_clue::{HONEYPOT, is_avoided};
 
 pub fn run(state: &mut State) {
     for f in &mut state.fields {
-        // A password box is only ruled out as a trap: "Confirm with your one-time password" is still one.
+        // A real password box is only ruled out as a trap: "Confirm with your one-time password" is still one.
         f.avoid = f.details.is_hidden
-            || if f.details.is_password() {
+            || if matches!(f.kind, LoginKind::Pass | LoginKind::New) {
                 HONEYPOT.test(&f.details.hint())
             } else {
                 is_avoided(f.details)

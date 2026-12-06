@@ -1,22 +1,26 @@
 // Isolated-world relay between the page shim (passkey-page.ts) and the service worker. Registered on
-// every secure origin. Each call gets its own port; pings keep the service worker alive while the user
-// decides in the approval window (or while a conditional request waits for the inline menu). A closed
-// port means "let the browser handle it"; an "abort" from the page drops the pending request.
-const PORT = "warren-passkey"; // PASSKEY_PORT in shared/messages.ts (kept import-free: content script)
+// every secure origin. Each call gets its own port; pings keep the service worker alive while visible
+// and waiting on a decision. For conditional get requests, an unexpected port drop (service worker sleep
+// or restart) transparently reconnects when the page is active instead of permanently dropping passkeys.
+(() => {
+  const g = globalThis as { __warrenPasskeyRelay?: boolean };
+  if (g.__warrenPasskeyRelay) return;
+  g.__warrenPasskeyRelay = true;
+
+  const PORT = "warren-passkey"; // PASSKEY_PORT in shared/messages.ts (kept import-free: content script)
 
 /** Live calls by page call id, so an AbortSignal can cancel the matching pending request. */
-const ports = new Map<string, chrome.runtime.Port>();
+const calls = new Map<string, () => void>();
 
 addEventListener("message", (ev: MessageEvent) => {
-  const d = ev.data as { warren?: unknown; id?: unknown; kind?: unknown; conditional?: unknown; options?: unknown } | null;
+  const d = ev.data as { warren?: unknown; id?: unknown; kind?: unknown; conditional?: unknown; immediate?: unknown; options?: unknown } | null;
   if (ev.source !== window) return;
   if (d?.warren === "abort") {
     const id = String(d.id);
-    const port = ports.get(id);
-    if (!port) return;
-    ports.delete(id);
-    port.postMessage({ abort: true });
-    port.disconnect();
+    const cancel = calls.get(id);
+    if (!cancel) return;
+    calls.delete(id);
+    cancel();
     return;
   }
   if (d?.warren !== "req") return;
@@ -27,7 +31,7 @@ addEventListener("message", (ev: MessageEvent) => {
   // one window per tab.
   // A conditional create and a signal (only "details": a new account name for the page's own RP ID) need no gesture
   // either (WebAuthn); the worker saves a conditional create only right after it filled that sign-in.
-  if ((d.kind === "create" && d.conditional !== true && !navigator.userActivation.isActive) || ports.size >= 8) {
+  if ((d.kind === "create" && d.conditional !== true && !navigator.userActivation.isActive) || calls.size >= 8) {
     postMessage({ warren: "res", id: d.id, result: { fallback: true } }, "*");
     return;
   }
@@ -40,32 +44,103 @@ addEventListener("message", (ev: MessageEvent) => {
     postMessage({ warren: "res", id: d.id, result: { fallback: true } }, "*");
     return;
   }
-  const port = chrome.runtime.connect({ name: PORT });
-  ports.set(id, port);
+  const conditionalGet = d.kind === "get" && d.conditional === true;
+  const payload = {
+    kind: d.kind,
+    conditional: d.conditional === true,
+    ...(d.immediate === true ? { immediate: true } : {}),
+    options: d.options,
+    ...(inFrame ? { ancestors: [...location.ancestorOrigins] } : {}),
+  };
   let done = false;
+  let port: chrome.runtime.Port | undefined;
+  let ping: ReturnType<typeof setInterval> | undefined;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let healthyTimer: ReturnType<typeof setTimeout> | undefined;
+  let retries = 0;
+
+  const cleanup = () => {
+    clearInterval(ping);
+    clearTimeout(retryTimer);
+    clearTimeout(healthyTimer);
+    document.removeEventListener("visibilitychange", onVisible);
+    calls.delete(id);
+  };
+
   const reply = (result: unknown) => {
     if (done) return;
     done = true;
-    clearInterval(ping);
-    ports.delete(id);
+    cleanup();
     postMessage({ warren: "res", id: d.id, result }, "*");
   };
-  const ping = setInterval(() => {
-    try {
-      port.postMessage({ ping: true });
-    } catch {
-      clearInterval(ping);
+
+  const onVisible = () => {
+    if (!done && !document.hidden && !port) {
+      retries = 0; // tab returned from background: fresh reconnect budget
+      connect();
     }
-  }, 20_000);
-  port.onMessage.addListener((result: unknown) => {
-    reply(result);
-    port.disconnect();
+  };
+
+  const connect = () => {
+    if (done) return;
+    try {
+      port = chrome.runtime.connect({ name: PORT });
+    } catch {
+      reply({ fallback: true });
+      return;
+    }
+    const current = port;
+    // A connection that stays alive for 5 s is healthy (not a crash loop): reset backoff counter.
+    clearTimeout(healthyTimer);
+    healthyTimer = setTimeout(() => {
+      if (port === current) retries = 0;
+    }, 5000);
+    clearInterval(ping);
+    ping = setInterval(() => {
+      // Background tabs do not need to keep the service worker awake; reconnect restores conditional get on return.
+      if (conditionalGet && document.hidden) return;
+      try {
+        current.postMessage({ ping: true });
+      } catch {
+        clearInterval(ping);
+      }
+    }, 20_000);
+    current.onMessage.addListener((result: unknown) => {
+      reply(result);
+      current.disconnect();
+    });
+    current.onDisconnect.addListener(() => {
+      if (port === current) port = undefined;
+      clearInterval(ping);
+      clearTimeout(healthyTimer);
+      if (done) return;
+      // Service worker slept or restarted while a conditional passkey request was waiting: reconnect instead of dying.
+      if (conditionalGet && retries < 4) {
+        retries++;
+        if (document.hidden) document.addEventListener("visibilitychange", onVisible, { once: true });
+        else retryTimer = setTimeout(connect, 300 * retries);
+        return;
+      }
+      reply({ fallback: true });
+    });
+    try {
+      current.postMessage(payload);
+    } catch {
+      reply({ fallback: true });
+    }
+  };
+
+  calls.set(id, () => {
+    if (done) return;
+    done = true;
+    cleanup();
+    try {
+      port?.postMessage({ abort: true });
+      port?.disconnect();
+    } catch {
+      // already disconnected
+    }
   });
-  port.onDisconnect.addListener(() => reply({ fallback: true }));
-  try {
-    port.postMessage({ kind: d.kind, conditional: d.conditional === true, options: d.options, ...(inFrame ? { ancestors: [...location.ancestorOrigins] } : {}) });
-  } catch {
-    // The extension was reloaded or disabled between connect and the call: let the browser handle it.
-    reply({ fallback: true });
-  }
+  connect();
 });
+})();

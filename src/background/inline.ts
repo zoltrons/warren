@@ -2,16 +2,16 @@
 // menu.html / bar.html (extension pages framed into the site) ask for data and act. Matching always
 // uses the URL of the frame the field is in, as reported by the browser (sender.url).
 import type { FillResult, PageLogin } from "../autofill/types.ts";
-import { type BarInfo, type FieldKind, type FrameRequest, type MenuData, type MenuItem, type PageRequest, parsePageRequest, type VaultItem, type VaultList } from "../shared/messages.ts";
+import { type BarInfo, type FieldKind, type FrameRequest, type MenuData, type MenuItem, type PageRequest, type PasskeyCandidate, parsePageRequest, type VaultItem, type VaultList } from "../shared/messages.ts";
 import { emailAt, httpUrl } from "../shared/url.ts";
 import { type PasswordConstraints, ruleOptions } from "../shared/password-rules.ts";
 import { coreCall } from "./core.ts";
 import { UserError, msg } from "./errors.ts";
 import { analyzeFocus, customFieldsOf, fillActiveField, fillInFrames, pageCall, pageDeadline } from "./engine.ts";
-import { lockEpoch, touchAutoLock } from "./lock.ts";
+import { lockEpoch, onLock, touchAutoLock } from "./lock.ts";
 import { pageLoadFill, rememberLockedFill } from "./autofill.ts";
 import { finishFieldPicker } from "./picker.ts";
-import { conditionalReady, openConditional, publicSuffixes, rememberFill } from "./passkey.ts";
+import { conditionalCandidates, openConditional, publicSuffixes, rememberFill } from "./passkey.ts";
 import { getLocal, getSettings, getTabState, setLocal, setTabState, updateSession } from "./store.ts";
 import { generateAlias, readyAliasVendor } from "./alias.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
@@ -26,6 +26,8 @@ export interface InlineContext {
   nonce: string;
   /** The field is in a registration form (the engine's form_clues). */
   signup: boolean;
+  /** The engine's autofillType for the focused field (used to avoid offering passkeys on OTP / new-password boxes). */
+  autofillType?: string;
   /** The form's password fields: `passwordrules` and length limits, for "Use a strong password". */
   password?: PasswordConstraints;
   /** The field asks for the account: an e-mail box, or a username one (the engine's designation). */
@@ -87,6 +89,43 @@ async function items(kind: FieldKind, url: string): Promise<MenuItem[]> {
  * the newest instead closed the menu when the user clicked two fields quickly.) Submitted logins are
  * coalesced per tab before the queue, in index.ts.
  */
+/** Short-lived snapshot built during onFocus so menu.html's immediate inlineList needs 0 extra IPCs or decrypts. */
+interface MenuSnapshot {
+  nonce: string;
+  epoch: number;
+  at: number;
+  items: MenuItem[];
+  passkeys: PasskeyCandidate[];
+  morePasskeys: boolean;
+  alias: boolean;
+  naming?: Record<string, unknown>;
+}
+const MENU_CACHE_TTL_MS = 3000;
+const menuCache = new Map<number, MenuSnapshot>();
+onLock(() => menuCache.clear());
+
+/** Passkey rows belong on standard login fields, never on registration, new-password or OTP boxes. */
+const allowsPasskey = (ctx: InlineContext): boolean =>
+  ctx.kind === "login" && !ctx.signup && ctx.autofillType !== "OneTimeCode" && ctx.autofillType !== "NewPassword";
+
+/** Maximum passkey rows shown directly in the inline menu (keeps menu height bounded). */
+const MAX_INLINE_PASSKEYS = 5;
+
+const slicePasskeys = (all: PasskeyCandidate[]) => ({
+  passkeys: all.slice(0, MAX_INLINE_PASSKEYS),
+  morePasskeys: all.length > MAX_INLINE_PASSKEYS,
+});
+
+async function handleInlineFocus(req: Extract<PageRequest, { type: "inlineFocus" }>, url: string, tabId: number, frameId: number) {
+  const field = await analyzeFocus(req.details);
+  if (!field.kind) return { rows: 0 };
+  const account = field.autofillType === "Email" ? "email" : field.autofillType === "Username" ? "username" : undefined;
+  return {
+    kind: field.kind,
+    ...(await onFocus(field.kind, req.nonce, field.signup, field.autofillType, field.password, account, url, tabId, frameId)),
+  };
+}
+
 const queues = new Map<string, { running: Promise<unknown>; newest: number }>();
 
 const latestPerTab = <T>(key: string, tabId: number, fn: () => Promise<T>, superseded: T): Promise<T> => {
@@ -110,17 +149,7 @@ export async function handlePage(req: PageRequest, sender: chrome.runtime.Messag
   if (req.type === "fieldPicked") return finishFieldPicker(tabId, req).then(() => null);
   if (req.type === "inlineRemote") return remoteMenu(req, tabId, sender.frameId);
   if (req.type === "inlineFocus")
-    return latestPerTab(
-      "focus",
-      tabId,
-      async () => {
-        const field = await analyzeFocus(req.details);
-        if (!field.kind) return { rows: 0 };
-        const account = field.autofillType === "Email" ? "email" : field.autofillType === "Username" ? "username" : undefined;
-        return { kind: field.kind, ...(await onFocus(field.kind, req.nonce, field.signup, field.password, account, url, tabId, sender.frameId!)) };
-      },
-      { rows: 0 },
-    );
+    return latestPerTab("focus", tabId, () => handleInlineFocus(req, url, tabId, sender.frameId!), { rows: 0 });
   await loginSubmitted(tabId, url, req.username, req.password, { usernames: req.usernames ?? [] });
   return null;
 }
@@ -185,17 +214,48 @@ async function privateUsername(ctx: InlineContext): Promise<Record<string, unkno
   return { type: "username", usernameType, email, domain, capitalize: options.capitalize === true, includeNumber: options.includeNumber === true };
 }
 
-async function onFocus(kind: FieldKind, nonce: string, signup: boolean, password: PasswordConstraints | undefined, account: InlineContext["account"], url: string, tabId: number, frameId: number): Promise<{ rows: number; footer?: boolean }> {
-  if (!(await getSettings()).inlineMenu || !(await getLocal("account"))) return { rows: 0 };
-  const ctx: InlineContext = { frameId, url, kind, nonce, signup, ...(password ? { password } : {}), ...(account ? { account } : {}) };
+async function onFocus(
+  kind: FieldKind,
+  nonce: string,
+  signup: boolean,
+  autofillType: string | undefined,
+  password: PasswordConstraints | undefined,
+  account: InlineContext["account"],
+  url: string,
+  tabId: number,
+  frameId: number,
+): Promise<{ rows: number; footer?: boolean }> {
+  const epoch = lockEpoch();
+  const [settings, accountRec, unlocked] = await Promise.all([getSettings(), getLocal("account"), isUnlocked()]);
+  if (!settings.inlineMenu || !accountRec) return { rows: 0 };
+  const ctx: InlineContext = {
+    frameId,
+    url,
+    kind,
+    nonce,
+    signup,
+    ...(autofillType ? { autofillType } : {}),
+    ...(password ? { password } : {}),
+    ...(account ? { account } : {}),
+  };
   await setTabState("inline", tabId, ctx);
-  if (!(await isUnlocked())) return { rows: 1 }; // "Unlock to fill"
+  menuCache.delete(tabId);
+  if (!unlocked) return { rows: 1 }; // "Unlock to fill"
   if (await isBlocked(url, true)) return { rows: 0 };
-  const logins = (await items(kind, url)).length;
-  // A website waiting on a conditional passkey request gets one extra row for it.
-  const passkey = kind === "login" && (await conditionalReady(tabId, frameId));
+  const origin = new URL(url).origin;
+  // Fetch all menu ingredients in parallel and cache for menu.html's immediate inlineList call.
+  const [matched, pk, naming, alias] = await Promise.all([
+    items(kind, url),
+    allowsPasskey(ctx) ? conditionalCandidates(tabId, frameId, origin).then(slicePasskeys) : Promise.resolve({ passkeys: [], morePasskeys: false }),
+    privateUsername(ctx),
+    offerAlias(ctx),
+  ]);
+  if (epoch === lockEpoch()) menuCache.set(tabId, { nonce, epoch, at: Date.now(), items: matched, passkeys: pk.passkeys, morePasskeys: pk.morePasskeys, alias, naming });
   // footer: the menu's "Manage passwords" row under the list, as in Chrome's own autofill dropdown.
-  return { rows: logins + (passkey ? 1 : 0) + (offerCreate(ctx, logins) ? 1 : 0) + (offerGenerate(ctx) ? 1 : 0) + ((await privateUsername(ctx)) ? 1 : 0) + ((await offerAlias(ctx)) ? 1 : 0), footer: true };
+  return {
+    rows: matched.length + pk.passkeys.length + (pk.morePasskeys ? 1 : 0) + (offerCreate(ctx, matched.length) ? 1 : 0) + (offerGenerate(ctx) ? 1 : 0) + (naming ? 1 : 0) + (alias ? 1 : 0),
+    footer: true,
+  };
 }
 
 interface Submitted {
@@ -449,10 +509,14 @@ export async function handleFrame(req: FrameRequest, tabId: number): Promise<unk
     await chrome.action.openPopup().catch(() => undefined);
     return null;
   }
-  if (!(await isUnlocked())) return { kind: ctx.kind, locked: true, items: [], passkey: false, create: false, alias: false, generate: false } satisfies MenuData;
+  if (!(await isUnlocked())) return { kind: ctx.kind, locked: true, items: [], create: false, alias: false, generate: false } satisfies MenuData;
   if (req.type === "inlinePasskey") {
     await touchAutoLock(); // a pick counts as activity
-    await openConditional(tabId, ctx.frameId);
+    // Run openConditional before closing the menu so errors (e.g. expired request) can render inside menu.html.
+    await openConditional(tabId, ctx.frameId, new URL(ctx.url).origin, req.itemId, req.credentialId);
+    await closeMenu(tabId, ctx);
+    menuCache.delete(tabId);
+    await setTabState("inline", tabId, undefined);
     return null;
   }
   if (req.type === "inlineBlock") {
@@ -503,22 +567,31 @@ export async function handleFrame(req: FrameRequest, tabId: number): Promise<unk
     return res ?? { filled: false };
   }
 
-  const available = await items(ctx.kind, ctx.url);
-  const passkey = ctx.kind === "login" && (await conditionalReady(tabId, ctx.frameId));
+  const snap = menuCache.get(tabId);
+  const fresh = snap && snap.nonce === ctx.nonce && snap.epoch === epoch && Date.now() - snap.at < MENU_CACHE_TTL_MS ? snap : undefined;
+  const origin = new URL(ctx.url).origin;
+  const available = fresh ? fresh.items : await items(ctx.kind, ctx.url);
   if (req.type === "inlineList") {
+    const [pk, naming, alias] = fresh
+      ? [{ passkeys: fresh.passkeys, morePasskeys: fresh.morePasskeys }, fresh.naming, fresh.alias]
+      : await Promise.all([
+          allowsPasskey(ctx) ? conditionalCandidates(tabId, ctx.frameId, origin).then(slicePasskeys) : Promise.resolve({ passkeys: [], morePasskeys: false }),
+          privateUsername(ctx),
+          offerAlias(ctx),
+        ]);
     const generate = offerGenerate(ctx);
     // Shown in the row, then filled by it: the user sees what the site gets, as in Chrome's dropdown.
     const suggested = generate ? await generateFor(ctx, (await generatorPrefs()).options).catch(() => undefined) : undefined;
-    const naming = await privateUsername(ctx);
     const username = naming ? await coreCall<string>({ op: "generate", options: naming }).catch(() => undefined) : undefined;
     if ((suggested || username) && epoch === lockEpoch()) await setTabState("suggest", tabId, { nonce: ctx.nonce, ...(suggested ? { password: suggested } : {}), ...(username ? { username } : {}) });
     return {
       kind: ctx.kind,
       locked: false,
       items: available,
-      passkey,
+      ...(pk.passkeys.length ? { passkeys: pk.passkeys } : {}),
+      ...(pk.morePasskeys ? { morePasskeys: true } : {}),
       create: offerCreate(ctx, available.length),
-      alias: await offerAlias(ctx),
+      alias,
       generate,
       ...(suggested ? { suggested } : {}),
       ...(username ? { username } : {}),
@@ -548,7 +621,7 @@ export async function handleFrame(req: FrameRequest, tabId: number): Promise<unk
     throw new Error(REPROMPT_MESSAGE);
   }
   await closeMenu(tabId, ctx);
-  const origin = new URL(ctx.url).origin;
+  menuCache.delete(tabId);
   let res: FillResult | undefined;
   if (ctx.kind === "login") {
     const { username, password, totp } = await coreCall<{ username: string; password: string; totp?: string }>({ op: "fillData", id: req.id });

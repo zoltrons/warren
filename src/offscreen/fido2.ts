@@ -39,6 +39,26 @@ export function checkRpId(rpId: string, origin: string, isPublicSuffix: (d: stri
     throw new Error("SecurityError: the relying party id is not valid for this origin");
 }
 
+/** WebAuthn L3 Related Origin Requests: `rpId` is a valid non-public-suffix domain and `origin` is `https://`. */
+export function checkRorRpId(rpId: string, origin: string, isPublicSuffix: (d: string) => boolean): void {
+  const u = new URL(origin);
+  const id = rpId.toLowerCase();
+  const host = URL.parse(`https://${id}`);
+  const ip = /^[\d.]+$/.test(id) || id.startsWith("[");
+  if (
+    u.protocol !== "https:" ||
+    !host ||
+    host.hostname !== id ||
+    host.href !== `https://${id}/` ||
+    !id.includes(".") ||
+    !id.split(".").every(Boolean) ||
+    ip ||
+    isPublicSuffix(id) ||
+    isLoopback(id)
+  )
+    throw new Error("SecurityError: the relying party id is not valid for a related origin request");
+}
+
 // Minimal CBOR encoder: unsigned/negative ints, text, bytes, maps. Enough for attestation objects and COSE keys.
 function cbor(v: unknown): number[] {
   const head = (major: number, n: number) =>
@@ -97,6 +117,8 @@ export interface CreateInput {
   up?: boolean;
   /** The top-level origin, for a call from a cross-origin frame. */
   topOrigin?: string;
+  /** True only after the service worker verified `origin` in `https://<rpId>/.well-known/webauthn`. */
+  relatedOrigin?: boolean;
 }
 
 /** New ES256 credential: the stored fido2Credential plus the attestation response for the page. */
@@ -107,7 +129,8 @@ export async function createCredential(i: CreateInput) {
   const credentialId = crypto.randomUUID();
   const rawId = credentialIdBytes(credentialId);
   const cose = new Map<number, unknown>([[1, 2], [3, -7], [-1, 1], [-2, pub.subarray(1, 33)], [-3, pub.subarray(33)]]);
-  const data = await authData(i.rpId, flags(i.uv, i.up !== false) | AT, 0, [...AAGUID, rawId.length >> 8, rawId.length & 255, ...rawId, ...cbor(cose)]);
+  const rpId = i.rpId.toLowerCase();
+  const data = await authData(rpId, flags(i.uv, i.up !== false) | AT, 0, [...AAGUID, rawId.length >> 8, rawId.length & 255, ...rawId, ...cbor(cose)]);
   const attestationObject = new Uint8Array(cbor(new Map<string, unknown>([["fmt", "none"], ["attStmt", new Map()], ["authData", data]])));
   return {
     fido2Credential: {
@@ -116,7 +139,7 @@ export async function createCredential(i: CreateInput) {
       keyAlgorithm: "ECDSA",
       keyCurve: "P-256",
       keyValue: b64u(pkcs8),
-      rpId: i.rpId,
+      rpId,
       rpName: i.rpName,
       userHandle: i.user.id,
       userName: i.user.name,
@@ -142,7 +165,7 @@ export async function createCredential(i: CreateInput) {
 /** Assertion with a stored credential. Bitwarden keeps synced counters at 0, so we do too. */
 export async function assert(cred: Json, origin: string, challenge: string, uv: boolean, topOrigin?: string) {
   const key = await crypto.subtle.importKey("pkcs8", fromB64u(s(ci(cred, "keyValue"))) as Uint8Array<ArrayBuffer>, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
-  const data = await authData(s(ci(cred, "rpId")), flags(uv), Number(s(ci(cred, "counter"))) || 0);
+  const data = await authData(s(ci(cred, "rpId")).toLowerCase(), flags(uv), Number(s(ci(cred, "counter"))) || 0);
   const cd = clientData("webauthn.get", challenge, origin, topOrigin);
   const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new Uint8Array([...data, ...(await sha256(cd))])));
   return {

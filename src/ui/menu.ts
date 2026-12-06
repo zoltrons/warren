@@ -19,9 +19,26 @@ async function render() {
   const d = r.data;
   if (d.locked)
     return app.replaceChildren(h("div", { class: "group" }, row(icon("lock"), t("unlockToFill"), t("appName"), () => void ask({ type: "inlineOpen", nonce }))));
-  // A website waiting on a conditional passkey request: the stored passkey is one click away.
-  const passkey = d.passkey
-    ? row(
+  // A website waiting on a conditional passkey request: list each matching passkey for 1-click sign-in.
+  const passkeys = (d.passkeys ?? []).map((c) => {
+    const who = c.userName || c.name || t("passkeySignInTitle");
+    const sub = c.name && c.userName ? `${t("passkeySignInTitle")} · ${c.name}` : t("passkeySignInTitle");
+    const label = [t("passkeySignInTitle"), who, c.userName && c.name && c.name !== c.userName ? c.name : ""].filter(Boolean).join(", ");
+    return row(
+      icon("fingerprint"),
+      who,
+      sub,
+      async () => {
+        const p = await ask({ type: "inlinePasskey", nonce, itemId: c.itemId, credentialId: c.credentialId });
+        if (!p.ok) app.replaceChildren(h("div", { class: "note", role: "alert" }, icon("error"), p.error));
+      },
+      label,
+      "option",
+    );
+  });
+  if (d.morePasskeys) {
+    passkeys.push(
+      row(
         icon("fingerprint"),
         t("passkeySignInTitle"),
         t("appName"),
@@ -31,8 +48,9 @@ async function render() {
         },
         t("passkeySignInTitle"),
         "option",
-      )
-    : null;
+      ),
+    );
+  }
   const create = d.create ? row(icon("plus"), t("createAccount"), t("appName"), () => void ask({ type: "inlineNewLogin", nonce }), t("createAccount"), "option") : null;
   const generate = d.generate
     ? row(icon("generator"), t("inlineGenerate"), d.suggested ?? t("inlineGenerateSub"), async () => {
@@ -58,7 +76,7 @@ async function render() {
     h(
       "div",
       { class: "group", role: "listbox", "aria-label": t("appName") },
-      passkey,
+      ...passkeys,
       generate,
       privateName,
       create,

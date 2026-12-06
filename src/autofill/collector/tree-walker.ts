@@ -32,7 +32,16 @@ function walkBackward(el: Field): string {
       let top = n.parentElement!;
       if (Node.prototype.contains.call(top, from)) return text;
       while (top.parentElement && !Node.prototype.contains.call(top.parentElement, from)) top = top.parentElement;
-      return top.querySelector(FIELDS) ? "" : text;
+      if (top.querySelector(FIELDS)) return "";
+      // Preserve multi-span labels such as `<div><span>New</span> <span>Password</span></div>` while skipping hidden descendants.
+      const parts: string[] = [];
+      const tw = document.createTreeWalker(top, NodeFilter.SHOW_TEXT);
+      for (let t = tw.nextNode(); t; t = tw.nextNode()) {
+        const chunk = (t.textContent ?? "").trim();
+        if (chunk && t.parentElement?.checkVisibility()) parts.push(chunk);
+      }
+      const full = parts.join(" ").replace(/\s+/g, " ").trim();
+      return full && full.length <= MAX_LABEL_LENGTH && /\p{L}/u.test(full) ? full : text;
     }
   }
   return "";

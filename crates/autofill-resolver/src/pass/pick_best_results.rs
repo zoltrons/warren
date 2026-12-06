@@ -2,6 +2,7 @@
 use crate::pipeline::{Scored, State};
 use autofill_clue::field_clue::{CONFIRM, SIGNUP_TEXT};
 use autofill_clue::{LoginKind, weights};
+use autofill_cpd::normalize_text;
 use autofill_designation::AutofillType;
 
 /// Indexes into `State::fields`.
@@ -35,7 +36,7 @@ fn pick_password(state: &State) -> Option<usize> {
                 .find(|form| form.form_id == id)
                 .and_then(|form| form.text.as_deref())
                 .unwrap_or("");
-            if SIGNUP_TEXT.test(&text.to_lowercase()) {
+            if SIGNUP_TEXT.test(&normalize_text(text)) {
                 score -= weights::SIGNUP_FORM_PENALTY;
             }
         }

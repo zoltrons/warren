@@ -60,7 +60,7 @@ test("sender: the inline menu belongs to the frame the browser reports, not to t
 test("frame secret: a menu without this document's nonce cannot list", async () => {
   await assert.rejects(handleFrame(parseFrameRequest({ type: "inlineList", nonce: "guessed" }), 1), /not the one opened/);
   // The right nonce gets as far as the lock check.
-  assert.deepEqual(await handleFrame(parseFrameRequest({ type: "inlineList", nonce: "n1" }), 1), { kind: "login", locked: true, items: [], passkey: false, create: false, alias: false, generate: false });
+  assert.deepEqual(await handleFrame(parseFrameRequest({ type: "inlineList", nonce: "n1" }), 1), { kind: "login", locked: true, items: [], create: false, alias: false, generate: false });
 });
 
 test("frame secret: a save bar without the token of the bar this tab was shown cannot read or save", async () => {
@@ -369,18 +369,18 @@ test("Use a private username: a sign-up's username field gets one from the gener
     assert.equal((await list("u2")).username, undefined);
     await assert.rejects(handleFrame(parseFrameRequest({ type: "inlineUsername", nonce: "u2" }), 1), /no private username/);
     // With the generator's e-mail set, an e-mail box gets a plus address of it; an address the generator refuses, no row.
-    const prefs = (email: string) => {
-      local.private = "sealed";
+    const prefs = (email: string, tag: string) => {
+      local.private = tag;
       const generator = { options: { usernameType: "word" }, email, domain: "", wordlist: 0 };
       return JSON.stringify({ neverSave: [], blocked: [], lastUsed: {}, opened: {}, generator });
     };
-    let stored = prefs("me@mail.test");
+    let stored = prefs("me@mail.test", "sealed-1");
     const inner = c.runtime.sendMessage;
     c.runtime.sendMessage = async (m) => (m.req.op === "decryptText" ? { ok: true, value: [stored] } : inner(m));
     session["inline:1"] = { frameId: 3, url: "https://evil.test/signup", kind: "login", nonce: "u4", signup: true, account: "email" };
     assert.equal((await list("u4")).username, "quiet-otter");
     assert.deepEqual([asked.at(-1)?.usernameType, asked.at(-1)?.email], ["plus", "me@mail.test"]);
-    stored = prefs("me@");
+    stored = prefs("me@", "sealed-2");
     assert.equal((await list("u4")).username, undefined);
     // Turned off in Settings.
     local.settings = { signupUsernames: "off" };

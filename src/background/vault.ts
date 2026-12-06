@@ -34,7 +34,7 @@ import { ApiError } from "../transport/http.ts";
 import { ci } from "../shared/validate.ts";
 import { auth, requireServer, UserError, verifyMasterPassword } from "./account.ts";
 import { msg } from "./errors.ts";
-import { coreAlive, coreCall, coreCalls, coreInflight } from "./core.ts";
+import { coreAlive, coreCall, coreCalls, coreGeneration, coreInflight } from "./core.ts";
 import { assertEpoch, lockEpoch, ownerEpoch } from "./lock.ts";
 import { readPrivate, updatePrivate } from "./private.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
@@ -130,18 +130,29 @@ export async function sync(force: boolean): Promise<boolean> {
 }
 
 let loading: Promise<void> | undefined;
+/** Rebuildable stamp: lockEpoch() + offscreen generation for which the worker already holds the decrypted vault. */
+let loadedEpoch = -1;
+let loadedGen = -1;
 
 /**
  * Makes sure the worker holds the decrypted vault, without moving the whole list around. Callers at the
  * same time (the popup asks for the list and the site's matches at once) share one load.
  */
 export function ensureLoaded(): Promise<void> {
+  const epoch = lockEpoch();
+  const gen = coreGeneration();
+  if (loadedEpoch === epoch && loadedGen === gen)
+    return coreAlive().then((alive) => (alive ? undefined : ((loadedEpoch = -1), ensureLoaded())));
   return (loading ??= (async () => {
-    const epoch = lockEpoch();
-    if (await coreCall<boolean>({ op: "vaultLoaded" })) return;
+    const e = lockEpoch();
+    if (await coreCall<boolean>({ op: "vaultLoaded" })) {
+      if (e === lockEpoch()) [loadedEpoch, loadedGen] = [e, coreGeneration()];
+      return;
+    }
     const cache = await getLocal("vault");
-    if (cache) await load(cache, epoch);
+    if (cache) await load(cache, e);
     else await sync(true);
+    if (e === lockEpoch()) [loadedEpoch, loadedGen] = [e, coreGeneration()];
   })().finally(() => (loading = undefined)));
 }
 

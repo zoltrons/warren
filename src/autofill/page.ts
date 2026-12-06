@@ -2,21 +2,30 @@
 // `content.js` in every frame, and the service worker injects it into a frame that does not have it yet.
 // Deciding what a field is happens outside, in the autofill engine; see background/engine.ts.
 import type { CollectedPageDetails } from "../shared/messages.ts";
-import { type CollectMode, collectFrame, isElementVisible } from "./collector/collect-frame.ts";
-import { deepAll, deepFields } from "./collector/shadow-dom.ts";
+import { type CollectMode, collectFrame, isElementVisible, isMaskedInput } from "./collector/collect-frame.ts";
+import { deepFields } from "./collector/shadow-dom.ts";
 import { extractAriaLabel, extractExplicitLabels } from "./collector/tree-walker.ts";
 import { executeFill } from "./executor/fill.ts";
 import { MAX_PAGE_STRING, MAX_USERNAME_CHOICES } from "../shared/page-limits.ts";
 import type { FillResult, PageLogin } from "./types.ts";
 
 const TEXTISH = ["text", "email", "tel", "number", ""];
-const OTP_HINT = /one.?time|otp|totp|2fa|mfa|verification|confirmation.?code|security.?code|captcha/;
+const OTP_HINT = /one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification.?code|confirmation.?code|security.?code|captcha/;
 
 const ACCOUNT_HINT = /user|e-?mail|login|account|identifier|phone|kullan|hesap/;
+const PASS_HINT = /passw|passwd|password|pwd|parola|[sş]ifre|passwort|kennwort|mot.?de.?passe|contrase[nñ]a|senha|\bpass\b/;
+const norm = (s: string) => s.toLowerCase().replace(/\u0307/g, "");
 const autocompletes = (i: HTMLInputElement, token: string) => i.autocomplete.toLowerCase().split(/\s+/).includes(token);
+/** A password box, including one revealed by a "show password" toggle (`type=text` + password autocomplete) or `-webkit-text-security`. */
+const passwordField = (i: HTMLInputElement, styles?: Map<Element, CSSStyleDeclaration>) => {
+  if (autocompletes(i, "one-time-code") || autocompletes(i, "cc-csc")) return false;
+  if (autocompletes(i, "current-password") || autocompletes(i, "new-password")) return true;
+  if (i.maxLength === 1) return false;
+  return i.type === "password" || (isMaskedInput(i, styles) && PASS_HINT.test(norm([i.name, i.id, i.placeholder, extractAriaLabel(i), extractExplicitLabels(i)].join(" "))));
+};
 /** A box that names itself an account: an e-mail, a username, a login. */
 const accountField = (i: HTMLInputElement) =>
-  i.type === "email" || autocompletes(i, "username") || autocompletes(i, "email") || ACCOUNT_HINT.test([i.name, i.id, extractAriaLabel(i)].join(" ").toLowerCase());
+  i.type === "email" || autocompletes(i, "username") || autocompletes(i, "email") || ACCOUNT_HINT.test(norm([i.name, i.id, extractAriaLabel(i)].join(" ")));
 
 /** The field the user last focused for a login (content.ts); its form is the one they mean. */
 let focused: Element | undefined;
@@ -28,19 +37,22 @@ let focused: Element | undefined;
 function readLogin(form?: HTMLFormElement | null): PageLogin | null {
   // Read-only fields count: sites show the account name in one and only let the password be typed.
   // `form`: the one submitted; a filled but unsent form next to it (a password change) is not read.
-  const inputs = deepFields().filter((el): el is HTMLInputElement => el instanceof HTMLInputElement && isElementVisible(el) && (!form || el.form === form));
+  const styles = new Map<Element, CSSStyleDeclaration>();
+  const inputs = deepFields().filter((el): el is HTMLInputElement => el instanceof HTMLInputElement && isElementVisible(el, styles) && (!form || el.form === form));
   const hint = (i: HTMLInputElement) => [i.name, i.id, i.placeholder, extractAriaLabel(i), extractExplicitLabels(i)].join(" ").toLowerCase();
-  const oneTimeCode = (i: HTMLInputElement) => i.autocomplete.toLowerCase().split(/\s+/).includes("one-time-code");
+  const oneTimeCode = (i: HTMLInputElement) => autocompletes(i, "one-time-code");
   // A masked one-time code is no password: saving it would overwrite the real one. Its own name or id only, not a
   // label: "Password (not your 2FA code)" is a password.
   const otpBox = (i: HTMLInputElement) => oneTimeCode(i) || OTP_HINT.test(`${i.name} ${i.id}`.toLowerCase());
-  const filled = inputs.filter((i) => i.type === "password" && i.value && !otpBox(i));
+  const isPass = (i: HTMLInputElement) => passwordField(i, styles) && !otpBox(i);
+  const filled = inputs.filter((i) => isPass(i) && i.value);
   const editable = filled.filter((i) => !i.readOnly);
   const passwords = editable.length ? editable : filled;
   // On change-password forms (current / new / repeat) take the new password.
-  const pass = passwords.find((i) => i.autocomplete.toLowerCase().split(/\s+/).includes("new-password")) ?? passwords.at(-1);
+  const pass = passwords.find((i) => autocompletes(i, "new-password")) ?? passwords.at(-1);
   if (!pass) return null;
-  const texts = inputs.filter((i) => TEXTISH.includes(i.type) && i.value.trim() && !oneTimeCode(i) && !OTP_HINT.test(hint(i)) && (!pass.form || i.form === pass.form));
+  // Exclude password inputs (even revealed `type=text` ones) and any CSS-masked inputs from username candidates.
+  const texts = inputs.filter((i) => TEXTISH.includes(i.type) && !isPass(i) && !isMaskedInput(i, styles) && i.value.trim() && !oneTimeCode(i) && !OTP_HINT.test(hint(i)) && (!pass.form || i.form === pass.form));
   const at = inputs.indexOf(pass);
   // A form is the boundary again; outside one, the fields before the password. A sign-up asks for more than the
   // account (name, phone, invite code): the field that says it is the account wins, else the nearest one; a form
@@ -51,7 +63,7 @@ function readLogin(form?: HTMLFormElement | null): PageLogin | null {
   // Outside a form any box on the page is in `texts` (a search, a newsletter): only the ones that name an account.
   const others = [...texts.filter(accountField), ...(pass.form ? texts : [])].map((i) => i.value.trim()).filter((v) => v !== username && v.length <= MAX_PAGE_STRING);
   // Outside a form, only a box before the password: a newsletter e-mail in the footer is no sign-up's account.
-  const accountBox = inputs.some((i) => TEXTISH.includes(i.type) && accountField(i) && (pass.form ? i.form === pass.form : inputs.indexOf(i) < at));
+  const accountBox = inputs.some((i) => TEXTISH.includes(i.type) && !isPass(i) && !isMaskedInput(i, styles) && accountField(i) && (pass.form ? i.form === pass.form : inputs.indexOf(i) < at));
   return { url: location.href, username, password: pass.value, usernames: [...new Set(others)].slice(0, MAX_USERNAME_CHOICES), accountBox };
 }
 
@@ -61,8 +73,9 @@ function readLogin(form?: HTMLFormElement | null): PageLogin | null {
  * field visible at all (a page with one is a normal login or sign-up, which readLogin handles).
  */
 function readIdentifier(form?: HTMLFormElement | null): PageLogin | null {
-  const inputs = deepFields().filter((el): el is HTMLInputElement => el instanceof HTMLInputElement && isElementVisible(el) && (!form || el.form === form));
-  if (inputs.some((i) => i.type === "password")) return null;
+  const styles = new Map<Element, CSSStyleDeclaration>();
+  const inputs = deepFields().filter((el): el is HTMLInputElement => el instanceof HTMLInputElement && isElementVisible(el, styles) && (!form || el.form === form));
+  if (inputs.some((i) => passwordField(i, styles))) return null;
   const user = inputs.filter((i) => TEXTISH.includes(i.type) && i.value.trim() && accountField(i));
   // One account box only: a form with several (a search, a contact form) says nothing about a sign-in.
   return user.length === 1 ? { url: location.href, username: user[0]!.value.trim(), password: "" } : null;
@@ -84,7 +97,11 @@ export const api = {
   /** The login of the form the inline menu was opened in (setFocused): another form on the page is not read. */
   readFocusedLogin: () => readLogin(focused instanceof HTMLInputElement && focused.isConnected ? focused.form : undefined),
   readIdentifier,
-  hasPasswordField: () => deepAll(document, "input[type=password]").length > 0,
+  isPasswordField: (el: Element) => el instanceof HTMLInputElement && passwordField(el),
+  hasPasswordField: () => {
+    const styles = new Map<Element, CSSStyleDeclaration>();
+    return deepFields().some((el) => el instanceof HTMLInputElement && passwordField(el, styles) && isElementVisible(el, styles));
+  },
 };
 
 export type PageApi = typeof api;

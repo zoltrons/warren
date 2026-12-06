@@ -56,8 +56,8 @@ const M = [
   ["rp-noSecure", "src/offscreen/fido2.ts", "if (!secure ||", "if (", unit],
   ["rp-noDot", "src/offscreen/fido2.ts", "host.endsWith(`.${id}`)", "host.endsWith(id)", unit],
   ["rp-noLabelled", "src/offscreen/fido2.ts", "|| !labelled ||", "||", unit],
-  ["rp-assertUnchecked", "src/offscreen/vault.ts", "export async function passkeyAssert(itemId: string, wanted: string, rpId: string, origin: string, challenge: string, uv: boolean) {\n  await checkRp(rpId, origin);", "export async function passkeyAssert(itemId: string, wanted: string, rpId: string, origin: string, challenge: string, uv: boolean) {", unit],
-  ["rp-createUnchecked", "src/offscreen/vault.ts", "  await checkRp(input.rpId, input.origin);\n", "", unit],
+  ["rp-assertUnchecked", "src/offscreen/vault.ts", "export async function passkeyAssert(itemId: string, wanted: string, rpId: string, origin: string, challenge: string, uv: boolean, topOrigin?: string, relatedOrigin = false) {\n  await checkRp(rpId, origin, relatedOrigin);", "export async function passkeyAssert(itemId: string, wanted: string, rpId: string, origin: string, challenge: string, uv: boolean, topOrigin?: string, relatedOrigin = false) {", unit],
+  ["rp-createUnchecked", "src/offscreen/vault.ts", "  await checkRp(input.rpId, input.origin, input.relatedOrigin);\n", "", unit],
   // 8b per call site
   ["epoch-pickerStart", "src/background/picker.ts", "  assertEpoch(epoch);\n  await updateSession({ picker: { tabId, panel } });", "  await updateSession({ picker: { tabId, panel } });", unit],
   ["epoch-pickerFinish", "src/background/picker.ts", "if (epoch !== lockEpoch()) return; // a lock ended the picker meanwhile", "", unit],

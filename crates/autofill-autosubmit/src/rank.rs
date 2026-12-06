@@ -1,6 +1,6 @@
 use crate::field_ext::belongs_with;
 use autofill_clue::Rule;
-use autofill_cpd::{ButtonDetails, FieldDetails};
+use autofill_cpd::{ButtonDetails, FieldDetails, normalize_text};
 
 static SUBMITS: Rule = Rule::new(|| {
     regex_lite::Regex::new(r"log.?in|log.?on|sign.?in|giri[sş]|continue|devam|submit|next")
@@ -11,7 +11,7 @@ static NEVER: Rule = Rule::new(|| {
 });
 
 fn score(button: &ButtonDetails) -> i32 {
-    let text = button.text.as_deref().unwrap_or("").to_lowercase();
+    let text = normalize_text(button.text.as_deref().unwrap_or(""));
     if NEVER.test(&text) {
         return 0;
     }
@@ -44,7 +44,7 @@ pub fn refuses_enter(buttons: &[ButtonDetails], password: &FieldDetails) -> bool
         !b.is_hidden
             && b.is_submit
             && belongs_with(b, password)
-            && NEVER.test(&b.text.as_deref().unwrap_or("").to_lowercase())
+            && NEVER.test(&normalize_text(b.text.as_deref().unwrap_or("")))
     })
 }
 
@@ -127,5 +127,20 @@ mod tests {
         let mut b = button(1, Some(1), "Sign in", true);
         b.is_hidden = true;
         assert!(best_submit_button(&[b], &pass(Some(1))).is_none());
+    }
+
+    #[test]
+    fn turkish_uppercase_submit_and_destructive_buttons() {
+        let buttons = [
+            button(1, Some(1), "SİL", true),
+            button(2, Some(1), "GİRİŞ", false),
+        ];
+        assert!(refuses_enter(&buttons[..1], &pass(Some(1))));
+        assert_eq!(
+            best_submit_button(&buttons, &pass(Some(1)))
+                .unwrap()
+                .field_id,
+            2
+        );
     }
 }
