@@ -1,7 +1,7 @@
 //! Custom fields of an item, matched to page fields by name the way the official clients do. A name is
 //! compared with the field's id, name, labels and placeholder; `id=`, `name=`, `label=` and `placeholder=`
 //! narrow it to one of them, and `regex=` and `csv=` change how it compares.
-use autofill_cpd::{CollectedPageDetails, FieldDetails};
+use autofill_cpd::{CollectedPageDetails, FieldDetails, normalize_text};
 use regex_lite::Regex;
 
 const SEARCH_WORDS: [&str; 4] = ["search", "query", "find", "go"];
@@ -16,7 +16,7 @@ enum Compare {
 
 impl Compare {
     fn parse(name: &str) -> Self {
-        let lower = name.to_lowercase();
+        let lower = normalize_text(name);
         if lower.starts_with("regex=") {
             return Self::Pattern(Regex::new(&format!("(?i){}", &name[6..])).ok());
         }
@@ -34,8 +34,8 @@ impl Compare {
             return false;
         };
         match self {
-            Self::Text(text) => value.to_lowercase() == *text,
-            Self::Csv(list) => list.contains(&value.to_lowercase()),
+            Self::Text(text) => normalize_text(&value) == *text,
+            Self::Csv(list) => list.contains(&normalize_text(&value)),
             Self::Pattern(re) => re.as_ref().is_some_and(|re| re.is_match(&value)),
         }
     }

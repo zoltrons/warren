@@ -7,34 +7,45 @@
 (() => {
   const c = navigator.credentials;
   if (!c || !window.PublicKeyCredential) return;
-  const create = c.create.bind(c);
-  const get = c.get.bind(c);
-  // Like the official clients: when the browser reports no built-in authenticator, advertise one so
-  // sites still offer passkey creation and passkey autofill (Warren answers both).
+  const proto = Object.getPrototypeOf(c) as CredentialsContainer | null;
+  // Once-only guard: during extension upgrades, both static manifest and legacy dynamic scripts may run on early tabs.
+  const guard = Symbol.for("warren.passkey");
+  const target = (proto ?? c) as unknown as Record<PropertyKey, unknown>;
+  if (target[guard]) return;
+  try {
+    Object.defineProperty(target, guard, { value: true });
+  } catch {
+    target[guard] = true;
+  }
+  const create = (proto?.create ?? c.create).bind(c);
+  const get = (proto?.get ?? c.get).bind(c);
+  // Like the official clients: patch synchronously at document_start so early page scripts never race against an
+  // async capability check and skip passkey creation or conditional UI.
   const pkc = window.PublicKeyCredential as unknown as Record<string, unknown>;
   for (const name of ["isUserVerifyingPlatformAuthenticatorAvailable", "isConditionalMediationAvailable"]) {
-    const fn = pkc[name];
-    if (typeof fn !== "function") continue;
-    Promise.resolve((fn as () => Promise<boolean>).call(pkc)).then(
-      (available) => {
-        if (available) return;
-        try {
-          pkc[name] = () => Promise.resolve(true);
-        } catch {
-          // Read-only in this browser: leave its answer alone.
-        }
-      },
-      () => undefined,
-    );
+    if (typeof pkc[name] !== "function") continue;
+    try {
+      pkc[name] = () => Promise.resolve(true);
+    } catch {
+      // Read-only in this browser: leave its answer alone.
+    }
   }
   // Sites newer than those two functions ask getClientCapabilities() (WebAuthn L3) before offering passkeys: report what
-  // Warren adds on top of the browser's answer. Nothing it does not do (relatedOrigins, prf).
+  // Warren adds on top of the browser's answer. Nothing it does not do (prf).
   const capabilities = pkc.getClientCapabilities;
   if (typeof capabilities === "function") {
     try {
       pkc.getClientCapabilities = async () => {
         const native = ((await Promise.resolve((capabilities as () => Promise<Record<string, boolean>>).call(pkc)).catch(() => ({}))) ?? {}) as Record<string, boolean>;
-        const all: Record<string, boolean> = { ...native, conditionalCreate: true, conditionalGet: true, "extension:credProps": true, passkeyPlatformAuthenticator: true, userVerifyingPlatformAuthenticator: true };
+        const all: Record<string, boolean> = {
+          ...native,
+          conditionalCreate: true,
+          conditionalGet: true,
+          "extension:credProps": true,
+          passkeyPlatformAuthenticator: true,
+          relatedOrigins: true,
+          userVerifyingPlatformAuthenticator: true,
+        };
         return Object.fromEntries(Object.entries(all).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))); // keys sorted, as WebAuthn has them
       };
     } catch {
@@ -68,7 +79,7 @@
    * One call over the relay. `signal` mirrors the page's AbortSignal: aborting drops the pending
    * request in the service worker (and closes its approval window).
    */
-  const ask = (kind: "create" | "get" | "details", options: unknown, conditional: boolean, signal?: AbortSignal | null) =>
+  const ask = (kind: "create" | "get" | "details", options: unknown, conditional: boolean, signal?: AbortSignal | null, immediate = false) =>
     new Promise<Answer>((resolve, reject) => {
       const id = `${Date.now()}-${++next}`;
       const finish = (fn: () => void) => {
@@ -87,7 +98,7 @@
       if (signal?.aborted) return abort();
       addEventListener("message", on);
       signal?.addEventListener("abort", abort, { once: true });
-      const send = () => void (signal?.aborted || postMessage({ warren: "req", id, kind, conditional, options }, "*"));
+      const send = () => void (signal?.aborted || postMessage({ warren: "req", id, kind, conditional, ...(immediate ? { immediate: true } : {}), options }, "*"));
       // A prerendered page (speculation rules) is not shown yet: Warren hears of the call once the user sees the page.
       if ((document as { prerendering?: boolean }).prerendering) document.addEventListener("prerenderingchange", send, { once: true });
       else send();
@@ -151,8 +162,8 @@
           addEventListener("focus", done);
         });
 
-  const settle = async (kind: "create" | "get", opts: unknown, fallback: () => Promise<Credential | null>, signal?: AbortSignal | null, conditional = false) => {
-    const { result } = await ask(kind, opts, conditional, signal);
+  const settle = async (kind: "create" | "get", opts: unknown, fallback: () => Promise<Credential | null>, signal?: AbortSignal | null, conditional = false, immediate = false) => {
+    const { result } = await ask(kind, opts, conditional, signal, immediate);
     if ("credential" in result) return credential(result.credential, kind);
     if ("error" in result) throw new DOMException(result.error.message, result.error.name);
     await refocused();
@@ -172,51 +183,75 @@
     const nativeCall = get({ ...opts, signal: native.signal });
     const answer = ask("get", options(pk), true, mine.signal);
     return await new Promise<Credential | null>((resolve, reject) => {
+      let settled = false;
+      let nativeFailed = false;
+      let nativeErr: unknown;
+      let warrenFallback = false;
+      const finish = (fn: () => void) => {
+        if (settled) return;
+        settled = true;
+        opts.signal?.removeEventListener("abort", onAbort);
+        fn();
+      };
       const onAbort = () => {
         stop();
-        reject(aborted());
+        finish(() => reject(aborted()));
       };
-      const done = () => opts.signal?.removeEventListener("abort", onAbort);
       opts.signal?.addEventListener("abort", onAbort, { once: true });
       nativeCall.then(
         (cred) => {
           // The browser's UI answered: drop Warren's pending request and its menu entry.
-          if (!cred) return;
+          if (!cred) {
+            nativeFailed = true;
+            if (warrenFallback) finish(() => resolve(null));
+            return;
+          }
           stop();
-          done();
-          resolve(cred);
+          finish(() => resolve(cred));
         },
-        () => undefined, // browser UI dismissed or Warren answered first
+        (e: unknown) => {
+          // Only reject if Warren also declined (fallback); otherwise let Warren's inline menu still win.
+          nativeFailed = true;
+          nativeErr = e;
+          if (warrenFallback) finish(() => reject(e));
+        },
       );
       answer.then(
         ({ result }) => {
           if ("credential" in result) {
             stop();
-            done();
-            resolve(credential(result.credential, "get"));
+            finish(() => resolve(credential(result.credential, "get")));
           } else if ("error" in result) {
             stop();
-            done();
-            reject(new DOMException(result.error.message, result.error.name));
+            finish(() => reject(new DOMException(result.error.message, result.error.name)));
+          } else {
+            // fallback: keep waiting for the browser's own UI unless it already failed.
+            warrenFallback = true;
+            if (nativeFailed) finish(() => (nativeErr !== undefined ? reject(nativeErr) : resolve(null)));
           }
-          // fallback: keep waiting for the browser's own UI (and for its AbortSignal)
         },
         (e: unknown) => {
           stop();
-          done();
-          reject(e);
+          finish(() => reject(e));
         },
       );
     });
   };
 
-  c.create = (opts?: CredentialCreationOptions) => {
+  /** WebAuthn L3 hints: if the site explicitly asks only for a hardware security key, leave it to the browser. */
+  const hintsSecurityKeyOnly = (pk: { hints?: string[] }) =>
+    Array.isArray(pk.hints) && pk.hints.length > 0 && pk.hints.every((h) => h === "security-key");
+
+  const createHook = (opts?: CredentialCreationOptions) => {
     const pk = opts?.publicKey;
     // Conditional create (an automatic passkey upgrade after a password sign-in) opens nothing: Warren saves it only
     // right after it filled that sign-in, and otherwise refuses, as WebAuthn has it.
     const conditional = (opts as { mediation?: string } | undefined)?.mediation === "conditional";
+    // WebAuthn L3 §5.4: an empty pubKeyCredParams list defaults to ES256 (-7) and RS256 (-257).
+    const supportsEs256 = !pk?.pubKeyCredParams?.length || pk.pubKeyCredParams.some((p) => p.alg === -7);
     // An unfocused document is the browser's to refuse: it must not open (and focus) our window.
-    if (!pk || !pk.pubKeyCredParams.some((p) => p.alg === -7) || (!conditional && !document.hasFocus())) return create(opts);
+    if (!pk || !pk.challenge || !pk.user?.id || !supportsEs256 || hintsSecurityKeyOnly(pk as { hints?: string[] }) || (!conditional && !document.hasFocus()))
+      return create(opts);
     return settle(
       "create",
       {
@@ -234,15 +269,33 @@
     );
   };
 
-  /** Every allowed credential lives on a security key (USB, NFC, BLE): Warren holds none of them. */
+  /** Every allowed credential lives on a hardware security key (USB, NFC, BLE): Warren holds none of them. */
   const securityKeysOnly = (pk: PublicKeyCredentialRequestOptions) =>
-    !!pk.allowCredentials?.length && pk.allowCredentials.every((x) => x.transports?.length && !x.transports.includes("internal"));
+    hintsSecurityKeyOnly(pk as { hints?: string[] }) ||
+    (!!pk.allowCredentials?.length &&
+      pk.allowCredentials.every((x) => x.transports?.length && !x.transports.includes("internal") && !x.transports.includes("hybrid")));
 
-  c.get = (opts?: CredentialRequestOptions) => {
+  const getHook = (opts?: CredentialRequestOptions) => {
     const pk = opts?.publicKey;
-    if (!pk || securityKeysOnly(pk)) return get(opts);
+    if (!pk || !pk.challenge || securityKeysOnly(pk)) return get(opts);
     if (opts.mediation === "conditional") return conditionalGet(opts, pk);
+    const immediate = (opts as { mediation?: string } | undefined)?.mediation === "immediate";
     if (!document.hasFocus()) return get(opts);
-    return settle("get", options(pk), () => get(opts), opts.signal);
+    return settle("get", options(pk), () => get(opts), opts.signal, false, immediate);
   };
+
+  // Patch CredentialsContainer.prototype when configurable (catches prototype.call wrappers too), else the instance.
+  const install = (name: "create" | "get", fn: typeof createHook | typeof getHook) => {
+    if (proto) {
+      try {
+        Object.defineProperty(proto, name, { value: fn, writable: true, configurable: true });
+        return;
+      } catch {
+        // Non-configurable prototype property: fall back to instance.
+      }
+    }
+    (c as unknown as Record<string, unknown>)[name] = fn;
+  };
+  install("create", createHook);
+  install("get", getHook);
 })();

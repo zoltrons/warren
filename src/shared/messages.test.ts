@@ -21,6 +21,8 @@ test("page requests: a submitted login is size-capped", () => {
 
 test("frame requests: inline actions need the nonce, bar actions need the save token", () => {
   assert.deepEqual(parseFrameRequest({ type: "inlineFill", id: "i", nonce: "n" }), { type: "inlineFill", id: "i", nonce: "n" });
+  assert.deepEqual(parseFrameRequest({ type: "inlinePasskey", nonce: "n", itemId: "i", credentialId: "c" }), { type: "inlinePasskey", nonce: "n", itemId: "i", credentialId: "c" });
+  throws(() => parseFrameRequest({ type: "inlinePasskey", nonce: "n", credentialId: "x".repeat(1025) }), /too long/);
   throws(() => parseFrameRequest({ type: "inlineFill", id: "i" }), /nonce/);
   throws(() => parseFrameRequest({ type: "inlineList" }), /nonce/);
   assert.deepEqual(parseFrameRequest({ type: "barAction", action: "save", token: "t" }), { type: "barAction", action: "save", token: "t", username: undefined, itemId: undefined });
@@ -48,7 +50,8 @@ test("popup requests: an import is size-capped", () => {
 
 test("passkey calls: page-supplied options are bounded", () => {
   const base = { kind: "get", conditional: false, options: { challenge: "c", allow: [] } };
-  assert.deepEqual(parsePasskeyCall(base), { ...base, ancestors: undefined, options: { ...base.options, rpId: undefined, userVerification: "preferred" } });
+  assert.deepEqual(parsePasskeyCall(base), { ...base, immediate: undefined, ancestors: undefined, options: { ...base.options, rpId: undefined, userVerification: "preferred" } });
+  assert.equal(parsePasskeyCall({ ...base, immediate: true }).kind === "get" && (parsePasskeyCall({ ...base, immediate: true }) as { immediate?: boolean }).immediate, true);
   // A frame's ancestor origins: bounded too.
   throws(() => parsePasskeyCall({ ...base, ancestors: Array.from({ length: 17 }, () => "https://a.test") }), /too many/);
   // The RP's userVerification is carried; an unknown value means "preferred", as in WebAuthn.

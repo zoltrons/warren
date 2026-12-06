@@ -51,11 +51,11 @@ macro_rules! rule {
 
 rule!(
     OTP,
-    r"one.?time|otp|totp|2fa|mfa|verification|confirmation.?code|security.?code|captcha"
+    r"one.?time|otp|totp|2fa|mfa|verification|confirmation.?code|security.?code|captcha|do[gğ]rulama.?kodu|sicherheitscode"
 );
 rule!(
     STANDALONE_OTP,
-    r"one.?time|otp|totp|2fa|mfa|verification.?code|authenticator|doğrulama.?kodu"
+    r"one.?time|otp|totp|2fa|mfa|verification.?code|authenticator|do[gğ]rulama.?kodu|sicherheitscode|code.?de.?v[eé]rification"
 );
 rule!(CAPTCHA, r"captcha");
 rule!(
@@ -70,24 +70,30 @@ rule!(
     USER,
     r"user|logon|login|sign.?in|e-?mail|mail|account|acct|identifier|customer|member|client|usr|uname|handle|nick|correo|benutzer|usuario|utilisateur|utente|gebruiker|kullan[iı]c[iı]|e-?posta|kimlik|tckn|tc.?no"
 );
-rule!(PASS, r"pass|pwd|pin|parola|[sş]ifre");
+rule!(
+    PASS,
+    r"passw|passwd|password|pwd|parola|[sş]ifre|passwort|kennwort|mot.?de.?passe|contrase[nñ]a|senha|wachtwoord|has[lł]o|\bpass\b|\bpin\b|парол|密码|密碼|パスワード|비밀번호"
+);
 rule!(
     NEW,
-    r"new|confirm|repeat|retype|regis|sign.?up|create|join|yeni|tekrar"
+    r"\bnew\b|new.?pass|new.?pwd|new.?parola|confirm|repeat|retype|regis|sign.?up|create|join|yeni|tekrar|neu(?:es)?|nouveau|nuevo|nova|нов"
 );
-rule!(CONFIRM, r"confirm|repeat|retype|again|verify|tekrar");
+rule!(
+    CONFIRM,
+    r"confirm|repeat|retype|again|verify|tekrar|wiederhol|confirmer|confirmar|повтор|确认|確認"
+);
 rule!(
     SIGNUP_TEXT,
-    r"sign.?up|register|create.?account|new.?account|join now"
+    r"sign.?up|register|create.?account|new.?account|join now|kay[iı]t|üye ol|hesap olu[sş]tur"
 );
 rule!(
     SIGNUP_ATTRS,
-    r"sign.?up|regist|create.?(an.?|your.?)?account|new.?account|join|kay[iı]t|kaydol|üye ol|hesap oluştur"
+    r"sign.?up|regist|create.?(an.?|your.?)?account|new.?account|join|kay[iı]t|kaydol|üye ol|hesap olu[sş]tur|s'inscrire|cr[eé]er.?un.?compte|crear.?cuenta|cadastrar|зарегистр|注册|新規登録"
 );
 rule!(NEWSLETTER, r"newsletter|subscribe|bülten");
 rule!(
     LOGIN_STEP,
-    r"log.?in|log.?on|sign.?in|continue|next|giri[sş]|devam|ileri"
+    r"log.?in|log.?on|sign.?in|continue|next|giri[sş]|devam|ileri|anmeld|einlogg|weiter|connexion|suivant|iniciar|siguiente|entrar|войти|далее|登录|ログイン"
 );
 rule!(
     CHANGE_EMAIL,
@@ -177,14 +183,39 @@ pub enum LoginKind {
     New,
 }
 
+/// True when `field` is an actual password input (not a masked CVV, OTP, 1-char PIN, or avoided CSS-masked box).
+pub fn is_real_password(field: &FieldDetails) -> bool {
+    if !field.is_password() {
+        return false;
+    }
+    if field.has_autocomplete("current-password") || field.has_autocomplete("new-password") {
+        return true;
+    }
+    let code = field.code_text();
+    if field.max_length == Some(1) || MENU_CARD.test(&code) || OTP.test(&code) {
+        return false;
+    }
+    if field.is_masked && field.field_type != "password" {
+        let hint = field.hint();
+        if is_avoided(field) || MENU_CARD.test(&hint) {
+            return false;
+        }
+    }
+    true
+}
+
 /// Pass 2 for one field: its role in a login, how strongly it claims that, and its type.
 pub fn classify(field: &FieldDetails) -> (LoginKind, i32, AutofillType) {
     let hint = field.hint();
+    let code = field.code_text();
     // A masked code box says what it is: never a place for the account password.
     if field.has_autocomplete("one-time-code") {
         return (LoginKind::None, 0, AutofillType::OneTimeCode);
     }
-    if field.is_password() {
+    if field.has_autocomplete("cc-csc") {
+        return (LoginKind::None, 0, declared_type(field, &hint));
+    }
+    if is_real_password(field) {
         let current = field.has_autocomplete("current-password");
         let fresh = field.has_autocomplete("new-password") || (!current && NEW.test(&hint));
         let weight = if fresh { 0 } else { PASS_NOT_NEW }
@@ -196,12 +227,19 @@ pub fn classify(field: &FieldDetails) -> (LoginKind, i32, AutofillType) {
             (LoginKind::Pass, weight, AutofillType::CurrentPassword)
         };
     }
+    if field.is_password() {
+        let ty = if !MENU_CARD.test(&code) && (field.max_length == Some(1) || OTP.test(&code)) {
+            AutofillType::OneTimeCode
+        } else {
+            declared_type(field, &hint)
+        };
+        return (LoginKind::None, 0, ty);
+    }
     let ty = declared_type(field, &hint);
     if !is_textish(field) {
         return (LoginKind::None, 0, ty);
     }
     let display = field.display_text();
-    let code = field.code_text();
     let named = if USER.test(&display) {
         USER_DISPLAY
     } else if USER.test(&code) {
@@ -243,8 +281,8 @@ pub fn classify(field: &FieldDetails) -> (LoginKind, i32, AutofillType) {
 
 /// The type a field declares or its text suggests, ignoring its role in a login.
 fn declared_type(field: &FieldDetails, hint: &str) -> AutofillType {
-    if let Some(token) = field.autocomplete_tokens().last() {
-        let ty = AutofillType::from_token(token);
+    if let Some(token) = field.effective_autocomplete_token() {
+        let ty = AutofillType::from_token(&token);
         if ty != AutofillType::None {
             return ty;
         }

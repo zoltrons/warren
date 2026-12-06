@@ -130,18 +130,26 @@ export async function sync(force: boolean): Promise<boolean> {
 }
 
 let loading: Promise<void> | undefined;
+/** Rebuildable flag: lockEpoch() for which the offscreen worker already holds the decrypted vault (skips redundant vaultLoaded IPCs). */
+let loadedEpoch = -1;
 
 /**
  * Makes sure the worker holds the decrypted vault, without moving the whole list around. Callers at the
  * same time (the popup asks for the list and the site's matches at once) share one load.
  */
 export function ensureLoaded(): Promise<void> {
+  const epoch = lockEpoch();
+  if (loadedEpoch === epoch) return coreAlive().then((alive) => (alive ? undefined : ((loadedEpoch = -1), ensureLoaded())));
   return (loading ??= (async () => {
-    const epoch = lockEpoch();
-    if (await coreCall<boolean>({ op: "vaultLoaded" })) return;
+    const e = lockEpoch();
+    if (await coreCall<boolean>({ op: "vaultLoaded" })) {
+      if (e === lockEpoch()) loadedEpoch = e;
+      return;
+    }
     const cache = await getLocal("vault");
-    if (cache) await load(cache, epoch);
+    if (cache) await load(cache, e);
     else await sync(true);
+    if (e === lockEpoch()) loadedEpoch = e;
   })().finally(() => (loading = undefined)));
 }
 

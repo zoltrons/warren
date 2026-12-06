@@ -16,17 +16,26 @@ interface AnalyzedField {
   fieldId: number;
   menu?: FieldKind;
   signup?: boolean;
+  webauthn?: boolean;
   designation: { autofillType: string };
 }
 
 /** What the focused field of `details` is. Anything the engine cannot make sense of gets no menu. */
-export async function analyzeFocus(details: CollectedPageDetails): Promise<{ kind?: FieldKind; signup: boolean; autofillType?: string; password?: PasswordConstraints }> {
+export async function analyzeFocus(
+  details: CollectedPageDetails,
+): Promise<{ kind?: FieldKind; signup: boolean; webauthn: boolean; autofillType?: string; password?: PasswordConstraints }> {
   const active = details.fields.find((f) => f.isActive);
-  if (active === undefined) return { signup: false };
+  if (active === undefined) return { signup: false, webauthn: false };
   await engine();
   const result = JSON.parse(analyze_page(JSON.stringify(details))) as { fields: AnalyzedField[] };
   const field = result.fields.find((f) => f.fieldId === active.fieldId);
-  return { kind: field?.menu, signup: !!field?.signup, autofillType: field?.designation.autofillType, password: passwordConstraints(details, result.fields, active.formId) };
+  return {
+    kind: field?.menu,
+    signup: !!field?.signup,
+    webauthn: !!field?.webauthn,
+    autofillType: field?.designation.autofillType,
+    password: passwordConstraints(details, result.fields, active.formId),
+  };
 }
 
 /**
@@ -35,7 +44,7 @@ export async function analyzeFocus(details: CollectedPageDetails): Promise<{ kin
  */
 function passwordConstraints(details: CollectedPageDetails, analyzed: AnalyzedField[], formId: number | undefined): PasswordConstraints | undefined {
   const isNew = new Set(analyzed.filter((f) => f.designation.autofillType === "NewPassword").map((f) => f.fieldId));
-  const fields = details.fields.filter((f) => f.type === "password" && f.formId === formId && !f.isHidden);
+  const fields = details.fields.filter((f) => (f.type === "password" || f.isMasked || isNew.has(f.fieldId)) && f.formId === formId && !f.isHidden);
   const sized = fields.filter((f) => isNew.has(f.fieldId));
   // A field carrying passwordrules is a new password by definition, whatever the classifier made of it.
   const rules = [...sized, ...fields].find((f) => f.passwordRules?.trim())?.passwordRules;

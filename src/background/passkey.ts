@@ -18,27 +18,33 @@ import {
 } from "../shared/messages.ts";
 import { UserError } from "./account.ts";
 import { msg } from "./errors.ts";
-import { ApiError } from "../transport/http.ts";
+import { ApiError, readBytes } from "../transport/http.ts";
 import { coreCall } from "./core.ts";
-import { assertEpoch, lockEpoch } from "./lock.ts";
+import { assertEpoch, lockEpoch, onLock } from "./lock.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
 import { getLocal, getSettings, getTabState, setTabState } from "./store.ts";
 import { isBlocked } from "./private.ts";
 import { ensureLoaded, isUnlocked, putCipher, requireUnlocked, sync } from "./vault.ts";
 import { Psl } from "../autofill/match.ts";
-import { checkRpId } from "../offscreen/fido2.ts";
+import { checkRpId, checkRorRpId } from "../offscreen/fido2.ts";
 
 /** WebAuthn's own wording for a refusal, the same for every reason. */
 const NOT_ALLOWED = "The operation either timed out or was not allowed.";
 
+/** Legacy dynamic script ids: now registered statically in manifest.json (unregistered on upgrade to avoid duplicates). */
 const SCRIPT_IDS = ["warren-passkey-page", "warren-passkey-relay"];
 /**
- * A conditional (passkey-autofill) request is kept open by the page pinging the port, which also keeps
- * the service worker awake. Bound how long one can live.
+ * A conditional (passkey-autofill) request waits while the user is on the login page. Bound how long one can live;
+ * background tabs stop pinging and reconnect on return (passkey-relay.ts).
  */
-const CONDITIONAL_TTL_MS = 5 * 60_000;
-/** WebAuthn needs a secure context: https, or localhost during development. */
-const MATCHES = ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"];
+const CONDITIONAL_TTL_MS = 30 * 60_000;
+/** WebAuthn L3 Related Origin Requests (.well-known/webauthn): bounded body, short cache, 5-label spec limit. */
+const ROR_MAX_BYTES = 64 * 1024;
+const ROR_TIMEOUT_MS = 3000;
+const ROR_TTL_MS = 10 * 60_000;
+const ROR_FAIL_TTL_MS = 60_000;
+const ROR_MAX_LABELS = 5;
+const ROR_MAX_CACHE = 64;
 
 interface Pending {
   id: string;
@@ -46,6 +52,8 @@ interface Pending {
   call: Exclude<PasskeyCall, { kind: "details" }>;
   origin: string;
   rpId: string;
+  /** True only when `origin` was verified via `https://<rpId>/.well-known/webauthn` (Related Origin Request). */
+  relatedOrigin?: boolean;
   /** The top-level origin, for a call from a frame not same-origin with its ancestors (clientDataJSON). */
   topOrigin?: string;
   tabId: number;
@@ -54,23 +62,26 @@ interface Pending {
   conditional: boolean;
   /** The vault was locked when the call came: the blocked-site list could not be read yet. */
   startedLocked: boolean;
+  /** Number of matching passkeys last shown/announced to the page's inline menu (avoids redundant menu teardown). */
+  notifiedCount: number;
   windowId?: number;
   done(r: PasskeyResult): void;
 }
 
-// In memory on purpose: if the service worker dies, the relay's port closes and the page falls back.
+// In memory on purpose: if the service worker dies, the relay reconnects conditional gets and falls back modal calls.
 const pending = new Map<string, Pending>();
+onLock(() => {
+  for (const p of pending.values()) p.notifiedCount = 0;
+});
+/** Rebuildable cache of parsed `.well-known/webauthn` allowed origins per RP ID (includes negative entries). */
+const rorCache = new Map<string, { at: number; ttl: number; origins: Set<string> }>();
+/** Deduplicates concurrent `.well-known/webauthn` fetches for the same RP ID. */
+const rorInflight = new Map<string, Promise<Set<string>>>();
 
-/** Idempotent: registered content scripts persist across sessions, so this usually does nothing. */
+/** Passkey scripts are now declared statically in manifest.json; remove any legacy dynamic registrations on upgrade. */
 export async function ensurePasskeyScripts(): Promise<void> {
   const scripts = await chrome.scripting.getRegisteredContentScripts({ ids: SCRIPT_IDS }).catch(() => []);
-  // Older builds registered them for top frames only.
-  if (scripts.length === SCRIPT_IDS.length && scripts.every((x) => x.allFrames)) return;
-  await chrome.scripting.unregisterContentScripts({ ids: SCRIPT_IDS }).catch(() => undefined);
-  await chrome.scripting.registerContentScripts([
-    { id: SCRIPT_IDS[0]!, js: ["passkey-page.js"], matches: MATCHES, runAt: "document_start", world: "MAIN", allFrames: true, persistAcrossSessions: true },
-    { id: SCRIPT_IDS[1]!, js: ["passkey-relay.js"], matches: MATCHES, runAt: "document_start", allFrames: true, persistAcrossSessions: true },
-  ]);
+  if (scripts.length) await chrome.scripting.unregisterContentScripts({ ids: SCRIPT_IDS }).catch(() => undefined);
 }
 
 const error = (name: string, message: string): PasskeyResult => ({ error: { name, message } });
@@ -88,30 +99,108 @@ export async function publicSuffixes(): Promise<Psl> {
 }
 
 /**
- * Checked before any window opens. An RP ID Warren may not use (another site's, or one the site allows only through
- * Related Origin Requests, which Warren does not implement) goes to the browser, which applies the full rules.
+ * Parses a `.well-known/webauthn` JSON body per WebAuthn L3 §12.4.1 (Related Origin Requests):
+ * only `https:` origins count, and at most 5 distinct eTLD+1 labels (the label before the public suffix) are kept.
  */
-async function rpIdUsable(rpId: string, origin: string): Promise<boolean> {
+export function parseRelatedOrigins(body: string, list: Psl): Set<string> {
+  const allowed = new Set<string>();
+  let raw: unknown;
+  try {
+    raw = JSON.parse(body);
+  } catch {
+    return allowed;
+  }
+  const origins = (raw as { origins?: unknown } | null)?.origins;
+  if (!Array.isArray(origins)) return allowed;
+  const labels = new Set<string>();
+  for (const item of origins) {
+    if (typeof item !== "string") continue;
+    const u = URL.parse(item);
+    if (!u || u.protocol !== "https:") continue;
+    const host = u.hostname.toLowerCase();
+    if (!host || /^[\d.]+$/.test(host) || host.startsWith("[") || list.isPublicSuffix(host)) continue;
+    const base = list.baseDomain(host);
+    const label = base.split(".")[0];
+    if (!label) continue;
+    if (!labels.has(label)) {
+      if (labels.size >= ROR_MAX_LABELS) continue;
+      labels.add(label);
+    }
+    allowed.add(u.origin);
+  }
+  return allowed;
+}
+
+async function fetchRelatedOrigins(rpId: string, list: Psl): Promise<Set<string>> {
+  const now = Date.now();
+  const hit = rorCache.get(rpId);
+  if (hit && now - hit.at < hit.ttl) return hit.origins;
+  const active = rorInflight.get(rpId);
+  if (active) return active;
+  const run = (async (): Promise<Set<string>> => {
+    const empty = new Set<string>();
+    const remember = (origins: Set<string>, ttl: number) => {
+      if (rorCache.size >= ROR_MAX_CACHE) rorCache.clear();
+      rorCache.set(rpId, { at: Date.now(), ttl, origins });
+      return origins;
+    };
+    try {
+      // WebAuthn L3: no cookies, no redirects, no referrer, bounded body.
+      const res = await fetch(`https://${rpId}/.well-known/webauthn`, {
+        credentials: "omit",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
+        signal: AbortSignal.timeout(ROR_TIMEOUT_MS),
+      });
+      if (!res.ok) return remember(empty, ROR_FAIL_TTL_MS);
+      const bytes = await readBytes(res, ROR_MAX_BYTES);
+      return remember(parseRelatedOrigins(new TextDecoder().decode(bytes), list), ROR_TTL_MS);
+    } catch {
+      return remember(empty, ROR_FAIL_TTL_MS);
+    }
+  })().finally(() => {
+    if (rorInflight.get(rpId) === run) rorInflight.delete(rpId);
+  });
+  rorInflight.set(rpId, run);
+  return run;
+}
+
+/**
+ * Checked before any window opens. Accepts either a same-domain RP ID (`checkRpId`) or a WebAuthn L3
+ * Related Origin Request verified via `https://<rpId>/.well-known/webauthn`. Anything else goes to the browser.
+ */
+async function resolveRpId(rpId: string, origin: string): Promise<{ ok: true; relatedOrigin: boolean } | { ok: false }> {
   let list: Psl;
   try {
     list = await publicSuffixes();
   } catch {
-    return false;
+    return { ok: false };
   }
   try {
     checkRpId(rpId, origin, (d) => list.isPublicSuffix(d));
-    return true;
+    return { ok: true, relatedOrigin: false };
   } catch {
-    return false;
+    // Not a registrable parent: try Related Origin Requests (https only, non-public-suffix domain).
   }
+  try {
+    checkRorRpId(rpId, origin, (d) => list.isPublicSuffix(d));
+  } catch {
+    return { ok: false };
+  }
+  const allowed = await fetchRelatedOrigins(rpId, list);
+  return allowed.has(new URL(origin).origin) ? { ok: true, relatedOrigin: true } : { ok: false };
 }
 
 /** Lets the content script refresh its inline menu (the passkey entry may have appeared or gone). */
 const refreshMenu = (tabId: number, frameId: number) =>
   chrome.tabs.sendMessage(tabId, { type: "passkeyAvailable" }, { frameId }).catch(() => undefined);
 
-const conditionalFor = (tabId: number, frameId?: number) =>
-  [...pending.values()].find((p) => p.conditional && p.tabId === tabId && (frameId === undefined || p.frameId === frameId));
+/** Finds a waiting conditional passkey request for `(tabId, frameId)`, or same-origin frame in `tabId`. */
+const conditionalFor = (tabId: number, frameId?: number, origin?: string) => {
+  const exact = [...pending.values()].find((p) => p.conditional && p.tabId === tabId && (frameId === undefined || p.frameId === frameId));
+  if (exact || !origin) return exact;
+  return [...pending.values()].find((p) => p.conditional && p.tabId === tabId && p.origin === origin);
+};
 
 /** Rename signals saved per tab and RP ID in one window: a site renames an account now and then, never in a loop. */
 const RENAMES_PER_WINDOW = 3;
@@ -231,7 +320,9 @@ export function onPasskeyPort(port: chrome.runtime.Port): void {
   async function handle(call: PasskeyCall, origin: string, topOrigin: string | undefined): Promise<void> {
     if (!(await getLocal("account"))) return port.postMessage({ fallback: true });
     const rpId = (call.options.rpId || new URL(origin).hostname).toLowerCase();
-    if (!(await rpIdUsable(rpId, origin))) return port.postMessage({ fallback: true });
+    const rp = await resolveRpId(rpId, origin);
+    if (!rp.ok) return port.postMessage({ fallback: true });
+    const relatedOrigin = rp.relatedOrigin || undefined;
     if (call.kind === "details") {
       // Signal API, no window and no answer the page reads: only an unlocked vault learns the new name. A page calling
       // it in a loop must not turn every call into a server save (and a sync on every device).
@@ -239,7 +330,15 @@ export function onPasskeyPort(port: chrome.runtime.Port): void {
       if (await isUnlocked()) {
         const epoch = lockEpoch();
         await ensureLoaded();
-        const items = await coreCall<Record<string, unknown>[]>({ op: "passkeyDetails", rpId, origin, userHandle: call.options.user.id, name: call.options.user.name, displayName: call.options.user.displayName }).catch(() => []);
+        const items = await coreCall<Record<string, unknown>[]>({
+          op: "passkeyDetails",
+          rpId,
+          origin,
+          userHandle: call.options.user.id,
+          name: call.options.user.name,
+          displayName: call.options.user.displayName,
+          ...(relatedOrigin ? { relatedOrigin } : {}),
+        }).catch(() => []);
         for (const item of items) await putCipher(item, () => assertEpoch(epoch)).catch(() => undefined);
       }
       if (!closed) port.postMessage({ fallback: true });
@@ -247,7 +346,7 @@ export function onPasskeyPort(port: chrome.runtime.Port): void {
     }
     if (call.kind === "create" && call.conditional) {
       // WebAuthn: a conditional create from a cross-origin frame is NotAllowedError.
-      const r = topOrigin ? error("NotAllowedError", NOT_ALLOWED) : await conditionalCreate(call, origin, rpId, tabId);
+      const r = topOrigin || relatedOrigin ? error("NotAllowedError", NOT_ALLOWED) : await conditionalCreate(call, origin, rpId, tabId);
       if (!closed) port.postMessage(r);
       return;
     }
@@ -264,11 +363,13 @@ export function onPasskeyPort(port: chrome.runtime.Port): void {
       call,
       origin,
       rpId,
+      ...(relatedOrigin ? { relatedOrigin } : {}),
       ...(topOrigin ? { topOrigin } : {}),
       tabId,
       frameId,
       conditional,
       startedLocked: false, // set right after pending.set: no await may come between the one-per-tab check and it
+      notifiedCount: 0,
       done: (r) => {
         clearTimeout(timer);
         if (pending.get(p.id) === p) pending.delete(p.id);
@@ -303,18 +404,29 @@ export function onPasskeyPort(port: chrome.runtime.Port): void {
     if (await isBlocked(origin, !p.startedLocked)) return p.done({ fallback: true });
     if (conditional) timer = setTimeout(() => void p.done({ fallback: true }), CONDITIONAL_TTL_MS);
     if (call.kind === "get") {
-      if (await isUnlocked()) {
-        if (!(await candidates(p, call.options.allow).catch(() => [])).length) {
-          // Passkey autofill with nothing to offer stays out of the way: the browser's own UI keeps working.
-          if (conditional) return p.done({ fallback: true });
+      if (!p.startedLocked) {
+        const found = await candidates(p, call.options.allow).catch(() => []);
+        if (!found.length) {
+          // Passkey autofill with no matches yet: keep waiting silently (browser's own UI still races in parallel),
+          // so a passkey synced in the background becomes available without reloading the page.
+          if (conditional) return;
+          // WebAuthn L3 immediate mediation: if Warren has no matching passkey right now, open nothing and hand off
+          // immediately so the browser/site can silently fall back to its password form.
+          if (call.immediate) return p.done({ fallback: true });
           // Like the official clients: the passkey may have been saved on another device since the last sync.
           // If it is still not there, the window says so and offers "Use another device or browser" rather
           // than handing the call to the system dialog unasked.
           await sync(false).catch(() => false);
+        } else if (conditional) {
+          p.notifiedCount = found.length;
         }
       } else if (conditional) {
-        // Passkey autofill runs on page load: never nag for the master password. The browser's own
-        // conditional UI keeps working, and the inline menu entry appears after unlocking.
+        // Vault locked at page load: never nag for the master password, and do NOT kill the request — keep it
+        // waiting passively while the browser's own conditional UI works, so unlocking reveals the inline entry
+        // immediately via resumePasskeys() without a page reload.
+        return;
+      } else if (call.immediate) {
+        // Locked vault on immediate mediation: must never open a prompt window.
         return p.done({ fallback: true });
       }
     }
@@ -367,7 +479,27 @@ function get(id: string): Pending {
 
 async function candidates(p: Pending, ids: string[]): Promise<PasskeyCandidate[]> {
   await ensureLoaded();
-  return coreCall<PasskeyCandidate[]>({ op: "passkeyCandidates", rpId: p.rpId, origin: p.origin, ids });
+  return coreCall<PasskeyCandidate[]>({ op: "passkeyCandidates", rpId: p.rpId, origin: p.origin, ids, ...(p.relatedOrigin ? { relatedOrigin: true } : {}) });
+}
+
+/**
+ * After an unlock: check any conditional passkey requests that started while locked (or synced new passkeys).
+ * Blocked sites fall back cleanly; matching pages immediately refresh their inline menu without reloading.
+ */
+export async function resumePasskeys(): Promise<void> {
+  if (!(await isUnlocked())) return;
+  for (const p of [...pending.values()]) {
+    if (!p.conditional || p.call.kind !== "get") continue;
+    if (await isBlocked(p.origin, true)) {
+      p.done({ fallback: true });
+      continue;
+    }
+    p.startedLocked = false;
+    const found = await candidates(p, p.call.options.allow).catch(() => []);
+    if (pending.get(p.id) !== p || found.length === p.notifiedCount) continue;
+    p.notifiedCount = found.length;
+    void refreshMenu(p.tabId, p.frameId);
+  }
 }
 
 /**
@@ -384,31 +516,34 @@ async function joinable(p: Pending): Promise<PasskeyCandidate[]> {
     .map((i) => ({ itemId: i.id, name: i.name, userName: i.sub, credentialId: "", ...(i.hasPasskey ? { replaces: true } : {}) }));
 }
 
-/** Inline menu: is there a stored passkey for the conditional request waiting in this frame? */
-export async function conditionalReady(tabId: number, frameId: number): Promise<boolean> {
-  const p = conditionalFor(tabId, frameId);
-  if (!p || p.call.kind !== "get") return false;
+/** Inline menu: stored passkeys matching the conditional request waiting in this frame (or same-origin frame in tab). */
+export async function conditionalCandidates(tabId: number, frameId: number, origin?: string): Promise<PasskeyCandidate[]> {
+  const p = conditionalFor(tabId, frameId, origin);
+  if (!p || p.call.kind !== "get") return [];
   try {
-    return (await candidates(p, p.call.options.allow)).length > 0;
+    const found = await candidates(p, p.call.options.allow);
+    p.notifiedCount = found.length;
+    return found;
   } catch {
-    return false;
+    return [];
   }
 }
 
 /**
- * Inline menu "Sign in with a passkey". Clicking the entry is the user's decision: with exactly one
- * matching passkey it signs in right away, no window. The approval window opens only when there is a
- * choice to make (several passkeys) or the item asks for the master password again (`reprompt`).
+ * Inline menu passkey pick. Clicking a specific passkey row (itemId + credentialId) — or the generic entry when
+ * exactly one passkey matches — signs in directly with no approval window. The window opens only when there is
+ * a choice left to make or the item requires a master-password reprompt.
  */
-export async function openConditional(tabId: number, frameId: number): Promise<void> {
-  const p = conditionalFor(tabId, frameId);
+export async function openConditional(tabId: number, frameId: number, origin?: string, itemId?: string, credentialId?: string): Promise<void> {
+  const p = conditionalFor(tabId, frameId, origin);
   if (!p) throw new UserError("sessionExpired", msg("errThisPasskeyRequestIsNo"));
   if (p.call.kind === "get") {
     await requireUnlocked();
     const found = await candidates(p, p.call.options.allow);
-    const only = found.length === 1 ? found[0] : undefined;
-    if (only && !repromptPending(await coreCall<VaultItem>({ op: "cipherSummary", id: only.itemId }))) {
-      await passkeyDecision(p.id, "use", only.itemId, only.credentialId);
+    const chosen =
+      itemId && credentialId ? found.find((c) => c.itemId === itemId && c.credentialId === credentialId) : found.length === 1 ? found[0] : undefined;
+    if (chosen && !repromptPending(await coreCall<VaultItem>({ op: "cipherSummary", id: chosen.itemId }))) {
+      await passkeyDecision(p.id, "use", chosen.itemId, chosen.credentialId);
       return;
     }
   }
@@ -451,7 +586,17 @@ export async function passkeyDecision(id: string, action: "use" | "fallback", it
       if (!c) throw new UserError("invalid", msg("errChooseOneOfThePasskeys"));
       // The window has no password prompt: a flagged item must be confirmed in the popup first (the grant is per item).
       if (repromptPending(await coreCall<VaultItem>({ op: "cipherSummary", id: c.itemId }))) throw new UserError("reprompt", REPROMPT_MESSAGE);
-      const { cipher, ...credential } = await coreCall<Record<string, unknown>>({ op: "passkeyAssert", itemId: c.itemId, credentialId: c.credentialId, rpId: p.rpId, origin: p.origin, challenge: p.call.options.challenge, uv: true, ...(p.topOrigin ? { topOrigin: p.topOrigin } : {}) });
+      const { cipher, ...credential } = await coreCall<Record<string, unknown>>({
+        op: "passkeyAssert",
+        itemId: c.itemId,
+        credentialId: c.credentialId,
+        rpId: p.rpId,
+        origin: p.origin,
+        challenge: p.call.options.challenge,
+        uv: true,
+        ...(p.topOrigin ? { topOrigin: p.topOrigin } : {}),
+        ...(p.relatedOrigin ? { relatedOrigin: true } : {}),
+      });
       // An imported passkey's raised sign counter (offscreen/vault.ts passkeyAssert) is saved before the site gets it.
       if (cipher)
         await putCipher(cipher as Record<string, unknown>, () => {
@@ -474,7 +619,17 @@ export async function passkeyDecision(id: string, action: "use" | "fallback", it
       // The worker returns the item already encrypted: the new private key never passes through here.
       const r = await coreCall<{ cipher: Record<string, unknown>; response: Record<string, unknown>; undo?: Record<string, unknown> }>({
         op: "passkeyCreate",
-        input: { origin: p.origin, rpId: p.rpId, rpName: o.rpName, challenge: o.challenge, user: o.user, discoverable: o.discoverable, uv: true, ...(p.topOrigin ? { topOrigin: p.topOrigin } : {}) },
+        input: {
+          origin: p.origin,
+          rpId: p.rpId,
+          rpName: o.rpName,
+          challenge: o.challenge,
+          user: o.user,
+          discoverable: o.discoverable,
+          uv: true,
+          ...(p.topOrigin ? { topOrigin: p.topOrigin } : {}),
+          ...(p.relatedOrigin ? { relatedOrigin: true } : {}),
+        },
         ...(itemId ? { itemId } : {}),
       });
       // The page aborted (or the vault locked) before the save went out: the site never gets this credential, so it

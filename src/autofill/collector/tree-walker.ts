@@ -32,7 +32,10 @@ function walkBackward(el: Field): string {
       let top = n.parentElement!;
       if (Node.prototype.contains.call(top, from)) return text;
       while (top.parentElement && !Node.prototype.contains.call(top.parentElement, from)) top = top.parentElement;
-      return top.querySelector(FIELDS) ? "" : text;
+      if (top.querySelector(FIELDS)) return "";
+      // Preserve multi-span labels such as `<div><span>New</span> <span>Password</span></div>`.
+      const full = (top.textContent ?? "").replace(/\s+/g, " ").trim();
+      return full && full.length <= MAX_LABEL_LENGTH && /\p{L}/u.test(full) ? full : text;
     }
   }
   return "";
@@ -66,5 +69,11 @@ export function extractAriaLabel(el: Field): string {
   const seen = [el.getAttribute("aria-label") ?? ""];
   const root = el.getRootNode() as Document | ShadowRoot;
   for (const id of (el.getAttribute("aria-labelledby") ?? "").split(/\s+/)) if (id) seen.push(root.getElementById(id)?.textContent ?? "");
+  // Short aria-describedby hints (some design systems put the field title there); skip long help paragraphs.
+  for (const id of (el.getAttribute("aria-describedby") ?? "").split(/\s+/)) {
+    if (!id) continue;
+    const text = (root.getElementById(id)?.textContent ?? "").trim();
+    if (text && text.length <= 80) seen.push(text);
+  }
   return seen.join(" ").trim();
 }

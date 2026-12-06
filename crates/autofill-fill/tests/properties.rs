@@ -20,21 +20,32 @@ fn arb_field(id: u32) -> impl Strategy<Value = FieldDetails> {
         prop_oneof![
             Just(None),
             Just(Some("username")),
+            Just(Some("username webauthn")),
             Just(Some("current-password")),
             Just(Some("new-password")),
             Just(Some("one-time-code")),
             Just(Some("cc-number")),
+            Just(Some("cc-csc")),
             Just(Some("off")),
             Just(Some("email")),
+            Just(Some("email webauthn")),
         ],
         prop_oneof![
             Just(None),
             Just(Some("user")),
             Just(Some("pass")),
             Just(Some("otp")),
+            Just(Some("cvv")),
             Just(Some("confirm_password")),
             Just(Some("custom_note")),
         ],
+        prop_oneof![
+            Just(None),
+            Just(Some(1u32)),
+            Just(Some(6u32)),
+            Just(Some(64u32))
+        ],
+        any::<bool>(),
         any::<bool>(),
         any::<bool>(),
         any::<bool>(),
@@ -46,7 +57,9 @@ fn arb_field(id: u32) -> impl Strategy<Value = FieldDetails> {
                 field_type,
                 autocomplete_type,
                 html_name,
+                max_length,
                 is_hidden,
+                is_masked,
                 is_read_only,
                 is_disabled,
                 is_active,
@@ -57,8 +70,10 @@ fn arb_field(id: u32) -> impl Strategy<Value = FieldDetails> {
                 html_name: html_name.map(str::to_owned),
                 html_id: html_name.map(str::to_owned),
                 autocomplete_type: autocomplete_type.map(str::to_owned),
+                max_length,
                 block_path: vec![form_id.unwrap_or(99)],
                 is_hidden,
+                is_masked,
                 is_read_only,
                 is_disabled,
                 is_active,
@@ -164,8 +179,22 @@ proptest! {
                 f.is_read_only,
                 f.is_disabled
             );
-            if f.has_autocomplete("one-time-code") {
-                prop_assert_ne!(op.source.as_str(), "password", "password filled into OTP field");
+            if f.has_autocomplete("one-time-code") || f.has_autocomplete("cc-csc") {
+                prop_assert_ne!(
+                    op.source.as_str(),
+                    "password",
+                    "password filled into OTP or card security code field"
+                );
+            }
+            if f.max_length == Some(1)
+                && !f.has_autocomplete("current-password")
+                && !f.has_autocomplete("new-password")
+            {
+                prop_assert_ne!(
+                    op.source.as_str(),
+                    "password",
+                    "password filled into 1-char segmented box"
+                );
             }
             if only_empty {
                 prop_assert!(

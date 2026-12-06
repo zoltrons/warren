@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Psl } from "../autofill/match.ts";
-import { assert as sign, checkRpId, createCredential } from "./fido2.ts";
+import { assert as sign, checkRpId, checkRorRpId, createCredential } from "./fido2.ts";
+import { parseRelatedOrigins } from "../background/passkey.ts";
 
 // Needs dist/psl.json (node tools/fetch-psl.mjs).
 const psl = new Psl(JSON.parse(readFileSync(new URL("../../dist/psl.json", import.meta.url), "utf8")) as string[]);
@@ -72,4 +73,33 @@ test("passkeys: a call from a cross-origin frame says so in clientDataJSON, with
   assert.deepEqual(cd(made.response.clientDataJSON), { type: "webauthn.create", challenge: "Yw", origin: "https://pay.example", crossOrigin: true, topOrigin: "https://shop.example" });
   const got = await sign(made.fido2Credential as Record<string, unknown>, "https://pay.example", "Yw", false, "https://shop.example");
   assert.equal(cd(got.clientDataJSON).topOrigin, "https://shop.example");
+});
+
+test("passkeys ROR: checkRorRpId enforces HTTPS and valid non-public-suffix domain", () => {
+  checkRorRpId("example.com", "https://example.de", (d) => psl.isPublicSuffix(d));
+  assert.throws(() => checkRorRpId("example.com", "http://example.de", (d) => psl.isPublicSuffix(d)), /SecurityError/);
+  assert.throws(() => checkRorRpId("com", "https://example.de", (d) => psl.isPublicSuffix(d)), /SecurityError/);
+  assert.throws(() => checkRorRpId("192.168.1.1", "https://example.de", (d) => psl.isPublicSuffix(d)), /SecurityError/);
+  assert.throws(() => checkRorRpId("localhost", "https://example.de", (d) => psl.isPublicSuffix(d)), /SecurityError/);
+  // Hostile rpId strings that could inject URL paths, ports, credentials or fragments into fetch(`https://${rpId}/...`):
+  for (const bad of ["victim.com@attacker.com", "evil.com/admin?x=", "evil.com:8443", "evil.com#frag", "evil.com.", "evil.com "]) {
+    assert.throws(() => checkRorRpId(bad, "https://example.de", (d) => psl.isPublicSuffix(d)), /SecurityError/, `expected rejection for ${bad}`);
+  }
+});
+
+test("passkeys ROR: parseRelatedOrigins enforces HTTPS and the 5-label spec cap", () => {
+  const body = JSON.stringify({
+    origins: [
+      "https://a.com",
+      "https://a.co.uk", // same label "a" as a.com -> does not spend another slot
+      "http://b.com", // non-https ignored
+      "https://c.com",
+      "https://d.com",
+      "https://e.com",
+      "https://f.com", // 5th distinct label
+      "https://g.com", // 6th distinct label -> ignored per WebAuthn L3
+    ],
+  });
+  const allowed = parseRelatedOrigins(body, psl);
+  assert.deepEqual([...allowed], ["https://a.com", "https://a.co.uk", "https://c.com", "https://d.com", "https://e.com", "https://f.com"]);
 });

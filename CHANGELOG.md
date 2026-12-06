@@ -2,6 +2,38 @@
 
 All notable changes to Warren. Versions match the `v*` release tags.
 
+## Unreleased
+
+### Added
+
+- Inline passkey sign-in now lists each matching passkey by account name directly in the inline menu for 1-click sign-in
+  without opening a separate approval window.
+- WebAuthn L3 Related Origin Requests (`.well-known/webauthn`, 5-label cap) and `mediation: "immediate"` support,
+  alongside empty `pubKeyCredParams` and `hints: ["security-key"]` handling.
+
+### Changed
+
+- Much faster inline menu and password field detection: single-pass shadow-aware DOM collection scoped to the active
+  form or dialog/main container, native `checkVisibility` fast path without forced `form.innerText` layouts, O(1)
+  in-memory passkey RP ID indexing, single-shot parallel `inlineFocus` → `inlineList` caching, and epoch-scoped policy
+  caches cleared on lock.
+- Passkey page shim and relay are now declared statically in `manifest.json` with synchronous capability patching at
+  `document_start` and automatic conditional reconnect after service-worker restarts.
+- Expanded password field detection to recognize revealed passwords (`type="text"` with `current-password`/`new-password`),
+  CSS `-webkit-text-security` masked inputs, `readonly`-until-focus fields, form-less SPA logins/sign-ups, multi-span
+  and symbolic-placeholder labels, and multi-language clues (including uppercase Turkish `İ` normalization across
+  classification, autosubmit, custom fields and submit detection).
+
+### Fixed
+
+- Conditional passkey requests started while the vault is locked now survive unlocking (and login/sync) without
+  reloading the page, and no longer hang if the browser's native conditional call fails alongside a Warren fallback.
+- Masked CVV (`cc-csc` / `cvv`), OTP (`otp`) and single-character PIN inputs are no longer misclassified as login
+  passwords, and `autocomplete="email webauthn"` preserves its email type while enabling passkey prompts only on
+  appropriate login fields.
+- Hidden two-step password fields and `type="text"` → `type="password"` transitions are now detected reliably across
+  SPA route changes without killing the watcher early.
+
 ## 0.1.1 — 2026-12-05
 
 ### Security

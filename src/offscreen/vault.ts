@@ -34,13 +34,22 @@ let archive = new Map<string, Json>();
 const collator = new Intl.Collator();
 const byName = (a: { name: string }, b: { name: string }) => collator.compare(a.name, b.name);
 
-/** Cached listVault() result and URI domain index, invalidated whenever ciphers/folders or strength dict change. */
+/** Cached listVault() result, URI domain index, and passkey RP ID index; invalidated on vault mutations. */
 let cachedList: { version: number; value: VaultList } | undefined;
 let uriIndex: { defaultMatch: number; byBase: Map<string, Set<Json>>; always: Set<Json> } | undefined;
+interface IndexedPasskey {
+  itemId: string;
+  name: string;
+  userName: string;
+  credentialId: string;
+  discoverable: boolean;
+}
+let passkeyIndex: Map<string, IndexedPasskey[]> | undefined;
 
 function invalidateCaches(): void {
   cachedList = undefined;
   uriIndex = undefined;
+  passkeyIndex = undefined;
 }
 
 function put(c: Json): void {
@@ -698,9 +707,10 @@ export const removeSend = (id: string): void => void sends.delete(id);
 /** Page-supplied allowCredentials can be arbitrarily long: only this many are considered. */
 const MAX_ALLOW_IDS = 64;
 
-const checkRp = async (rpId: string, origin: string) => {
+const checkRp = async (rpId: string, origin: string, relatedOrigin = false) => {
   const p = await getPsl();
-  fido2.checkRpId(rpId, origin, (d) => p.isPublicSuffix(d));
+  if (relatedOrigin) fido2.checkRorRpId(rpId, origin, (d) => p.isPublicSuffix(d));
+  else fido2.checkRpId(rpId, origin, (d) => p.isPublicSuffix(d));
 };
 
 /** A stored credential's id as base64url, or undefined when it is malformed (it then matches nothing). */
@@ -712,32 +722,51 @@ function credentialId(cred: unknown): string | undefined {
   }
 }
 
-/** Stored passkeys for `rpId`; with `ids` (base64url) only those, otherwise only discoverable ones. */
-export async function passkeyCandidates(rpId: string, origin: string, ids: string[]): Promise<PasskeyCandidate[]> {
-  if (!ciphers) throw new Error("vault not loaded");
-  await checkRp(rpId, origin);
-  // `ids` comes from the page's allowCredentials: bound the work it can ask for.
-  const allow = ids.slice(0, MAX_ALLOW_IDS);
-  const out: PasskeyCandidate[] = [];
-  for (const c of ciphers.values()) {
+/** O(1) passkey lookup index by lower-case RP ID (credential ids decoded once per vault load/mutation). */
+function getPasskeyIndex(): Map<string, IndexedPasskey[]> {
+  if (passkeyIndex) return passkeyIndex;
+  const idx = new Map<string, IndexedPasskey[]>();
+  for (const c of ciphers!.values()) {
     const creds = ci(o(ci(c, "login")), "fido2Credentials");
     if (Number(ci(c, "type")) !== 1 || !Array.isArray(creds)) continue;
+    const itemId = s(ci(c, "id"));
+    const name = s(ci(c, "name"));
     for (const cred of creds) {
-      if (s(ci(cred, "rpId")) !== rpId) continue;
+      const rp = s(ci(cred, "rpId")).toLowerCase();
+      if (!rp) continue;
       const id = credentialId(cred);
       if (id === undefined) continue;
-      if (allow.length ? !allow.includes(id) : s(ci(cred, "discoverable")) === "false") continue;
-      out.push({ itemId: s(ci(c, "id")), name: s(ci(c, "name")), userName: s(ci(cred, "userName")), credentialId: id });
+      const bucket = idx.get(rp) ?? [];
+      if (!bucket.length) idx.set(rp, bucket);
+      bucket.push({ itemId, name, userName: s(ci(cred, "userName")), credentialId: id, discoverable: s(ci(cred, "discoverable")) !== "false" });
     }
+  }
+  passkeyIndex = idx;
+  return idx;
+}
+
+/** Stored passkeys for `rpId`; with `ids` (base64url) only those, otherwise only discoverable ones. */
+export async function passkeyCandidates(rpId: string, origin: string, ids: string[], relatedOrigin = false): Promise<PasskeyCandidate[]> {
+  if (!ciphers) throw new Error("vault not loaded");
+  await checkRp(rpId, origin, relatedOrigin);
+  // `ids` comes from the page's allowCredentials: bound the work it can ask for.
+  const bucket = getPasskeyIndex().get(rpId.toLowerCase());
+  if (!bucket?.length) return [];
+  const allow = ids.length ? new Set(ids.slice(0, MAX_ALLOW_IDS)) : undefined;
+  const out: PasskeyCandidate[] = [];
+  for (const entry of bucket) {
+    if (allow ? !allow.has(entry.credentialId) : !entry.discoverable) continue;
+    out.push({ itemId: entry.itemId, name: entry.name, userName: entry.userName, credentialId: entry.credentialId });
   }
   return out;
 }
 
-export async function passkeyAssert(itemId: string, wanted: string, rpId: string, origin: string, challenge: string, uv: boolean, topOrigin?: string) {
-  await checkRp(rpId, origin);
+export async function passkeyAssert(itemId: string, wanted: string, rpId: string, origin: string, challenge: string, uv: boolean, topOrigin?: string, relatedOrigin = false) {
+  await checkRp(rpId, origin, relatedOrigin);
   const creds = ci(o(ci(live(itemId), "login")), "fido2Credentials");
+  const wantRp = rpId.toLowerCase();
   // A malformed sibling credential must not break the one the user picked.
-  const cred = (Array.isArray(creds) ? creds : []).find((x) => s(ci(x, "rpId")) === rpId && credentialId(x) === wanted);
+  const cred = (Array.isArray(creds) ? creds : []).find((x) => s(ci(x, "rpId")).toLowerCase() === wantRp && credentialId(x) === wanted);
   if (!cred) throw new Error("passkey not found");
   const counter = Number(s(ci(cred, "counter"))) || 0;
   // Passkeys made by Warren or Bitwarden keep a counter of 0 for good. One imported with a counter must count up, or
@@ -754,16 +783,17 @@ export async function passkeyAssert(itemId: string, wanted: string, rpId: string
  * signalCurrentUserDetails: the passkeys of `rpId` for `userHandle` take the site's new account name. Only the name
  * fields change, in editable items; returns those items, encrypted, for the service worker to save.
  */
-export async function passkeyDetails(rpId: string, origin: string, userHandle: string, name: string, displayName: string): Promise<Json[]> {
+export async function passkeyDetails(rpId: string, origin: string, userHandle: string, name: string, displayName: string, relatedOrigin = false): Promise<Json[]> {
   if (!ciphers) throw new Error("vault not loaded");
-  await checkRp(rpId, origin);
+  await checkRp(rpId, origin, relatedOrigin);
+  const wantRp = rpId.toLowerCase();
   const out: Json[] = [];
   for (const c of ciphers.values()) {
     const creds = ci(o(ci(c, "login")), "fido2Credentials");
     if (Number(ci(c, "type")) !== 1 || !Array.isArray(creds) || summary(c).readOnly) continue;
     let changed = false;
     const next = creds.map((x) => {
-      if (s(ci(x, "rpId")) !== rpId || s(ci(x, "userHandle")).replace(/=+$/, "") !== userHandle.replace(/=+$/, "")) return x;
+      if (s(ci(x, "rpId")).toLowerCase() !== wantRp || s(ci(x, "userHandle")).replace(/=+$/, "") !== userHandle.replace(/=+$/, "")) return x;
       if (s(ci(x, "userName")) === name && s(ci(x, "userDisplayName")) === displayName) return x;
       changed = true;
       return { ...(x as Json), [ciKey(x as Json, "userName")]: name, [ciKey(x as Json, "userDisplayName")]: displayName };
@@ -782,7 +812,7 @@ export async function passkeyDetails(rpId: string, origin: string, userHandle: s
  * gives `undo`, the item as it is now: if the site never gets the new passkey, the old one goes back.
  */
 export async function passkeyCreate(input: fido2.CreateInput, itemId?: string): Promise<{ cipher: Json; response: Json; undo?: Json }> {
-  await checkRp(input.rpId, input.origin);
+  await checkRp(input.rpId, input.origin, input.relatedOrigin);
   const base: Json = itemId ? getCipher(itemId) : { type: 1, name: input.rpName || input.rpId, login: { username: input.user.name, uris: [{ uri: input.origin, match: null }] } };
   const { fido2Credential, response } = await fido2.createCredential(input);
   const cipher = prepareSave({ ...base, login: { ...o(base.login), fido2Credentials: [fido2Credential] } });

@@ -138,6 +138,16 @@ const fixtures = {
     <select id="m" aria-label="Expiry month"><option></option><option>01</option><option>02</option></select>
     <input id="y" placeholder="Expiry year">
     <input id="v" aria-label="Security code"></form>`,
+  // Modern / tricky password and passkey field shapes:
+  revealedPass: `<form onsubmit="return false"><input id="u" autocomplete="username"><input id="p" type="text" autocomplete="current-password"><button>Sign in</button></form>`,
+  maskedCss: `<form onsubmit="return false"><input id="u" name="username"><input id="p" type="text" name="password" style="-webkit-text-security:disc"><button>Sign in</button></form>`,
+  maskedCvvOtp: `<form onsubmit="return false"><input id="cvv" type="password" name="cvv" autocomplete="cc-csc" maxlength="4">
+    <input id="otp" type="password" name="otp" maxlength="6"><input id="d1" type="password" maxlength="1"></form>`,
+  formlessStep: `<div class="card"><input id="u" type="email" autocomplete="email webauthn"><button type="button">Continue</button></div>`,
+  formlessSignup: `<div class="card"><input id="u" type="email"><input id="p" type="password"><button type="button">Create account</button></div>`,
+  turkishUpper: `<form onsubmit="return false"><div>KULLANICI ADI</div><input id="u"><div>ŞİFRE</div><input id="p" type="password"><button>GİRİŞ</button></form>`,
+  symbolicPlaceholder: `<form onsubmit="return false"><input id="u" type="email"><div><span>New</span> <span>Password</span></div><input id="p" type="password" placeholder="••••••••"></form>`,
+  clipZero: `<form onsubmit="return false"><input id="u" name="username" style="clip-path:inset(0)"><input id="p" type="password" style="clip-path:inset(0)"></form>`,
 };
 
 const server = createServer((req, res) => {
@@ -583,6 +593,58 @@ await scenario("a numeric id is the username, gets the menu, and is read back", 
 await scenario("a page's field values are not part of what it reports", "signup", async (page) => {
   await page.fill("#p", "typed-secret");
   assert.ok(!JSON.stringify(await collect(page)).includes("typed-secret"));
+});
+
+await scenario("a revealed password (type=text + current-password) fills and reads back without leaking into username", "revealedPass", async (page) => {
+  assert.equal((await analyzed(page, "p")).designation.autofillType, "CurrentPassword");
+  assert.equal((await analyzed(page, "p")).menu, "login");
+  assert.deepEqual(await fill(page), { filled: true });
+  const v = await values(page);
+  assert.deepEqual([v.u, v.p], ["user@example.com", "pa55word"]);
+  const login = await read(page);
+  assert.deepEqual([login.username, login.password], ["user@example.com", "pa55word"]);
+});
+
+await scenario("a CSS -webkit-text-security masked input is detected as a password", "maskedCss", async (page) => {
+  const a = await analyzed(page, "p");
+  assert.deepEqual([a.designation.autofillType, a.menu], ["CurrentPassword", "login"]);
+  assert.deepEqual(await fill(page), { filled: true });
+  const v = await values(page);
+  assert.deepEqual([v.u, v.p], ["user@example.com", "pa55word"]);
+});
+
+await scenario("masked CVV, OTP and 1-char PIN boxes are never mistaken for login passwords", "maskedCvvOtp", async (page) => {
+  assert.deepEqual([(await analyzed(page, "cvv")).menu, (await analyzed(page, "cvv")).designation.autofillType], ["card", "CcCsc"]);
+  assert.equal((await analyzed(page, "otp")).designation.autofillType, "OneTimeCode");
+  assert.equal((await analyzed(page, "d1")).designation.autofillType, "OneTimeCode");
+  assert.deepEqual(await fill(page), { filled: false, reason: "noFields" });
+});
+
+await scenario("form-less SPA two-step email + webauthn token and form-less signup are recognised", "formlessStep", async (page) => {
+  const a = await analyzed(page, "u");
+  assert.deepEqual([a.menu, a.webauthn, a.designation.autofillType], ["login", true, "Email"]);
+});
+
+await scenario("form-less SPA signup detects registration from block button text", "formlessSignup", async (page) => {
+  assert.equal(await isSignup(page, "p"), true);
+});
+
+await scenario("uppercase Turkish labels (İ) match password and login clues", "turkishUpper", async (page) => {
+  assert.deepEqual(await fill(page), { filled: true });
+  const v = await values(page);
+  assert.deepEqual([v.u, v.p], ["user@example.com", "pa55word"]);
+});
+
+await scenario("symbolic bullet placeholder and multi-span label preserve NewPassword detection", "symbolicPlaceholder", async (page) => {
+  const a = await analyzed(page, "p");
+  assert.match(a.field.labelBefore, /New Password/);
+  assert.equal(a.designation.autofillType, "NewPassword");
+});
+
+await scenario("clip-path: inset(0) does not hide real login inputs", "clipZero", async (page) => {
+  assert.deepEqual(await fill(page), { filled: true });
+  const v = await values(page);
+  assert.deepEqual([v.u, v.p], ["user@example.com", "pa55word"]);
 });
 
 await browser.close();

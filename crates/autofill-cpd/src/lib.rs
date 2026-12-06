@@ -60,6 +60,8 @@ pub struct FieldDetails {
     pub is_checked: bool,
     /// Nobody can see it: a decoy, or a step that has not opened yet. Never filled.
     pub is_hidden: bool,
+    /// Non-password input visually masked via CSS `-webkit-text-security` (disc / circle / square).
+    pub is_masked: bool,
     pub is_read_only: bool,
     pub is_disabled: bool,
     pub is_aria_disabled: bool,
@@ -79,6 +81,12 @@ fn nonblank(s: &Option<String>) -> Option<&str> {
     s.as_deref().filter(|s| !s.trim().is_empty())
 }
 
+/// Lower-cases and strips U+0307 (combining dot above produced by Turkish `İ`.to_lowercase()),
+/// so patterns like `[sş]ifre`, `giri[sş]` and `kimlik` match uppercase Turkish labels reliably.
+pub fn normalize_text(s: &str) -> String {
+    s.to_lowercase().replace('\u{0307}', "")
+}
+
 impl FieldDetails {
     /// The autocomplete attribute's tokens, lower-cased.
     pub fn autocomplete_tokens(&self) -> Vec<String> {
@@ -90,6 +98,16 @@ impl FieldDetails {
             .collect()
     }
 
+    /// The semantic autocomplete token, ignoring a trailing WebAuthn L3 `webauthn` modifier
+    /// (e.g. `username webauthn` -> `username`, `email webauthn` -> `email`).
+    pub fn effective_autocomplete_token(&self) -> Option<String> {
+        let mut tokens = self.autocomplete_tokens();
+        if tokens.last().map(String::as_str) == Some("webauthn") {
+            tokens.pop();
+        }
+        tokens.pop()
+    }
+
     pub fn has_autocomplete(&self, token: &str) -> bool {
         self.autocomplete_type
             .as_deref()
@@ -98,8 +116,17 @@ impl FieldDetails {
             .any(|t| t.eq_ignore_ascii_case(token))
     }
 
+    /// True for explicit `type=password`, `current-password`/`new-password` autocomplete (including
+    /// inputs toggled to `type=text` by "show password"), and CSS `-webkit-text-security` masked inputs.
+    /// Explicitly excludes `one-time-code` and `cc-csc` masked boxes.
     pub fn is_password(&self) -> bool {
+        if self.has_autocomplete("one-time-code") || self.has_autocomplete("cc-csc") {
+            return false;
+        }
         self.field_type == "password"
+            || self.has_autocomplete("current-password")
+            || self.has_autocomplete("new-password")
+            || self.is_masked
     }
 
     /// Shown and not a read-only copy the page only displays.
@@ -111,43 +138,48 @@ impl FieldDetails {
         self.block_path.iter().any(|id| block_path.contains(id))
     }
 
-    /// What a user reads as the field's name, lower-cased. The text around the field only counts when
-    /// the field names itself in no other way: that text may belong to something else.
+    /// What a user reads as the field's name, normalized. Surrounding text only counts when the
+    /// field has no alphabetic label of its own (so symbolic placeholders like `••••••••` do not
+    /// hide `label_before`).
     pub fn display_text(&self) -> String {
         let own: Vec<&str> = [
             &self.placeholder,
             &self.label_aria,
             &self.label_data,
             &self.label,
+            &self.title,
         ]
         .into_iter()
         .filter_map(nonblank)
         .collect();
-        if own.is_empty() {
-            nonblank(&self.label_before)
-                .or(nonblank(&self.label_after))
-                .unwrap_or("")
-                .to_lowercase()
+        let has_words = own.iter().any(|s| s.chars().any(char::is_alphabetic));
+        if !has_words {
+            normalize_text(
+                nonblank(&self.label_before)
+                    .or(nonblank(&self.label_after))
+                    .unwrap_or(""),
+            )
         } else {
-            own.join(" ").to_lowercase()
+            normalize_text(&own.join(" "))
         }
     }
 
-    /// The names the page's code gives the field, lower-cased.
+    /// The names the page's code gives the field, normalized.
     pub fn code_text(&self) -> String {
-        [
-            self.html_name.as_deref().unwrap_or(""),
-            self.html_id.as_deref().unwrap_or(""),
-        ]
-        .join(" ")
-        .to_lowercase()
+        normalize_text(
+            &[
+                self.html_name.as_deref().unwrap_or(""),
+                self.html_id.as_deref().unwrap_or(""),
+            ]
+            .join(" "),
+        )
     }
 
     /// Class and data-* values: names too, but often about styling, so only ever a weak signal.
     pub fn weak_code_text(&self) -> String {
         let mut all = vec![self.html_class.as_deref().unwrap_or("")];
         all.extend(self.data_attributes.values().map(String::as_str));
-        all.join(" ").to_lowercase()
+        normalize_text(&all.join(" "))
     }
 
     /// Everything that names the field.

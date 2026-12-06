@@ -12,8 +12,11 @@ const api = (globalThis as unknown as { warren: PageApi }).warren;
 
 const MENU_TYPES = ["text", "email", "tel", "", "search", "number", "password"];
 
+/** Fast skip for plain search boxes with no autofill autocomplete token, avoiding SW wakeups on search bars. */
+const isPlainSearch = (el: HTMLInputElement) => el.type === "search" && /^(?:|on|off)$/i.test(el.getAttribute("autocomplete")?.trim() ?? "");
+
 /** Only a field that can type a value is worth asking the service worker about. */
-const askable = (el: Element): el is HTMLInputElement => el instanceof HTMLInputElement && !el.disabled && !el.readOnly && MENU_TYPES.includes(el.type);
+const askable = (el: Element): el is HTMLInputElement => el instanceof HTMLInputElement && !el.disabled && !el.readOnly && MENU_TYPES.includes(el.type) && !isPlainSearch(el);
 
 /** The focused element, looking inside shadow roots (closed ones too). */
 function active(): Element | null {
@@ -243,9 +246,14 @@ addEventListener(
   (e) => {
     const el = targetOf(e); // fields inside shadow roots too
     if (el === host || picking()) return; // focus moved into our menu, or the user is pointing at fields
-      if (el !== dismissed) dismissed = undefined; // Escape holds for this visit to the field, as Chrome's dropdown does
+    if (el !== dismissed) dismissed = undefined; // Escape holds for this visit to the field, as Chrome's dropdown does
     if (askable(el) && userFocused(el)) void open(el);
-    else if (el !== anchor) close();
+    else if (el instanceof HTMLInputElement && el.readOnly && !el.disabled && MENU_TYPES.includes(el.type) && !isPlainSearch(el) && userFocused(el)) {
+      // Anti-autofill trick: `<input readonly onfocus="this.removeAttribute('readonly')">` clears readOnly after capture.
+      setTimeout(() => {
+        if (active() === el && askable(el)) void open(el);
+      }, 0);
+    } else if (el !== anchor) close();
   },
   true,
 );
@@ -288,7 +296,7 @@ addEventListener(
       void open(field);
       return;
     }
-    if (e.key === "Enter" && field.type === "password") report(field.form);
+    if (e.key === "Enter" && api.isPasswordField(field)) report(field.form);
   },
   true,
 );
@@ -343,7 +351,8 @@ addEventListener(
     // Submit buttons (a <button> without a type is one), and the plain buttons single-page apps use when
     // they say what they do; not "show password" toggles and the like. The click may land on a child.
     const b = el.closest<HTMLButtonElement>("button,input[type=submit],[role=button]");
-    if (b && (b.type === "submit" || /log.?in|sign.?(in|up)|regist|create|continue|next|submit|giri[sş]|kay[iı]t|devam/.test((b.textContent || b.value || "").toLowerCase()))) setTimeout(() => report((b as HTMLButtonElement).form ?? b.closest("form")));
+    const btnText = (b?.textContent || b?.value || "").toLowerCase().replace(/\u0307/g, "");
+    if (b && (b.type === "submit" || /log.?in|sign.?(in|up)|regist|create|continue|next|submit|giri[sş]|kay[iı]t|devam/.test(btnText))) setTimeout(() => report((b as HTMLButtonElement).form ?? b.closest("form")));
   },
   true,
 );

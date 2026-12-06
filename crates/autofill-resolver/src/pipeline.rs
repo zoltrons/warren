@@ -7,8 +7,10 @@ use crate::pass::{
 use autofill_autocomplete_off::correct_autocomplete_off;
 use autofill_clue::LoginKind;
 use autofill_clue::dynamic::is_textlike;
-use autofill_clue::field_clue::{LOGIN_STEP, MENU_CARD, MENU_LOGIN, SIGNUP_ATTRS, is_avoided};
-use autofill_cpd::{CollectedPageDetails, FieldDetails};
+use autofill_clue::field_clue::{
+    LOGIN_STEP, MENU_CARD, MENU_LOGIN, SIGNUP_ATTRS, is_avoided, is_real_password,
+};
+use autofill_cpd::{CollectedPageDetails, FieldDetails, normalize_text};
 use autofill_designation::{AutofillType, FormDesignation};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -136,6 +138,9 @@ pub struct AnalyzedField {
     /// A login field of a registration form: the menu may offer to create an account.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub signup: bool,
+    /// True when the field carries the WebAuthn L3 `autocomplete="… webauthn"` modifier.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub webauthn: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -157,9 +162,10 @@ pub struct AnalyzedFrameResult {
 pub fn is_standalone_otp(state: &State, f: &Scored) -> bool {
     f.ty == AutofillType::OneTimeCode
         && !state.fields.iter().any(|o| {
-            o.details.is_password()
-                && o.ty != AutofillType::OneTimeCode
-                && !o.details.is_hidden
+            matches!(
+                o.ty,
+                AutofillType::CurrentPassword | AutofillType::NewPassword
+            ) && !o.details.is_hidden
                 && (f.details.form_id.is_none() || o.details.form_id == f.details.form_id)
         })
         && matches!(
@@ -168,30 +174,43 @@ pub fn is_standalone_otp(state: &State, f: &Scored) -> bool {
         )
 }
 
-/// The first step of a two-step sign-in (claude.ai, Microsoft): the only box of its form, asking for an
-/// account or email, submitted by a button that says "sign in", "continue" or "next". A newsletter box
-/// says "subscribe" or "sign up" instead.
+/// The first step of a two-step sign-in (claude.ai, Microsoft, form-less SPAs): the only account/email box
+/// in its form or block, paired with a visible action button that says "sign in", "continue" or "next".
+/// A newsletter box says "subscribe" or "sign up" instead.
 fn is_login_first_step(state: &State, f: &Scored) -> bool {
     let d = f.details;
-    let Some(form) = d.form_id else { return false };
     let page = state.page;
-    (d.field_type == "email" || d.has_autocomplete("email") || MENU_LOGIN.test(&d.hint()))
-        && !is_avoided(d)
-        && state.forms.get(&Some(form)) == Some(&FormDesignation::None)
-        && page
-            .fields
-            .iter()
-            .filter(|o| o.form_id == Some(form) && o.is_fillable() && is_textlike(o))
-            .count()
-            == 1
-        && page.buttons.iter().any(|b| {
-            let text = b.text.as_deref().unwrap_or("").to_lowercase();
-            b.form_id == Some(form)
-                && b.is_submit
-                && !b.is_hidden
-                && LOGIN_STEP.test(&text)
-                && !SIGNUP_ATTRS.test(&text)
-        })
+    if !(d.field_type == "email" || d.has_autocomplete("email") || MENU_LOGIN.test(&d.hint()))
+        || is_avoided(d)
+    {
+        return false;
+    }
+    let same_group = |o: &FieldDetails| match d.form_id {
+        Some(fid) => o.form_id == Some(fid),
+        None => o.form_id.is_none() && o.shares_block(&d.block_path),
+    };
+    if d.form_id.is_none() && d.block_path.is_empty() {
+        return false;
+    }
+    if state.forms.get(&d.form_id) != Some(&FormDesignation::None) {
+        return false;
+    }
+    let text_count = page
+        .fields
+        .iter()
+        .filter(|o| same_group(o) && o.is_fillable() && is_textlike(o))
+        .count();
+    if text_count != 1 {
+        return false;
+    }
+    page.buttons.iter().any(|b| {
+        let same_btn = match d.form_id {
+            Some(fid) => b.form_id == Some(fid),
+            None => b.form_id.is_none() && b.block_path.iter().any(|id| d.block_path.contains(id)),
+        };
+        let text = normalize_text(b.text.as_deref().unwrap_or(""));
+        same_btn && !b.is_hidden && LOGIN_STEP.test(&text) && !SIGNUP_ATTRS.test(&text)
+    })
 }
 
 fn menu_kind(
@@ -204,7 +223,24 @@ fn menu_kind(
     if d.is_disabled || d.is_read_only {
         return None;
     }
-    if d.is_password() {
+    let hint = d.hint();
+    let ac_owned = d.effective_autocomplete_token();
+    let ac = ac_owned.as_deref().unwrap_or("");
+    let webauthn = d.has_autocomplete("webauthn");
+    let real_pass = is_real_password(d);
+    // Check card security code / card fields BEFORE password (handles `<input type="password" name="cvv">`).
+    if ac.starts_with("cc-")
+        || f.ty == AutofillType::CcCsc
+        || (real_pass && MENU_CARD.test(&d.code_text()))
+        || (!real_pass && MENU_CARD.test(&hint))
+    {
+        return Some(MenuKind::Card);
+    }
+    // A masked one-time-code / 1-digit PIN box only gets the login menu when standalone (no password alongside it).
+    if f.ty == AutofillType::OneTimeCode {
+        return is_standalone_otp(state, f).then_some(MenuKind::Login);
+    }
+    if real_pass {
         return Some(MenuKind::Login);
     }
     if !matches!(
@@ -213,17 +249,11 @@ fn menu_kind(
     ) {
         return None;
     }
-    let hint = d.hint();
-    let tokens = d.autocomplete_tokens();
-    let ac = tokens.last().map_or("", String::as_str);
     let has_password = match d.form_id {
         Some(fid) => form_passwords.contains(&fid),
         None => any_password,
     };
-    if ac.starts_with("cc-") || MENU_CARD.test(&hint) {
-        return Some(MenuKind::Card);
-    }
-    if ac == "username" || ac == "webauthn" || (!has_password && is_login_first_step(state, f)) {
+    if ac == "username" || webauthn || (!has_password && is_login_first_step(state, f)) {
         return Some(MenuKind::Login);
     }
     let identity = !ac.starts_with("cc-")
@@ -259,10 +289,13 @@ pub fn analyze(page: &CollectedPageDetails) -> AnalyzedFrameResult {
     let state = resolve(page, Intent::default());
     let mut any_password = false;
     let mut form_passwords = std::collections::HashSet::new();
-    for f in &page.fields {
-        if f.is_password() {
+    for f in &state.fields {
+        if matches!(
+            f.ty,
+            AutofillType::CurrentPassword | AutofillType::NewPassword
+        ) {
             any_password = true;
-            if let Some(fid) = f.form_id {
+            if let Some(fid) = f.details.form_id {
                 form_passwords.insert(fid);
             }
         }
@@ -282,9 +315,12 @@ pub fn analyze(page: &CollectedPageDetails) -> AnalyzedFrameResult {
         .map(|f| {
             let menu = menu_kind(&state, f, any_password, &form_passwords);
             let signup = menu == Some(MenuKind::Login)
-                && *signup_cache
-                    .entry(f.details.form_id)
-                    .or_insert_with(|| form_clues::is_signup(page, f.details.form_id));
+                && match f.details.form_id {
+                    Some(fid) => *signup_cache
+                        .entry(Some(fid))
+                        .or_insert_with(|| form_clues::is_signup(page, Some(fid))),
+                    None => form_clues::is_signup_in(page, None, &f.details.block_path),
+                };
             AnalyzedField {
                 field_id: f.details.field_id,
                 designation: Designation {
@@ -296,6 +332,7 @@ pub fn analyze(page: &CollectedPageDetails) -> AnalyzedFrameResult {
                 connected: f.connected,
                 menu,
                 signup,
+                webauthn: f.details.has_autocomplete("webauthn"),
             }
         })
         .collect();
@@ -636,5 +673,151 @@ mod tests {
             "CurrentPassword"
         );
         assert_eq!(json["fields"][0]["menu"], "login");
+    }
+
+    #[test]
+    fn revealed_and_masked_passwords_and_cvv_otp_guards() {
+        let mut revealed = input(1, Some(1), "text", "pw");
+        revealed.autocomplete_type = Some("current-password".into());
+        let res = analyze(&page(&[1], vec![revealed]));
+        assert_eq!(
+            res.fields[0].designation.autofill_type,
+            AutofillType::CurrentPassword
+        );
+        assert_eq!(res.fields[0].menu, Some(MenuKind::Login));
+
+        let mut masked = input(1, Some(1), "text", "sifre");
+        masked.is_masked = true;
+        let res = analyze(&page(&[1], vec![masked]));
+        assert_eq!(
+            res.fields[0].designation.autofill_type,
+            AutofillType::CurrentPassword
+        );
+        assert_eq!(res.fields[0].menu, Some(MenuKind::Login));
+
+        let mut cvv = input(1, Some(1), "password", "cvv");
+        cvv.autocomplete_type = Some("cc-csc".into());
+        let mut otp = input(2, Some(1), "password", "otp");
+        otp.max_length = Some(6);
+        let mut digit = input(3, Some(1), "password", "d1");
+        digit.max_length = Some(1);
+        let res = analyze(&page(&[1], vec![cvv, otp, digit]));
+        assert_eq!(res.fields[0].menu, Some(MenuKind::Card));
+        assert_eq!(res.fields[0].designation.autofill_type, AutofillType::CcCsc);
+        assert_eq!(
+            res.fields[1].designation.autofill_type,
+            AutofillType::OneTimeCode
+        );
+        assert_eq!(
+            res.fields[2].designation.autofill_type,
+            AutofillType::OneTimeCode
+        );
+    }
+
+    #[test]
+    fn webauthn_token_preserves_email_and_formless_spas_work() {
+        let mut email = input(1, None, "email", "email");
+        email.autocomplete_type = Some("email webauthn".into());
+        email.block_path = vec![10];
+        let mut p = page(&[], vec![email]);
+        p.buttons.push(ButtonDetails {
+            field_id: 2,
+            form_id: None,
+            text: Some("Continue".into()),
+            is_submit: false,
+            block_path: vec![10],
+            ..Default::default()
+        });
+        let res = analyze(&p);
+        assert_eq!(res.fields[0].menu, Some(MenuKind::Login));
+        assert_eq!(res.fields[0].designation.autofill_type, AutofillType::Email);
+        assert!(res.fields[0].webauthn);
+
+        let mut su_email = input(1, None, "email", "e");
+        su_email.block_path = vec![20];
+        let mut su_pass = input(2, None, "password", "p");
+        su_pass.block_path = vec![20];
+        let mut su = page(&[], vec![su_email, su_pass]);
+        su.buttons.push(ButtonDetails {
+            field_id: 3,
+            form_id: None,
+            text: Some("KAYIT OL".into()),
+            is_submit: false,
+            block_path: vec![20],
+            ..Default::default()
+        });
+        let res = analyze(&su);
+        assert!(res.fields[1].signup);
+    }
+
+    #[test]
+    fn turkish_uppercase_and_symbolic_placeholder() {
+        let mut p = input(1, Some(1), "password", "x");
+        p.placeholder = Some("••••••••".into());
+        p.label_before = Some("YENİ ŞİFRE".into());
+        let res = analyze(&page(&[1], vec![p]));
+        assert_eq!(
+            res.fields[0].designation.autofill_type,
+            AutofillType::NewPassword
+        );
+    }
+
+    #[test]
+    fn login_form_with_secondary_signup_button_stays_login() {
+        let mut p = page(
+            &[1],
+            vec![
+                input(1, Some(1), "email", "email"),
+                input(2, Some(1), "password", "password"),
+            ],
+        );
+        p.buttons.push(ButtonDetails {
+            field_id: 3,
+            form_id: Some(1),
+            text: Some("Log in".into()),
+            is_submit: true,
+            ..Default::default()
+        });
+        p.buttons.push(ButtonDetails {
+            field_id: 4,
+            form_id: Some(1),
+            text: Some("Create account".into()),
+            is_submit: false,
+            ..Default::default()
+        });
+        let res = analyze(&p);
+        assert!(!res.fields[0].signup);
+        assert!(!res.fields[1].signup);
+    }
+
+    #[test]
+    fn masked_cvv_by_placeholder_designates_payment_not_login() {
+        let mut cvv = input(1, Some(1), "text", "x");
+        cvv.is_masked = true;
+        cvv.placeholder = Some("Card CVV".into());
+        let p = page(&[1], vec![cvv]);
+        let state = resolve(&p, Intent::default());
+        assert_eq!(state.forms.get(&Some(1)), Some(&FormDesignation::Payment));
+        let res = analyze(&p);
+        assert_eq!(res.fields[0].menu, Some(MenuKind::Card));
+
+        let mut cc = input(1, Some(1), "text", "x");
+        cc.is_masked = true;
+        cc.placeholder = Some("Card number".into());
+        let res = analyze(&page(&[1], vec![cc]));
+        assert_eq!(res.fields[0].menu, Some(MenuKind::Card));
+
+        let mut avoided = input(1, Some(1), "text", "search_pin");
+        avoided.is_masked = true;
+        let res = analyze(&page(&[1], vec![avoided]));
+        assert_eq!(res.fields[0].menu, None);
+
+        let mut masked_cvv = input(1, Some(1), "password", "cvv");
+        masked_cvv.autocomplete_type = Some("cc-csc".into());
+        let mut otp = input(2, Some(1), "text", "otp");
+        otp.autocomplete_type = Some("one-time-code".into());
+        let res = analyze(&page(&[1], vec![masked_cvv, otp]));
+        assert_eq!(res.fields[0].menu, Some(MenuKind::Card));
+        assert_eq!(res.fields[1].menu, Some(MenuKind::Login));
     }
 }

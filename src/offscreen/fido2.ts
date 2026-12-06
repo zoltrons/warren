@@ -39,6 +39,26 @@ export function checkRpId(rpId: string, origin: string, isPublicSuffix: (d: stri
     throw new Error("SecurityError: the relying party id is not valid for this origin");
 }
 
+/** WebAuthn L3 Related Origin Requests: `rpId` is a valid non-public-suffix domain and `origin` is `https://`. */
+export function checkRorRpId(rpId: string, origin: string, isPublicSuffix: (d: string) => boolean): void {
+  const u = new URL(origin);
+  const id = rpId.toLowerCase();
+  const host = URL.parse(`https://${id}`);
+  const ip = /^[\d.]+$/.test(id) || id.startsWith("[");
+  if (
+    u.protocol !== "https:" ||
+    !host ||
+    host.hostname !== id ||
+    host.href !== `https://${id}/` ||
+    !id.includes(".") ||
+    !id.split(".").every(Boolean) ||
+    ip ||
+    isPublicSuffix(id) ||
+    isLoopback(id)
+  )
+    throw new Error("SecurityError: the relying party id is not valid for a related origin request");
+}
+
 // Minimal CBOR encoder: unsigned/negative ints, text, bytes, maps. Enough for attestation objects and COSE keys.
 function cbor(v: unknown): number[] {
   const head = (major: number, n: number) =>
@@ -97,6 +117,8 @@ export interface CreateInput {
   up?: boolean;
   /** The top-level origin, for a call from a cross-origin frame. */
   topOrigin?: string;
+  /** True only after the service worker verified `origin` in `https://<rpId>/.well-known/webauthn`. */
+  relatedOrigin?: boolean;
 }
 
 /** New ES256 credential: the stored fido2Credential plus the attestation response for the page. */

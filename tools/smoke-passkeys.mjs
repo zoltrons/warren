@@ -59,18 +59,23 @@ try {
   if (!sw) sw = await ctx.waitForEvent("serviceworker", { timeout: 20_000 });
   sw.on("console", (m) => m.type() === "error" && swErrors.push(m.text()));
 
-  // Registered at service-worker start; give the idempotent registration a moment.
-  let ids = [];
-  for (let i = 0; i < 50 && ids.length < 2; i++) {
-    ids = await sw.evaluate(() => chrome.scripting.getRegisteredContentScripts().then((s) => s.map((x) => x.id).sort()));
-    if (ids.length < 2) await new Promise((r) => setTimeout(r, 100));
-  }
-  assert.deepEqual(ids, ["warren-passkey-page", "warren-passkey-relay"]);
-  console.log(`ok  content scripts registered: ${ids.join(", ")}`);
+  // Declared statically in manifest.json (no startup race) and no duplicate dynamic scripts.
+  const manifestScripts = await sw.evaluate(() => chrome.runtime.getManifest().content_scripts ?? []);
+  const jsFiles = manifestScripts.flatMap((s) => s.js ?? []);
+  assert.ok(jsFiles.includes("passkey-page.js") && jsFiles.includes("passkey-relay.js"), `static manifest scripts: ${jsFiles.join(", ")}`);
+  const dynamicIds = await sw.evaluate(() => chrome.scripting.getRegisteredContentScripts().then((s) => s.map((x) => x.id)));
+  assert.deepEqual(dynamicIds, [], "no duplicate dynamic passkey scripts");
+  console.log("ok  passkey scripts declared statically in manifest.json");
 
   const page = await ctx.newPage();
   page.on("pageerror", (e) => pageErrors.push(String(e)));
   await open(page, `${site}/login`);
+  // On a fresh Helium profile, built-in uBlock Origin finishes compiling its filter lists ~2 s after launch and
+  // reloads the open tab once; let that one-time reload complete before running long-lived page.evaluate() calls.
+  if (process.env.CHROME_PATH) {
+    await page.waitForEvent("framenavigated", { timeout: 2500 }).catch(() => undefined);
+    await page.waitForLoadState("load");
+  }
 
   const patched = await page.evaluate(() => ({
     create: !/\[native code\]/.test(navigator.credentials.create.toString()),
@@ -88,7 +93,8 @@ try {
   // The WebAuthn L3 form of the same question; what Warren does not do stays the browser's answer.
   const caps = await page.evaluate(async () => (PublicKeyCredential.getClientCapabilities ? await PublicKeyCredential.getClientCapabilities() : null));
   if (caps) {
-    for (const k of ["conditionalGet", "passkeyPlatformAuthenticator", "userVerifyingPlatformAuthenticator", "extension:credProps"]) assert.equal(caps[k], true, k);
+    for (const k of ["conditionalCreate", "conditionalGet", "passkeyPlatformAuthenticator", "relatedOrigins", "userVerifyingPlatformAuthenticator", "extension:credProps"])
+      assert.equal(caps[k], true, k);
     assert.deepEqual(Object.keys(caps), Object.keys(caps).sort(), "keys sorted");
   }
   console.log(`ok  platform authenticator and conditional mediation advertised${caps ? " (also in getClientCapabilities)" : ""}`);
@@ -152,6 +158,22 @@ try {
   assert.notEqual(states[0], "resolved");
   assert.equal(states[5], "pending", "a conditional call next to a modal one is not refused");
   console.log("ok  plain get opens one approval window; closing it falls back; conditional calls are not refused");
+
+  // WebAuthn L3 immediate mediation: locked vault (or no matching passkey) must never open Warren's window.
+  const immWindows = [];
+  const onImm = (p) => p.url().includes("popup.html?passkey=") && immWindows.push(p);
+  ctx.on("page", onImm);
+  await page.evaluate(async () => {
+    try {
+      await navigator.credentials.get({ mediation: "immediate", publicKey: { challenge: new Uint8Array(32), rpId: "localhost", timeout: 500 } });
+    } catch {
+      // expected NotAllowedError from browser fallback
+    }
+  });
+  await new Promise((r) => setTimeout(r, 400));
+  ctx.off("page", onImm);
+  assert.equal(immWindows.length, 0, "immediate mediation opened Warren's window while locked");
+  console.log("ok  immediate mediation opens no window when locked");
 
   // A page cannot open the window without a click by marking its create call as conditional.
   const forgedWindows = [];
