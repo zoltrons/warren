@@ -69,11 +69,5 @@ export function extractAriaLabel(el: Field): string {
   const seen = [el.getAttribute("aria-label") ?? ""];
   const root = el.getRootNode() as Document | ShadowRoot;
   for (const id of (el.getAttribute("aria-labelledby") ?? "").split(/\s+/)) if (id) seen.push(root.getElementById(id)?.textContent ?? "");
-  // Short aria-describedby hints (some design systems put the field title there); skip long help paragraphs.
-  for (const id of (el.getAttribute("aria-describedby") ?? "").split(/\s+/)) {
-    if (!id) continue;
-    const text = (root.getElementById(id)?.textContent ?? "").trim();
-    if (text && text.length <= 80) seen.push(text);
-  }
   return seen.join(" ").trim();
 }

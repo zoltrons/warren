@@ -93,7 +93,7 @@ local.account = { email: "a@b.test", userId: "user-a", kdf: { type: 0, iteration
 session.session = { unlocked: true, accessToken: "token", accessExpiresAt: Date.now() + 3_600_000 };
 
 const { breachEmails, clearClipboard, ensureLoaded, longNotesError, putCipher, sync } = await import("./vault.ts");
-const { coreCall } = await import("./core.ts");
+const { coreAlive, coreCall } = await import("./core.ts");
 const { lockNow } = await import("./lock.ts");
 const { ApiError } = await import("../transport/http.ts");
 const { onPasskeyPort, passkeyDecision, rememberFill } = await import("./passkey.ts");
@@ -403,5 +403,55 @@ test("a clipboard clear while locked closes its document, unless an unlock began
   await clearClipboard();
   session.session = saved;
   assert.equal(offscreen, true, "the clear closed the document of an unlocked vault");
+  session.session = before;
+});
+
+test("a conditional passkey request delayed by ROR validation never aborts a newer request in the same frame", async () => {
+  const before = session.session;
+  session.session = { unlocked: true, accessToken: "token", accessExpiresAt: Date.now() + 3_600_000 };
+  offscreen = true;
+  const open = () => {
+    const posted: unknown[] = [];
+    const on: { message?: (m: unknown) => void; disconnect?: () => void } = {};
+    onPasskeyPort({
+      sender: { id: "warren", tab: { id: 77, url: "https://a.test/" }, frameId: 0, origin: "https://a.test" },
+      onDisconnect: { addListener: (l: () => void) => (on.disconnect = l) },
+      onMessage: { addListener: (l: (m: unknown) => void) => (on.message = l) },
+      postMessage: (m: unknown) => posted.push(m),
+      disconnect: () => undefined,
+    } as unknown as chrome.runtime.Port);
+    return { posted, on };
+  };
+  const a = open();
+  a.on.message!({ kind: "get", conditional: true, options: { rpId: "other.com", challenge: "Y2hhbGxlbmdl", allow: [], userVerification: "preferred" } });
+  await arrived("/.well-known/webauthn");
+  const b = open();
+  b.on.message!({ kind: "get", conditional: true, options: { rpId: "a.test", challenge: "Y2hhbGxlbmdl", allow: [], userVerification: "preferred" } });
+  await new Promise((r) => setTimeout(r, 20));
+  await answer("/.well-known/webauthn", { origins: ["https://a.test"] });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(a.posted, [{ error: { name: "AbortError", message: "This passkey request was replaced by a newer one" } }]);
+  assert.deepEqual(b.posted, [], "newer conditional request must stay alive");
+  b.on.disconnect?.();
+  session.session = before;
+});
+
+test("ensureLoaded reloads the vault after the offscreen document is replaced without a lock", async () => {
+  const before = session.session;
+  session.session = { unlocked: true, accessToken: "token", accessExpiresAt: Date.now() + 3_600_000 };
+  local.vault = cache(5);
+  offscreen = true;
+  reply.vaultLoaded = true;
+  await ensureLoaded();
+  // Offscreen document dies without lockNow() advancing lockEpoch(), then a later unlock creates a fresh document.
+  offscreen = false;
+  assert.equal(await coreAlive(), false);
+  reply.vaultLoaded = false;
+  ops.length = 0;
+  await coreCall({ op: "unlock", handle: 1, protectedUserKey: "2.k|k|k" }); // recreates offscreen doc
+  assert.equal(offscreen, true);
+  await ensureLoaded();
+  delete reply.vaultLoaded;
+  assert.ok(ops.includes("loadVault"), "ensureLoaded must reload the cached vault into the new offscreen document");
   session.session = before;
 });

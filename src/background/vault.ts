@@ -34,7 +34,7 @@ import { ApiError } from "../transport/http.ts";
 import { ci } from "../shared/validate.ts";
 import { auth, requireServer, UserError, verifyMasterPassword } from "./account.ts";
 import { msg } from "./errors.ts";
-import { coreAlive, coreCall, coreCalls, coreInflight } from "./core.ts";
+import { coreAlive, coreCall, coreCalls, coreGeneration, coreInflight } from "./core.ts";
 import { assertEpoch, lockEpoch, ownerEpoch } from "./lock.ts";
 import { readPrivate, updatePrivate } from "./private.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
@@ -130,8 +130,9 @@ export async function sync(force: boolean): Promise<boolean> {
 }
 
 let loading: Promise<void> | undefined;
-/** Rebuildable flag: lockEpoch() for which the offscreen worker already holds the decrypted vault (skips redundant vaultLoaded IPCs). */
+/** Rebuildable stamp: lockEpoch() + offscreen generation for which the worker already holds the decrypted vault. */
 let loadedEpoch = -1;
+let loadedGen = -1;
 
 /**
  * Makes sure the worker holds the decrypted vault, without moving the whole list around. Callers at the
@@ -139,17 +140,19 @@ let loadedEpoch = -1;
  */
 export function ensureLoaded(): Promise<void> {
   const epoch = lockEpoch();
-  if (loadedEpoch === epoch) return coreAlive().then((alive) => (alive ? undefined : ((loadedEpoch = -1), ensureLoaded())));
+  const gen = coreGeneration();
+  if (loadedEpoch === epoch && loadedGen === gen)
+    return coreAlive().then((alive) => (alive ? undefined : ((loadedEpoch = -1), ensureLoaded())));
   return (loading ??= (async () => {
     const e = lockEpoch();
     if (await coreCall<boolean>({ op: "vaultLoaded" })) {
-      if (e === lockEpoch()) loadedEpoch = e;
+      if (e === lockEpoch()) [loadedEpoch, loadedGen] = [e, coreGeneration()];
       return;
     }
     const cache = await getLocal("vault");
     if (cache) await load(cache, e);
     else await sync(true);
-    if (e === lockEpoch()) loadedEpoch = e;
+    if (e === lockEpoch()) [loadedEpoch, loadedGen] = [e, coreGeneration()];
   })().finally(() => (loading = undefined)));
 }
 

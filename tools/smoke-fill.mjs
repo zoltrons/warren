@@ -148,6 +148,8 @@ const fixtures = {
   turkishUpper: `<form onsubmit="return false"><div>KULLANICI ADI</div><input id="u"><div>ŞİFRE</div><input id="p" type="password"><button>GİRİŞ</button></form>`,
   symbolicPlaceholder: `<form onsubmit="return false"><input id="u" type="email"><div><span>New</span> <span>Password</span></div><input id="p" type="password" placeholder="••••••••"></form>`,
   clipZero: `<form onsubmit="return false"><input id="u" name="username" style="clip-path:inset(0)"><input id="p" type="password" style="clip-path:inset(0)"></form>`,
+  clipFullInset: `<form onsubmit="return false"><input id="decoy" type="password" style="clip-path:inset(0 100% 0 0)"><input id="u" name="username"><input id="p" type="password"></form>`,
+  describedByHelp: `<form onsubmit="return false"><input id="u" autocomplete="username" aria-describedby="h"><span id="h">We send a verification code to this email.</span><input id="p" type="password"></form>`,
 };
 
 const server = createServer((req, res) => {
@@ -645,6 +647,20 @@ await scenario("clip-path: inset(0) does not hide real login inputs", "clipZero"
   assert.deepEqual(await fill(page), { filled: true });
   const v = await values(page);
   assert.deepEqual([v.u, v.p], ["user@example.com", "pa55word"]);
+});
+
+await scenario("clip-path: inset(0 100% 0 0) decoy is rejected before the real password", "clipFullInset", async (page) => {
+  assert.deepEqual(await fill(page), { filled: true });
+  const v = await values(page);
+  assert.deepEqual([v.decoy, v.u, v.p], ["", "user@example.com", "pa55word"]);
+});
+
+await scenario("aria-describedby help text does not disqualify a username field", "describedByHelp", async (page) => {
+  assert.deepEqual(await fill(page), { filled: true });
+  const v = await values(page);
+  assert.deepEqual([v.u, v.p], ["user@example.com", "pa55word"]);
+  const read = await page.evaluate(() => globalThis.warren.readLogin());
+  assert.deepEqual([read?.username, read?.password], ["user@example.com", "pa55word"]);
 });
 
 await browser.close();

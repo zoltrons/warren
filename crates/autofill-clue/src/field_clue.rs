@@ -51,11 +51,17 @@ macro_rules! rule {
 
 rule!(
     OTP,
-    r"one.?time|otp|totp|2fa|mfa|verification|confirmation.?code|security.?code|captcha|do[gğ]rulama.?kodu|sicherheitscode"
+    r"one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification|confirmation.?code|security.?code|captcha|do[gğ]rulama.?kodu|sicherheitscode"
+);
+// Token-aware OTP check for password-typed identifiers: avoids false positives on
+// `rootPassword` ("ro[otp]assword") and `password-verification` (password confirmation).
+rule!(
+    PASS_OTP_CODE,
+    r"one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification.?code|confirmation.?code|security.?code|captcha|do[gğ]rulama.?kodu|sicherheitscode"
 );
 rule!(
     STANDALONE_OTP,
-    r"one.?time|otp|totp|2fa|mfa|verification.?code|authenticator|do[gğ]rulama.?kodu|sicherheitscode|code.?de.?v[eé]rification"
+    r"one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification.?code|authenticator|do[gğ]rulama.?kodu|sicherheitscode|code.?de.?v[eé]rification"
 );
 rule!(CAPTCHA, r"captcha");
 rule!(
@@ -192,7 +198,7 @@ pub fn is_real_password(field: &FieldDetails) -> bool {
         return true;
     }
     let code = field.code_text();
-    if field.max_length == Some(1) || MENU_CARD.test(&code) || OTP.test(&code) {
+    if field.max_length == Some(1) || MENU_CARD.test(&code) || PASS_OTP_CODE.test(&code) {
         return false;
     }
     if field.is_masked && field.field_type != "password" {
@@ -228,7 +234,9 @@ pub fn classify(field: &FieldDetails) -> (LoginKind, i32, AutofillType) {
         };
     }
     if field.is_password() {
-        let ty = if !MENU_CARD.test(&code) && (field.max_length == Some(1) || OTP.test(&code)) {
+        let ty = if !MENU_CARD.test(&code)
+            && (field.max_length == Some(1) || PASS_OTP_CODE.test(&code))
+        {
             AutofillType::OneTimeCode
         } else {
             declared_type(field, &hint)

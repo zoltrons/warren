@@ -10,7 +10,7 @@ import { MAX_PAGE_STRING, MAX_USERNAME_CHOICES } from "../shared/page-limits.ts"
 import type { FillResult, PageLogin } from "./types.ts";
 
 const TEXTISH = ["text", "email", "tel", "number", ""];
-const OTP_HINT = /one.?time|otp|totp|2fa|mfa|verification|confirmation.?code|security.?code|captcha/;
+const OTP_HINT = /one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification.?code|confirmation.?code|security.?code|captcha/;
 
 const ACCOUNT_HINT = /user|e-?mail|login|account|identifier|phone|kullan|hesap/;
 const PASS_HINT = /passw|passwd|password|pwd|parola|[sş]ifre|passwort|kennwort|mot.?de.?passe|contrase[nñ]a|senha|\bpass\b/;

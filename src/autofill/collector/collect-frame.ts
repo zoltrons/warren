@@ -10,8 +10,29 @@ export type CollectMode = "ActiveFieldOnly" | "FullPage";
 const BUTTONS = "button,input[type=submit],input[type=button],[role=button]";
 const SUBMITS = "button:not([type=button],[type=reset]),input[type=submit]";
 const TEXTISH_TYPES = new Set(["text", "tel", "number", ""]);
-const ZERO_CLIP_PATH = /^(?:inset\(\s*(?:[5-9]\d|100)%|circle\(\s*0(?:px|%)?\b|ellipse\(\s*0(?:px|%)?\b|polygon\(\s*0(?:px|%)?\s+0(?:px|%)?\s*\)|rect\(\s*0(?:px)?[\s,]+0(?:px)?[\s,]+0(?:px)?[\s,]+0(?:px)?\s*\))/i;
+const ZERO_CLIP_SHAPE = /^(?:circle\(\s*0(?:px|%)?\b|ellipse\(\s*0(?:px|%)?\b|polygon\(\s*(?:0(?:px|%)?\s+0(?:px|%)?\s*(?:,\s*)?)+\)|rect\(\s*0(?:px)?[\s,]+0(?:px)?[\s,]+0(?:px)?[\s,]+0(?:px)?\s*\))/i;
 const MASKED_SECURITY = new Set(["disc", "circle", "square"]);
+
+/** True when a CSS `clip-path` collapses the element's painted area to nothing (while keeping `inset(0)` visible). */
+function isClippedAway(clip: string, width: number, height: number): boolean {
+  if (!clip || clip === "none") return false;
+  const inset = /^inset\(\s*([^)]+)\)/i.exec(clip);
+  if (inset) {
+    const parts = inset[1]!.split(/\bround\b/i)[0]!.trim().split(/\s+/).filter(Boolean);
+    if (!parts.length || parts.length > 4) return false;
+    const [a, b = a, c = a, d = b] = parts;
+    const px = (tok: string, dim: number): number | undefined => {
+      const m = /^(-?\d+(?:\.\d+)?)(px|%)?$/i.exec(tok);
+      if (!m) return undefined;
+      const n = Number(m[1]);
+      return m[2] === "%" ? (n / 100) * dim : n;
+    };
+    const [t, r, bo, l] = [px(a!, height), px(b!, width), px(c!, height), px(d!, width)];
+    if (t === undefined || r === undefined || bo === undefined || l === undefined) return false;
+    return width - l - r < 1 || height - t - bo < 1;
+  }
+  return ZERO_CLIP_SHAPE.test(clip);
+}
 
 const cap = (s: string | null | undefined, max = MAX_PAGE_STRING) => (s ? s.slice(0, max) : undefined) || undefined;
 
@@ -81,7 +102,7 @@ export function isElementVisible(el: Field, styles?: Map<Element, CSSStyleDeclar
   const docRight = Math.max(innerWidth, document.documentElement?.scrollWidth ?? innerWidth);
   if (box.left + scrollX >= docRight) return false;
   const clip = styleOf(el, styles).clipPath;
-  if (clip && clip !== "none" && ZERO_CLIP_PATH.test(clip)) return false;
+  if (isClippedAway(clip, box.width, box.height)) return false;
   const r = visibleRect(el, box, styles, rects);
   return toggle ? !!(r.width && r.height) : r.width >= 24 && r.height >= 8;
 }

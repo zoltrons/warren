@@ -820,4 +820,34 @@ mod tests {
         assert_eq!(res.fields[0].menu, Some(MenuKind::Card));
         assert_eq!(res.fields[1].menu, Some(MenuKind::Login));
     }
+
+    #[test]
+    fn password_verification_and_root_password_stay_passwords() {
+        let mut confirm = input(1, Some(1), "password", "password-verification");
+        confirm.label = Some("Repeat password".into());
+        let res = analyze(&page(&[1], vec![confirm]));
+        assert_eq!(
+            res.fields[0].designation.autofill_type,
+            AutofillType::NewPassword
+        );
+        assert_eq!(res.fields[0].menu, Some(MenuKind::Login));
+
+        let root_pw = input(1, Some(1), "password", "rootPassword");
+        let res = analyze(&page(&[1], vec![root_pw]));
+        assert_eq!(
+            res.fields[0].designation.autofill_type,
+            AutofillType::CurrentPassword
+        );
+        assert_eq!(res.fields[0].menu, Some(MenuKind::Login));
+
+        for name in ["otp", "otp_code", "otpCode", "user-otp"] {
+            let otp = input(1, Some(1), "password", name);
+            let res = analyze(&page(&[1], vec![otp]));
+            assert_eq!(
+                res.fields[0].designation.autofill_type,
+                AutofillType::OneTimeCode,
+                "expected OTP exclusion for {name}"
+            );
+        }
+    }
 }

@@ -77,6 +77,8 @@ onLock(() => {
 const rorCache = new Map<string, { at: number; ttl: number; origins: Set<string> }>();
 /** Deduplicates concurrent `.well-known/webauthn` fetches for the same RP ID. */
 const rorInflight = new Map<string, Promise<Set<string>>>();
+/** Per-frame sequence counter for conditional get requests so an older async ROR validation cannot abort a newer call. */
+const conditionalSeq = new Map<string, number>();
 
 /** Passkey scripts are now declared statically in manifest.json; remove any legacy dynamic registrations on upgrade. */
 export async function ensurePasskeyScripts(): Promise<void> {
@@ -318,10 +320,29 @@ export function onPasskeyPort(port: chrome.runtime.Port): void {
   });
 
   async function handle(call: PasskeyCall, origin: string, topOrigin: string | undefined): Promise<void> {
-    if (!(await getLocal("account"))) return port.postMessage({ fallback: true });
+    const conditional = call.kind === "get" && call.conditional;
+    const condKey = conditional ? `${tabId}:${frameId}` : undefined;
+    const seq = condKey ? (conditionalSeq.get(condKey) ?? 0) + 1 : 0;
+    if (condKey) conditionalSeq.set(condKey, seq);
+    const clearSeq = () => {
+      if (condKey && conditionalSeq.get(condKey) === seq) conditionalSeq.delete(condKey);
+    };
+    const bail = (r: PasskeyResult) => {
+      clearSeq();
+      if (!closed) {
+        try {
+          port.postMessage(r);
+        } catch {
+          // page went away
+        }
+      }
+    };
+    if (!(await getLocal("account"))) return bail({ fallback: true });
     const rpId = (call.options.rpId || new URL(origin).hostname).toLowerCase();
     const rp = await resolveRpId(rpId, origin);
-    if (!rp.ok) return port.postMessage({ fallback: true });
+    if (!rp.ok) return bail({ fallback: true });
+    if (condKey && conditionalSeq.get(condKey) !== seq)
+      return bail(error("AbortError", "This passkey request was replaced by a newer one"));
     const relatedOrigin = rp.relatedOrigin || undefined;
     if (call.kind === "details") {
       // Signal API, no window and no answer the page reads: only an unlocked vault learns the new name. A page calling
@@ -350,7 +371,6 @@ export function onPasskeyPort(port: chrome.runtime.Port): void {
       if (!closed) port.postMessage(r);
       return;
     }
-    const conditional = call.kind === "get" && call.conditional;
     // Only modal calls open a window on their own, so only they are limited: one per tab, like the
     // browser, so a page cannot pile up windows by calling in a loop. Checked on the pending entry, not
     // its window (whose id only exists once windows.create resolves). A conditional call opens nothing
@@ -372,6 +392,7 @@ export function onPasskeyPort(port: chrome.runtime.Port): void {
       notifiedCount: 0,
       done: (r) => {
         clearTimeout(timer);
+        clearSeq();
         if (pending.get(p.id) === p) pending.delete(p.id);
         // A finished request never leaves its approval window behind.
         if (p.windowId !== undefined) void chrome.windows.remove(p.windowId).catch(() => undefined);
