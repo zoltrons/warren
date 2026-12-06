@@ -26,8 +26,6 @@ export interface InlineContext {
   nonce: string;
   /** The field is in a registration form (the engine's form_clues). */
   signup: boolean;
-  /** True when the field carries `autocomplete="… webauthn"`. */
-  webauthn?: boolean;
   /** The engine's autofillType for the focused field (used to avoid offering passkeys on OTP / new-password boxes). */
   autofillType?: string;
   /** The form's password fields: `passwordrules` and length limits, for "Use a strong password". */
@@ -124,7 +122,7 @@ async function handleInlineFocus(req: Extract<PageRequest, { type: "inlineFocus"
   const account = field.autofillType === "Email" ? "email" : field.autofillType === "Username" ? "username" : undefined;
   return {
     kind: field.kind,
-    ...(await onFocus(field.kind, req.nonce, field.signup, field.webauthn, field.autofillType, field.password, account, url, tabId, frameId)),
+    ...(await onFocus(field.kind, req.nonce, field.signup, field.autofillType, field.password, account, url, tabId, frameId)),
   };
 }
 
@@ -220,7 +218,6 @@ async function onFocus(
   kind: FieldKind,
   nonce: string,
   signup: boolean,
-  webauthn: boolean,
   autofillType: string | undefined,
   password: PasswordConstraints | undefined,
   account: InlineContext["account"],
@@ -237,7 +234,6 @@ async function onFocus(
     kind,
     nonce,
     signup,
-    ...(webauthn ? { webauthn } : {}),
     ...(autofillType ? { autofillType } : {}),
     ...(password ? { password } : {}),
     ...(account ? { account } : {}),

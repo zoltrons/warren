@@ -16,23 +16,21 @@ interface AnalyzedField {
   fieldId: number;
   menu?: FieldKind;
   signup?: boolean;
-  webauthn?: boolean;
   designation: { autofillType: string };
 }
 
 /** What the focused field of `details` is. Anything the engine cannot make sense of gets no menu. */
 export async function analyzeFocus(
   details: CollectedPageDetails,
-): Promise<{ kind?: FieldKind; signup: boolean; webauthn: boolean; autofillType?: string; password?: PasswordConstraints }> {
+): Promise<{ kind?: FieldKind; signup: boolean; autofillType?: string; password?: PasswordConstraints }> {
   const active = details.fields.find((f) => f.isActive);
-  if (active === undefined) return { signup: false, webauthn: false };
+  if (active === undefined) return { signup: false };
   await engine();
   const result = JSON.parse(analyze_page(JSON.stringify(details))) as { fields: AnalyzedField[] };
   const field = result.fields.find((f) => f.fieldId === active.fieldId);
   return {
     kind: field?.menu,
     signup: !!field?.signup,
-    webauthn: !!field?.webauthn,
     autofillType: field?.designation.autofillType,
     password: passwordConstraints(details, result.fields, active.formId, active.blockPath),
   };
