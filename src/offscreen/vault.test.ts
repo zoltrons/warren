@@ -39,7 +39,7 @@ test("a send save carries the authType the server applies: typed password, else 
 test("passkeys: the worker checks the RP ID against the origin before it signs or creates", async () => {
   // Needs dist/psl.json (node tools/fetch-psl.mjs), asked for next to the bundle like in the extension.
   globalThis.fetch = (async () => new Response(readFileSync(new URL("../../dist/psl.json", import.meta.url)))) as typeof fetch;
-  await assert.rejects(passkeyAssert("item", "cred", "bank.test", "https://evil.test", "Y2g", false), /SecurityError/);
+  await assert.rejects(passkeyAssert({ itemId: "item", credentialId: "cred", rpId: "bank.test", origin: "https://evil.test", challenge: "Y2g", uv: false }), /SecurityError/);
   const user = { id: "dQ", name: "u", displayName: "u" };
   await assert.rejects(passkeyCreate({ origin: "https://evil.test", rpId: "bank.test", rpName: "b", challenge: "Y2g", user, discoverable: true, uv: false }), /SecurityError/);
 });

@@ -14,14 +14,24 @@ export const commonWordsVersion = (): number => dictVersion;
  * Until it has loaded, or if it cannot load, the built-in list above is used.
  */
 export function loadCommonWords(): Promise<void> {
-  return (full ??= fetch(new URL("common-words.json", import.meta.url))
-    .then((r) => r.json() as Promise<string[]>)
-    .then((words) => {
-      words.forEach((w) => COMMON.add(w));
+  return (full ??= (async () => {
+    try {
+      const data: unknown = await (await fetch(new URL("common-words.json", import.meta.url))).json();
+      if (!Array.isArray(data)) return;
+      for (const w of data) if (typeof w === "string") COMMON.add(w);
       dictVersion++;
-    })
-    .catch(() => void (full = undefined)));
+    } catch {
+      full = undefined;
+    }
+  })());
 }
+
+const CHAR_CLASSES: readonly [RegExp, number][] = [
+  [/[a-z]/, 26],
+  [/[A-Z]/, 26],
+  [/\d/, 10],
+  [/[^a-zA-Z\d]/, 33],
+];
 
 /**
  * Rough password strength 0..3 (weak, fair, strong, very strong) from length, character classes and common base words.
@@ -30,7 +40,10 @@ export function loadCommonWords(): Promise<void> {
  */
 export function passwordLevel(pw: string): 0 | 1 | 2 | 3 {
   if (COMMON.has(pw.toLowerCase().replace(/[^a-z]/g, ""))) return 0;
-  const pool = [/[a-z]/, /[A-Z]/, /\d/, /[^a-zA-Z\d]/].reduce((n, re, i) => n + (re.test(pw) ? [26, 26, 10, 33][i]! : 0), 0);
+  const pool = CHAR_CLASSES.reduce((n, [re, size]) => n + (re.test(pw) ? size : 0), 0);
   const bits = pw.length * Math.log2(Math.max(pool, 2));
-  return bits < 40 ? 0 : bits < 60 ? 1 : bits < 80 ? 2 : 3;
+  if (bits < 40) return 0;
+  if (bits < 60) return 1;
+  if (bits < 80) return 2;
+  return 3;
 }

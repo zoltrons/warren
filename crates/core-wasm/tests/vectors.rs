@@ -2,6 +2,8 @@
 //! in upstream.lock. The vectors are not copied into this repo; `tools/fetch-test-vectors.sh`
 //! downloads them and `WARREN_TEST_VECTORS` points at the directory.
 
+#![allow(clippy::too_many_lines, clippy::cognitive_complexity)]
+
 use std::{fs, path::PathBuf};
 
 use serde_json::{Map, Value};
@@ -72,7 +74,7 @@ fn empty(v: &Value) -> bool {
         Value::String(s) => s.is_empty(),
         Value::Array(a) => a.is_empty(),
         Value::Object(o) => o.is_empty(),
-        _ => false,
+        Value::Bool(_) | Value::Number(_) => false,
     }
 }
 

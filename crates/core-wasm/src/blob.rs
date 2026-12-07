@@ -61,19 +61,19 @@ struct Sealed {
 
 /// Vaultwarden's test for a blob (`format_version` in `data`); it sends `data` as a JSON string, the SDK as an object.
 pub(crate) fn is_blob(data: &Value) -> bool {
-    match data {
-        Value::String(s) => {
-            serde_json::from_str::<Value>(s).is_ok_and(|v| v.get("format_version").is_some())
-        }
-        v => v.get("format_version").is_some(),
+    if let Value::String(s) = data {
+        serde_json::from_str::<Value>(s).is_ok_and(|v| v.get("format_version").is_some())
+    } else {
+        data.get("format_version").is_some()
     }
 }
 
 /// The blob's `CipherBlobV1` content, opened with `key` (the cipher key, or the user/organization key).
 fn unseal(key: &SymmetricCryptoKey, data: &Value) -> Result<Map<String, Value>> {
-    let sealed: Sealed = match data {
-        Value::String(s) => serde_json::from_str(s),
-        v => serde_json::from_value(v.clone()),
+    let sealed: Sealed = if let Value::String(s) = data {
+        serde_json::from_str(s)
+    } else {
+        serde_json::from_value(data.clone())
     }
     .map_err(|_| "blob: not a sealed cipher blob")?;
     if sealed.format_version != 1 {
@@ -89,9 +89,10 @@ fn unseal(key: &SymmetricCryptoKey, data: &Value) -> Result<Map<String, Value>> 
         .envelope
         .unseal_with_wrapping_key(&wrapping, &sealed.wrapped_cek, &mut ctx)
         .map_err(err)?;
-    match content {
-        Value::Object(o) => Ok(o),
-        _ => Err("blob: content is not an object".into()),
+    if let Value::Object(o) = content {
+        Ok(o)
+    } else {
+        Err("blob: content is not an object".into())
     }
 }
 

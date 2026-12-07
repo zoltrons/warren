@@ -32,56 +32,53 @@ export const fold = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu,
 /** An item's search text folded, for matchesQuery. */
 export const folded = (i: Searchable): Searchable => ({ ...i, name: fold(i.name), sub: fold(i.sub), uris: i.uris.map(fold), folder: fold(i.folder), type: i.type.map(fold) });
 
+const asField = (raw: string | undefined): Field | undefined => {
+  const lower = raw?.toLowerCase();
+  return FIELDS.find((f) => f === lower);
+};
+
 export function parseQuery(query: string): Clause[] {
   const out: Clause[] = [];
   for (const m of query.matchAll(TOKEN)) {
-    const field = m[2]?.toLowerCase() as Field | undefined;
-    const known = field !== undefined && FIELDS.includes(field);
-    const value = fold(m[3] ?? m[4] ?? "");
+    const field = asField(m[2]);
+    const raw = m[3] ?? m[4] ?? "";
     // An unknown "word:" prefix belongs to the text (a URL scheme, a time like 10:30, ...).
-    const text = known ? value : fold(`${m[2] ? `${m[2]}:` : ""}${m[3] ?? m[4] ?? ""}`);
+    const text = fold(field ? raw : `${m[2] ? `${m[2]}:` : ""}${raw}`);
     if (!text) continue;
-    out.push({ not: m[1] === "-", ...(known ? { field } : {}), value: text });
+    out.push({ not: m[1] === "-", ...(field ? { field } : {}), value: text });
   }
   return out;
 }
 
-const hostOf = (u: string): string => {
-  try {
-    return new URL(/^[a-z][\w+.-]*:/i.test(u) ? u : `https://${u}`).hostname.toLowerCase();
-  } catch {
-    return "";
-  }
+const hostOf = (u: string): string => URL.parse(/^[a-z][\w+.-]*:/i.test(u) ? u : `https://${u}`)?.hostname.toLowerCase() ?? "";
+
+const MATCHERS: Record<Field, (v: string, i: Searchable) => boolean> = {
+  title: (v, i) => i.name.includes(v),
+  name: (v, i) => i.name.includes(v),
+  username: (v, i) => i.sub.includes(v),
+  email: (v, i) => i.sub.includes("@") && i.sub.includes(v),
+  url: (v, i) => i.uris.some((u) => u.includes(v)),
+  domain: (v, i) => i.uris.some((u) => hostOf(u).includes(v)),
+  host: (v, i) => i.uris.some((u) => hostOf(u).includes(v)),
+  folder: (v, i) => i.folder.includes(v),
+  type: (v, i) => i.type.some((n) => n.startsWith(v)),
+  is: (v, i) => i.flags.includes(v),
 };
 
 function clauseMatches(c: Clause, i: Searchable): boolean {
-  const has = (s: string) => s.includes(c.value);
-  switch (c.field) {
-    case "title":
-    case "name":
-      return has(i.name);
-    case "username":
-      return has(i.sub);
-    case "email":
-      return i.sub.includes("@") && has(i.sub);
-    case "url":
-      return i.uris.some(has);
-    case "domain":
-    case "host":
-      return i.uris.some((u) => hostOf(u).includes(c.value));
-    case "folder":
-      return has(i.folder);
-    case "type":
-      return i.type.some((n) => n.startsWith(c.value));
-    case "is":
-      return i.flags.includes(c.value);
-    default:
-      return has(i.name) || has(i.sub) || i.uris.some(has);
-  }
+  if (c.field) return MATCHERS[c.field](c.value, i);
+  return i.name.includes(c.value) || i.sub.includes(c.value) || i.uris.some((u) => u.includes(c.value));
 }
 
 /** Every positive clause must match and no excluded clause may. */
 export const matchesQuery = (clauses: Clause[], item: Searchable): boolean => clauses.every((c) => clauseMatches(c, item) !== c.not);
+
+function rankName(name: string, q: string): number {
+  if (name.startsWith(q)) return 0;
+  if (name.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(q))) return 1;
+  if (name.includes(q)) return 2;
+  return 3;
+}
 
 /**
  * Search results, best first: the name starting with the query, then a word of the name starting with it, then the
@@ -89,9 +86,8 @@ export const matchesQuery = (clauses: Clause[], item: Searchable): boolean => cl
  */
 export function byRelevance<T extends { name: string }>(items: T[], query: string, foldedName?: (item: T) => string): T[] {
   const q = fold(query.trim());
-  const rank = (item: T) => {
-    const n = foldedName ? foldedName(item) : fold(item.name);
-    return n.startsWith(q) ? 0 : n.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(q)) ? 1 : n.includes(q) ? 2 : 3;
-  };
-  return items.map((i, at) => ({ i, at, r: rank(i) })).sort((a, b) => a.r - b.r || a.at - b.at).map((x) => x.i);
+  return items
+    .map((item, at) => ({ item, at, r: rankName(foldedName ? foldedName(item) : fold(item.name), q) }))
+    .toSorted((a, b) => a.r - b.r || a.at - b.at)
+    .map((x) => x.item);
 }

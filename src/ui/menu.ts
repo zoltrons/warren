@@ -1,94 +1,77 @@
 // Inline menu (menu.html), framed by the content script under a login / card / identity field.
 // An extension page, so the website cannot read the list. Fill happens in the service worker.
-import type { MenuData } from "../shared/messages.ts";
+import type { FrameRequest, MenuData } from "../shared/messages.ts";
 import { guardClicks, h, send as ask, t } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { tile } from "./vault-shared.ts";
 
-const app = document.getElementById("app")!;
+const app = document.getElementById("app") ?? document.body;
 /** The secret of the document that opened this menu (see content.ts); the worker checks it. */
 const nonce = location.hash.slice(1);
 
-function row(icn: Node, title: string, sub: string, onclick: () => void, label = title, role?: string) {
-  return h("button", { type: "button", class: "row", "aria-label": label, role, onclick }, icn, h("div", { class: "body" }, h("span", { class: "title" }, title), sub ? h("span", { class: "sub" }, sub) : null));
+const showErr = (error: string) => app.replaceChildren(h("div", { class: "note", role: "alert" }, icon("error"), error));
+
+const fire = (req: FrameRequest) => () => {
+  void ask(req).then((res) => {
+    if (!res.ok) showErr(res.error);
+  });
+};
+
+function row(icn: Node, title: string, sub: string, onclick: () => void, opts?: { label?: string; role?: string }) {
+  return h(
+    "button",
+    { type: "button", class: "row", "aria-label": opts?.label ?? title, role: opts?.role, onclick },
+    icn,
+    h("div", { class: "body" }, h("span", { class: "title" }, title), sub ? h("span", { class: "sub" }, sub) : null),
+  );
+}
+
+const opt = (icn: Node, title: string, sub: string, onclick: () => void, label = title) => row(icn, title, sub, onclick, { label, role: "option" });
+
+type OpenMenu = Exclude<MenuData, { locked: true }>;
+
+function passkeyRows(d: OpenMenu): HTMLElement[] {
+  const out = (d.passkeys ?? []).map((c) => {
+    const who = c.userName || c.name || t("passkeySignInTitle");
+    const sub = c.name && c.userName ? `${t("passkeySignInTitle")} · ${c.name}` : t("passkeySignInTitle");
+    const label = [t("passkeySignInTitle"), who, c.userName && c.name && c.name !== c.userName ? c.name : ""].filter(Boolean).join(", ");
+    return opt(icon("fingerprint"), who, sub, fire({ type: "inlinePasskey", nonce, itemId: c.itemId, credentialId: c.credentialId }), label);
+  });
+  if (d.morePasskeys) out.push(opt(icon("fingerprint"), t("passkeySignInTitle"), t("appName"), fire({ type: "inlinePasskey", nonce })));
+  return out;
+}
+
+function actionRows(d: OpenMenu): (HTMLElement | null)[] {
+  const generate = d.generate
+    ? opt(icon("generator"), t("inlineGenerate"), d.suggested ?? t("inlineGenerateSub"), fire({ type: "inlineGenerate", nonce }), [t("inlineGenerate"), d.suggested].filter(Boolean).join(", "))
+    : null;
+  // The password it fills, in the type that tells 0 from O; the row's name stays "Use a strong password".
+  if (d.suggested) generate?.querySelector(".sub")?.classList.add("mono");
+  return [
+    generate,
+    d.username ? opt(icon("user"), t("inlinePrivateUsername"), d.username, fire({ type: "inlineUsername", nonce }), `${t("inlinePrivateUsername")}, ${d.username}`) : null,
+    d.create ? opt(icon("plus"), t("createAccount"), t("appName"), () => void ask({ type: "inlineNewLogin", nonce })) : null,
+    d.alias ? opt(icon("mail"), t("inlineAlias"), t("appName"), fire({ type: "inlineAlias", nonce })) : null,
+  ];
 }
 
 async function render() {
   const r = await ask<MenuData>({ type: "inlineList", nonce });
-  if (!r.ok) return app.replaceChildren(h("div", { class: "note", role: "alert" }, icon("error"), r.error));
+  if (!r.ok) return showErr(r.error);
   const d = r.data;
   if (d.locked)
     return app.replaceChildren(h("div", { class: "group" }, row(icon("lock"), t("unlockToFill"), t("appName"), () => void ask({ type: "inlineOpen", nonce }))));
-  // A website waiting on a conditional passkey request: list each matching passkey for 1-click sign-in.
-  const passkeys = (d.passkeys ?? []).map((c) => {
-    const who = c.userName || c.name || t("passkeySignInTitle");
-    const sub = c.name && c.userName ? `${t("passkeySignInTitle")} · ${c.name}` : t("passkeySignInTitle");
-    const label = [t("passkeySignInTitle"), who, c.userName && c.name && c.name !== c.userName ? c.name : ""].filter(Boolean).join(", ");
-    return row(
-      icon("fingerprint"),
-      who,
-      sub,
-      async () => {
-        const p = await ask({ type: "inlinePasskey", nonce, itemId: c.itemId, credentialId: c.credentialId });
-        if (!p.ok) app.replaceChildren(h("div", { class: "note", role: "alert" }, icon("error"), p.error));
-      },
-      label,
-      "option",
-    );
-  });
-  if (d.morePasskeys) {
-    passkeys.push(
-      row(
-        icon("fingerprint"),
-        t("passkeySignInTitle"),
-        t("appName"),
-        async () => {
-          const p = await ask({ type: "inlinePasskey", nonce });
-          if (!p.ok) app.replaceChildren(h("div", { class: "note", role: "alert" }, icon("error"), p.error));
-        },
-        t("passkeySignInTitle"),
-        "option",
-      ),
-    );
-  }
-  const create = d.create ? row(icon("plus"), t("createAccount"), t("appName"), () => void ask({ type: "inlineNewLogin", nonce }), t("createAccount"), "option") : null;
-  const generate = d.generate
-    ? row(icon("generator"), t("inlineGenerate"), d.suggested ?? t("inlineGenerateSub"), async () => {
-        const r = await ask({ type: "inlineGenerate", nonce });
-        if (!r.ok) app.replaceChildren(h("div", { class: "note", role: "alert" }, icon("error"), r.error));
-      }, [t("inlineGenerate"), d.suggested].filter(Boolean).join(", "), "option") // the label replaces the text: it says what fills
-    : null;
-  // The password it fills, in the type that tells 0 from O; the row's name stays "Use a strong password".
-  if (d.suggested) generate?.querySelector(".sub")?.classList.add("mono");
-  const privateName = d.username
-    ? row(icon("user"), t("inlinePrivateUsername"), d.username, async () => {
-        const r = await ask({ type: "inlineUsername", nonce });
-        if (!r.ok) app.replaceChildren(h("div", { class: "note", role: "alert" }, icon("error"), r.error));
-      }, `${t("inlinePrivateUsername")}, ${d.username}`, "option")
-    : null;
-  const alias = d.alias
-    ? row(icon("mail"), t("inlineAlias"), t("appName"), async () => {
-        const r = await ask({ type: "inlineAlias", nonce });
-        if (!r.ok) app.replaceChildren(h("div", { class: "note", role: "alert" }, icon("error"), r.error));
-      }, t("inlineAlias"), "option")
-    : null;
   app.replaceChildren(
     h(
       "div",
       { class: "group", role: "listbox", "aria-label": t("appName") },
-      ...passkeys,
-      generate,
-      privateName,
-      create,
-      alias,
+      ...passkeyRows(d),
+      ...actionRows(d),
       ...d.items.map((i) => {
         const name = i.name || t("untitled");
         // Logins lead with the account, as Chrome's dropdown does; the item name says where it is from.
         const [title, sub] = d.kind === "login" && i.sub ? [i.sub, name] : [name, i.sub];
-        return row(tile("", i.type), title, sub, async () => {
-          const f = await ask({ type: "inlineFill", id: i.id, nonce });
-          if (!f.ok) app.replaceChildren(h("div", { class: "note", role: "alert" }, icon("error"), f.error));
-        }, [title, sub].filter(Boolean).join(", "), "option"); // the visible text is the name (WCAG 2.5.3)
+        return opt(tile("", i.type), title, sub, fire({ type: "inlineFill", id: i.id, nonce }), [title, sub].filter(Boolean).join(", "));
       }),
     ),
     // Pinned under the list, like Chrome's "Manage passwords…": the frame height counts it (content.ts).
@@ -114,8 +97,9 @@ addEventListener("focusin", () => {
 });
 addEventListener("keydown", (e) => {
   const list = rows();
-  const at = list.indexOf(document.activeElement as HTMLElement);
-  const next = e.key === "Escape" ? -1 : ({ ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: list.length - 1 } as Record<string, number>)[e.key];
+  const at = document.activeElement instanceof HTMLElement ? list.indexOf(document.activeElement) : -1;
+  const moves: Record<string, number> = { Escape: -1, ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: list.length - 1 };
+  const next = moves[e.key];
   if (next === undefined) return;
   e.preventDefault();
   if (next < 0) return parent.postMessage("warren:back", "*");

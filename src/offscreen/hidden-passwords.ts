@@ -9,7 +9,10 @@ export const hidesPasswords = (item: Json | undefined): boolean => !!item && ci(
 
 const HIDDEN_FIELD = 1;
 const isHidden = (f: unknown) => Number(ci(f, "type")) === HIDDEN_FIELD;
-const fieldsOf = (item: Json): unknown[] => (Array.isArray(ci(item, "fields")) ? (ci(item, "fields") as unknown[]) : []);
+const fieldsOf = (item: Json): unknown[] => {
+  const fields = ci(item, "fields");
+  return Array.isArray(fields) ? fields : [];
+};
 
 /** A copy of `item` without its password, hidden fields and password history when it hides them. */
 export function withoutHiddenPasswords(item: Json): Json {

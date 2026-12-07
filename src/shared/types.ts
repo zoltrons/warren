@@ -1,0 +1,97 @@
+// Shared domain types & strict discriminated unions for state, vault summaries, passkeys, and inline UI.
+import type { ClearClipboardDelay, EXPORT_FORMATS } from "./constants.ts";
+
+export type ExportFormat = (typeof EXPORT_FORMATS)[number];
+export type SignupUsernames = "private" | "usual" | "off";
+export type FieldKind = "login" | "card" | "identity";
+export type Phase = "setup" | "loggedOut" | "twoFactor" | "deviceLogin" | "locked" | "unlocked";
+
+export interface LoginRequest { id: string; fingerprint: string; device: string; ip: string; createdAt: number; }
+export interface TwoFactorChallenge { providers: number[]; emailHint?: string; webauthn?: string; duo?: { provider: number; url: string }; }
+
+export interface Settings {
+  autoLockMinutes: number;
+  timeoutAction: "lock" | "logout";
+  lockOnSystemLock: boolean;
+  inlineMenu: boolean;
+  savePrompt: boolean;
+  neverSave: string[];
+  blocked: string[];
+  defaultManager: boolean;
+  favicons: boolean;
+  autoCopyTotp: boolean;
+  defaultUriMatch: number;
+  clearClipboardDelay: ClearClipboardDelay;
+  autofillOnPageLoad: boolean;
+  autofillOnPageLoadDefault: boolean;
+  autosubmit: boolean;
+  inlineMenuCards: boolean;
+  inlineMenuIdentities: boolean;
+  signupUsernames: SignupUsernames;
+  contextMenu: boolean;
+  showCardsOnTab: boolean;
+  showIdentitiesOnTab: boolean;
+  quickActionMenus: boolean;
+  badgeCounter: boolean;
+}
+
+interface StateBase {
+  serverUrl?: string;
+  serverVersion?: string;
+  syncedAt?: number;
+  ssoError?: string;
+  settings: Settings;
+}
+interface AccountState extends StateBase {
+  email: string;
+  weakKdf: boolean;
+  pinSet: boolean;
+  pinUnlock: boolean;
+  biometric?: { credentialId: string; prfSalt: string };
+  loginRequests?: number;
+}
+export type State =
+  | (StateBase & { phase: "setup" })
+  | (StateBase & { phase: "loggedOut" })
+  | (StateBase & { phase: "twoFactor"; email: string; twoFactor: TwoFactorChallenge })
+  | (StateBase & { phase: "deviceLogin"; email: string; fingerprint: string })
+  | (AccountState & { phase: "locked" })
+  | (AccountState & { phase: "unlocked" });
+
+export interface VaultItem {
+  id: string; type: number; name: string; sub: string; uris: string[]; folderId?: string;
+  favorite: boolean; readOnly: boolean; hasTotp: boolean; noPassword?: boolean; hasPasskey?: boolean;
+  reused?: number; weak?: boolean; hidesPassword?: boolean; reprompt?: boolean;
+  autofillOnPageLoad?: boolean; revisionDate?: number; creationDate?: number; brand?: string;
+  failed?: boolean; regexOnly?: true;
+}
+
+export interface PageMatches { tabId?: number; host?: string; origin?: string; items: VaultItem[]; }
+export interface Folder { id: string; name: string; }
+export interface Collection extends Folder { organizationId: string; readOnly: boolean; myItems?: true; }
+export interface BreachResults { unconfigured?: true; stopped?: true; results: { email: string; names: string[] }[]; }
+export interface SecurityReport { reused: string[]; weak: string[]; insecure: string[]; noTotp: string[]; prefixes: string[]; }
+export interface VaultList {
+  items: VaultItem[]; folders: Folder[]; trash: VaultItem[]; archive: VaultItem[];
+  organizations?: Folder[]; collections?: Collection[]; syncedAt?: number;
+  opened?: Record<string, { n: number; at: number }>;
+}
+export interface HistoryEntry { date: number; value: string; }
+export interface PasskeyCandidate { itemId: string; name: string; userName: string; credentialId: string; replaces?: boolean; }
+export interface PasskeyPrompt { kind: "create" | "get"; origin: string; rpId: string; rpName?: string; userName?: string; candidates: PasskeyCandidate[]; others?: number; }
+export interface SendItem { id: string; type: number; name: string; link: string; deletionDate: string; hasPassword: boolean; disabled: boolean; accessCount: number; maxAccessCount?: number; failed?: boolean; }
+
+export type ErrorCode =
+  | "invalid" | "network" | "alias" | "badServer" | "badCredentials" | "badTwoFactor" | "wrongPassword"
+  | "badBiometric" | "reprompt" | "sessionExpired" | "wrongPhase" | "conflict" | "stale";
+export type Response<T = State> = { ok: true; data: T } | { ok: false; error: string; code?: ErrorCode };
+
+export interface MenuItem { id: string; type: number; name: string; sub: string; }
+export interface MenuData {
+  kind: FieldKind; locked: boolean; items: MenuItem[]; passkeys?: PasskeyCandidate[]; morePasskeys?: boolean;
+  create: boolean; alias: boolean; generate: boolean; suggested?: string; username?: string;
+}
+export interface BarInfo {
+  kind: "add" | "update" | "locked"; host: string; username: string;
+  choices?: { id: string; name: string; sub: string }[]; generated?: true; usernames?: string[]; addUsername?: true;
+}

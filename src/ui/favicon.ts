@@ -14,14 +14,15 @@ export interface Favicon {
 export function toneOf(px: Uint8ClampedArray): Tone {
   let drawn = 0;
   let sum = 0;
-  for (let i = 0; i < px.length; i += 4) {
-    if (px[i + 3]! < 128) continue;
+  for (let i = 0; i + 3 < px.length; i += 4) {
+    if ((px[i + 3] ?? 0) < 128) continue;
     drawn++;
-    sum += (0.2126 * px[i]! + 0.7152 * px[i + 1]! + 0.0722 * px[i + 2]!) / 255;
+    sum += (0.2126 * (px[i] ?? 0) + 0.7152 * (px[i + 1] ?? 0) + 0.0722 * (px[i + 2] ?? 0)) / 255;
   }
   if (!drawn || drawn > 0.9 * (px.length / 4)) return "";
   const avg = sum / drawn;
-  return avg < 0.25 ? "tone-dark" : avg > 0.8 ? "tone-light" : "";
+  if (avg < 0.25) return "tone-dark";
+  return avg > 0.8 ? "tone-light" : "";
 }
 
 const done = new Map<string, Favicon | null>();
@@ -46,9 +47,11 @@ export function loadFavicon(src: string): Promise<Favicon | null> {
       let tone: Tone = "";
       try {
         const bmp = await createImageBitmap(blob, { resizeWidth: 16, resizeHeight: 16 });
-        const c = new OffscreenCanvas(16, 16).getContext("2d")!;
-        c.drawImage(bmp, 0, 0);
-        tone = toneOf(c.getImageData(0, 0, 16, 16).data);
+        const c = new OffscreenCanvas(16, 16).getContext("2d");
+        if (c) {
+          c.drawImage(bmp, 0, 0);
+          tone = toneOf(c.getImageData(0, 0, 16, 16).data);
+        }
       } catch {
         /* undecodable here (e.g. some .ico): shown as is, without a plate */
       }

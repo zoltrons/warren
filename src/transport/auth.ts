@@ -1,7 +1,7 @@
 // Identity endpoints (mirrors vaultwarden src/api/identity.rs, see upstream-map.yaml).
 import { CLIENT_NAME, DEVICE_NAME, DEVICE_TYPE, TWO_FACTOR } from "../shared/constants.ts";
 import type { KdfParams, TwoFactorChallenge } from "../shared/messages.ts";
-import { arr, bool, ci, literal, num, obj, opt, parse, record, str, u32 } from "../shared/validate.ts";
+import { arr, asObject, bool, ci, literal, num, obj, opt, parse, record, str, u32 } from "../shared/validate.ts";
 import { ApiError, call } from "./http.ts";
 
 // PBKDF2 or Argon2id, and whole numbers the crypto core's u32 parameters hold: anything else is refused here,
@@ -77,6 +77,14 @@ export class TwoFactorRequired extends Error {
   }
 }
 
+function duoChallenge(ids: number[], p2: unknown): { provider: number; url: string } | undefined {
+  for (const provider of [TWO_FACTOR.Duo, TWO_FACTOR.OrganizationDuo]) {
+    const url = ids.includes(provider) ? ci(ci(p2, String(provider)), "AuthUrl") : undefined;
+    if (typeof url === "string") return { provider, url };
+  }
+  return undefined;
+}
+
 /** Recognizes Vaultwarden's 400 `{"error":"invalid_grant","TwoFactorProviders":[...]}` body. */
 export function parseTwoFactorChallenge(body: unknown): TwoFactorChallenge | undefined {
   const providers = ci(body, "TwoFactorProviders");
@@ -86,15 +94,14 @@ export function parseTwoFactorChallenge(body: unknown): TwoFactorChallenge | und
   // errors, and treating those as 2FA would show a dead-end screen instead of "wrong password".
   if (!ids.length) return undefined;
   const p2 = ci(body, "TwoFactorProviders2");
-  const emailInfo = ci(p2, String(TWO_FACTOR.Email));
-  const emailHint = ci(emailInfo, "Email");
+  const emailHint = ci(ci(p2, String(TWO_FACTOR.Email)), "Email");
   const webauthn = ci(p2, String(TWO_FACTOR.WebAuthn));
-  const duoProvider = [TWO_FACTOR.Duo, TWO_FACTOR.OrganizationDuo].find((p) => ids.includes(p) && typeof ci(ci(p2, String(p)), "AuthUrl") === "string");
+  const duo = duoChallenge(ids, p2);
   return {
     providers: ids,
     ...(typeof emailHint === "string" ? { emailHint } : {}),
     ...(webauthn && typeof webauthn === "object" ? { webauthn: JSON.stringify(webauthn) } : {}),
-    ...(duoProvider !== undefined ? { duo: { provider: duoProvider, url: ci(ci(p2, String(duoProvider)), "AuthUrl") as string } } : {}),
+    ...(duo ? { duo } : {}),
   };
 }
 
@@ -116,14 +123,14 @@ const deviceForm = (deviceId: string) => ({
 });
 
 export async function passwordToken(base: string, g: PasswordGrant): Promise<TokenResponse> {
-  const form: Record<string, string> = { grant_type: "password", username: g.email, password: g.authHash, ...deviceForm(g.deviceId) };
-  if (g.twoFactor) {
-    form.twoFactorProvider = String(g.twoFactor.provider);
-    form.twoFactorToken = g.twoFactor.token;
-    form.twoFactorRemember = g.twoFactor.remember ? "1" : "0";
-  }
-  if (g.authRequest) form.authRequest = g.authRequest;
-  return grant(base, form);
+  return grant(base, {
+    grant_type: "password",
+    username: g.email,
+    password: g.authHash,
+    ...deviceForm(g.deviceId),
+    ...(g.twoFactor ? { twoFactorProvider: String(g.twoFactor.provider), twoFactorToken: g.twoFactor.token, twoFactorRemember: g.twoFactor.remember ? "1" : "0" } : {}),
+    ...(g.authRequest ? { authRequest: g.authRequest } : {}),
+  });
 }
 
 /** SSO: redeems the code Vaultwarden handed to `redirectUri` (PKCE). */
@@ -151,8 +158,10 @@ export async function passkeyToken(base: string, token: string, deviceResponse: 
 const loginPasskey = obj({ id: str, name: str, prfStatus: num });
 export type LoginPasskeyInfo = ReturnType<typeof loginPasskey>;
 
+const loginPasskeysResponse = obj({ data: arr(loginPasskey) });
+
 export async function loginPasskeys(base: string, token: string): Promise<LoginPasskeyInfo[]> {
-  return parse(obj({ data: arr(loginPasskey) }), await call(base, "GET", "/api/webauthn", { token })).data;
+  return parse(loginPasskeysResponse, await call(base, "GET", "/api/webauthn", { token })).data;
 }
 
 export async function loginPasskeyCreateOptions(base: string, token: string, masterPasswordHash: string): Promise<PasskeyOptions> {
@@ -214,7 +223,7 @@ export function jwtClaim(token: string, name: string): string | undefined {
     const part = token.split(".")[1];
     if (!part) return undefined;
     const json = new TextDecoder().decode(Uint8Array.fromBase64(part, { alphabet: "base64url" }));
-    const v = (JSON.parse(json) as Record<string, unknown>)[name];
+    const v = asObject(JSON.parse(json))?.[name];
     return typeof v === "string" ? v : undefined;
   } catch {
     return undefined;
@@ -247,8 +256,10 @@ export async function authRequestStatus(base: string, id: string, accessCode: st
   return parse(authRequestResponse, await call(base, "GET", `/api/auth-requests/${encodeURIComponent(id)}/response?${q}`));
 }
 
+const authRequestsResponse = obj({ data: arr(authRequestResponse) });
+
 export async function pendingAuthRequests(base: string, token: string): Promise<AuthRequest[]> {
-  return parse(obj({ data: arr(authRequestResponse) }), await call(base, "GET", "/api/auth-requests/pending", { token })).data;
+  return parse(authRequestsResponse, await call(base, "GET", "/api/auth-requests/pending", { token })).data;
 }
 
 export async function getAuthRequest(base: string, token: string, id: string): Promise<AuthRequest> {

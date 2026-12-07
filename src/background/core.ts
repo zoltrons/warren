@@ -1,5 +1,7 @@
 // Service-worker side of the offscreen crypto host.
-import { type CoreRequest, type CoreResult, OFFSCREEN_TARGET } from "../shared/messages.ts";
+import { type CoreRequest, OFFSCREEN_TARGET } from "../shared/messages.ts";
+
+type WireResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
 const OFFSCREEN_URL = "offscreen.html";
 let creating: Promise<void> | undefined;
@@ -14,7 +16,7 @@ async function ensureOffscreen(): Promise<void> {
       url: OFFSCREEN_URL,
       reasons: [chrome.offscreen.Reason.WORKERS, chrome.offscreen.Reason.CLIPBOARD],
       justification:
-        "Runs the vault crypto (WebAssembly) in a dedicated worker that holds the unlocked keys, and clears copied passwords from the clipboard.",
+        "Runs the vault crypto (WebAssembly) in a dedicated worker holding the unlocked keys, and clears copied passwords from the clipboard.",
     });
   })()
     // A caller that checked before another's creation finished tries again; the document being there is success.
@@ -42,10 +44,10 @@ export async function coreCall<T>(req: CoreRequest, guard?: () => void): Promise
   try {
     await ensureOffscreen();
     guard?.();
-    const r = (await chrome.runtime.sendMessage({ target: OFFSCREEN_TARGET, req })) as CoreResult | undefined;
+    const r = await chrome.runtime.sendMessage<unknown, WireResult<T> | undefined>({ target: OFFSCREEN_TARGET, req });
     if (!r) throw new Error("offscreen document did not answer");
     if (!r.ok) throw new CoreError(r.error);
-    return r.value as T;
+    return r.value;
   } finally {
     coreInflight--;
   }
@@ -55,7 +57,7 @@ export class CoreError extends Error {
   override name = "CoreError";
 }
 
-/** Drops all key material: terminates the worker and closes the offscreen document. */
+/** Drops all key material immediately: terminates the crypto worker (even mid-Argon2id) and closes the offscreen document. */
 export async function coreShutdown(): Promise<void> {
   if (!(await chrome.offscreen.hasDocument())) return;
   try {

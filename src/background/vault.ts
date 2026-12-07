@@ -28,10 +28,9 @@ import {
   getSend as apiGetSend,
   updateSend,
   uploadSendFile,
-  verifyPassword,
 } from "../transport/vault.ts";
 import { ApiError } from "../transport/http.ts";
-import { ci } from "../shared/validate.ts";
+import { asObject, asString, ci } from "../shared/validate.ts";
 import { auth, requireServer, UserError, verifyMasterPassword } from "./account.ts";
 import { msg } from "./errors.ts";
 import { coreAlive, coreCall, coreCalls, coreGeneration, coreInflight } from "./core.ts";
@@ -64,15 +63,15 @@ let commits: Promise<unknown> = Promise.resolve();
  * Every write to the vault cache and the worker's copy, one at a time and only in the session (`epoch`) it began
  * in: a read-then-write must not drop another write, and a lock or another account must not get it.
  */
-function commit(epoch: number, run: (cache: VaultCache | undefined) => Promise<unknown>): Promise<void> {
-  const step = async () => {
+function commit<T>(epoch: number, run: (cache: VaultCache | undefined) => Promise<T>): Promise<T> {
+  const step = async (): Promise<T> => {
     const cache = await getLocal("vault");
     assertEpoch(epoch);
-    await run(cache);
+    return run(cache);
   };
   const done = commits.then(step, step);
   commits = done.catch(() => undefined);
-  return done.then(() => undefined);
+  return done;
 }
 
 /**
@@ -102,16 +101,15 @@ export async function sync(force: boolean): Promise<boolean> {
     return false;
   }
   const r = await fullSync(base, token);
-  const orgKeys = Object.fromEntries((r.profile.organizations ?? []).filter((o) => o.key).map((o) => [o.id, o.key!]));
+  const orgKeys = Object.fromEntries((r.profile.organizations ?? []).flatMap((o) => (o.key ? [[o.id, o.key]] : [])));
   // shortcut: whole vault in one storage.local key (no quota: unlimitedStorage); move to IndexedDB if one set() of it gets slow.
   const orgs = (r.profile.organizations ?? []).map((o) => ({ id: o.id, name: o.name ?? "" }));
   const next: VaultCache = { revision, ciphers: r.ciphers, folders: r.folders, sends: r.sends ?? [], orgKeys, collections: r.collections ?? [], orgs };
-  let again = false;
-  await commit(epoch, async () => {
+  const again = await commit(epoch, async () => {
     // A change of ours was answered while this was out, and this answer may predate it: ask again, never undo it.
-    if (changes !== seen) return void (again = true);
+    if (changes !== seen) return true;
     // A sync that began after this one was stored already: its answer is the newer one.
-    if (ticket < syncStored) return;
+    if (ticket < syncStored) return false;
     syncStored = ticket;
     await chrome.storage.local.set({ vault: next, syncedAt: Date.now() });
     // Locked, the worker cannot load (no key) and the next unlock does. Unlocked, a failed load must not leave the
@@ -120,10 +118,11 @@ export async function sync(force: boolean): Promise<boolean> {
       if (epoch === lockEpoch() && (await isUnlocked())) await setLocal("vault", { ...next, revision: 0 });
       throw e;
     });
+    return false;
   });
   if (again) return sync(true);
   // Forget fill and open stamps of items that no longer exist. Sync also runs locked (no key): skip then.
-  const ids = new Set(r.ciphers.map((c) => (c as { id?: unknown }).id));
+  const ids = new Set(r.ciphers.map((c) => asObject(c)?.id));
   const keep = <T>(m: Record<string, T>) => Object.fromEntries(Object.entries(m).filter(([id]) => ids.has(id)));
   if (await isUnlocked()) await updatePrivate((d) => ((d.lastUsed = keep(d.lastUsed)), (d.opened = keep(d.opened)))).catch(() => undefined);
   return true;
@@ -211,7 +210,7 @@ export async function putCipher(enc: Record<string, unknown>, guard?: () => void
   changes++;
   await refreshAfter(
     commit(epoch, async (cache) => {
-      if (cache) await setLocal("vault", { ...cache, ciphers: [...cache.ciphers.filter((c) => (c as { id?: unknown }).id !== saved.id), saved] });
+      if (cache) await setLocal("vault", { ...cache, ciphers: [...cache.ciphers.filter((c) => asObject(c)?.id !== saved.id), saved] });
       await coreCall({ op: "upsertCipher", cipher: saved }, () => assertEpoch(epoch));
     }),
   );
@@ -255,14 +254,18 @@ export async function saveFolder(name: string, id?: string): Promise<VaultList> 
   const epoch = lockEpoch();
   // Folder names are encrypted with the user key, like a personal cipher name.
   const [enc] = await coreCall<string[]>({ op: "encryptText", values: [name] });
-  return thenSync((b, t) => apiSaveFolder(b, t, enc!, id), epoch);
+  if (!enc) throw new Error("folder name could not be encrypted");
+  return thenSync((b, t) => apiSaveFolder(b, t, enc, id), epoch);
 }
 
 /** Arms the clipboard clear according to the user's "Clear clipboard" setting (never = cancel). */
 export async function scheduleClipboardClear(hash: string): Promise<void> {
   const { clearClipboardDelay } = await getSettings();
-  const ms = CLEAR_CLIPBOARD_MS[clearClipboardDelay] ?? CLEAR_CLIPBOARD_MS.oneMinute;
-  if (!ms) return void (await chrome.alarms.clear(CLIPBOARD_ALARM));
+  const ms = CLEAR_CLIPBOARD_MS[clearClipboardDelay];
+  if (!ms) {
+    await chrome.alarms.clear(CLIPBOARD_ALARM);
+    return;
+  }
   await updateSession({ clipboardHash: hash });
   await chrome.alarms.create(CLIPBOARD_ALARM, { delayInMinutes: ms / 60_000 });
 }
@@ -321,7 +324,7 @@ export async function importVault(text: string, password?: string): Promise<{ im
   if (!account?.userId) throw new UserError("sessionExpired", msg("errPleaseLogInAgain"));
   await ensureLoaded();
   const r = await coreCall<{ ciphers: Record<string, unknown>[]; folders: unknown[]; folderRelationships: unknown[]; skipped: number; longNotes: { index: number; name: string }[] }>({ op: "prepareImport", text, ...(password ? { password } : {}) }).catch((e: unknown) => {
-    throw new UserError("invalid", (e as Error).message);
+    throw new UserError("invalid", e instanceof Error ? e.message : String(e));
   });
   if (!r.ciphers.length) throw new UserError("invalid", msg("errNothingToImport"));
   const ciphers = r.ciphers.map((c) => ({ ...c, encryptedFor: account.userId }));
@@ -390,7 +393,8 @@ export async function generatorHistory(): Promise<HistoryEntry[]> {
 
 export async function addGeneratorHistory(value: string): Promise<null> {
   const [enc] = await seal([value], BLOCK.secret);
-  await setLocal("genHistory", [{ date: Date.now(), value: enc! }, ...((await getLocal("genHistory")) ?? [])].slice(0, HISTORY_MAX));
+  if (!enc) throw new Error("generator history could not be encrypted");
+  await setLocal("genHistory", [{ date: Date.now(), value: enc }, ...((await getLocal("genHistory")) ?? [])].slice(0, HISTORY_MAX));
   return null;
 }
 
@@ -420,58 +424,64 @@ function cacheSends(epoch: number, update: (sends: unknown[]) => unknown[], work
   );
 }
 
-/** Creates a text send, or a file send when `file` is given (content base64); a send with an id is edited. */
+async function editSend(conn: { base: string; token: string }, id: string, send: Json, removePassword: boolean, epoch: number): Promise<void> {
+  // Its access (password, emails) as the server has it now: a stale cache would send another authType and clear it.
+  const current = await apiGetSend(conn.base, conn.token, id);
+  // Another app switched it to email codes: a password (new or removed) would drop the recipient list.
+  if (ci(current, "authType") === 0 && (removePassword || asString(ci(send, "password"))))
+    throw new UserError("invalid", msg("errSendAccessChanged"));
+  assertEpoch(epoch);
+  // One worker op takes it and merges the edit: a sync landing in between can't put an older copy back.
+  const enc = await coreCall<Json>({ op: "prepareSend", send, current, ...(removePassword ? { open: true } : {}) });
+  assertEpoch(epoch);
+  let saved = await updateSend(conn.base, conn.token, id, enc);
+  const cache = (sent: Json) => cacheSends(epoch, (s) => s.map((x) => (asObject(x)?.id === sent.id ? sent : x)), { op: "upsertSend", send: sent });
+  if (removePassword && ci(saved, "password")) {
+    assertEpoch(epoch);
+    const edited = saved;
+    // The edit is saved: the cache takes it even when the removal is refused.
+    saved = await apiRemoveSendPassword(conn.base, conn.token, id).catch(async (e: unknown) => {
+      await cache(edited);
+      throw e;
+    });
+  }
+  await cache(saved);
+}
+
+async function createNewSend(conn: { base: string; token: string }, send: Json, file: { name: string; data: string } | undefined, epoch: number): Promise<void> {
+  let saved: Json;
+  if (file) {
+    if ((file.data.length * 3) / 4 > MAX_SEND_FILE_BYTES) throw new UserError("invalid", msg("errTheFileIsTooLarge"));
+    const enc = await coreCall<Json>({ op: "prepareSend", send: { ...send, type: 1, text: undefined, file: { fileName: file.name } } });
+    const body = Uint8Array.fromBase64(await coreCall<string>({ op: "encryptSendFile", key: asString(enc.key), data: file.data }));
+    assertEpoch(epoch);
+    saved = await createFileSend(conn.base, conn.token, { ...enc, fileLength: body.length });
+    const f = asObject(saved.file);
+    const sendId = asString(saved.id);
+    // Without its file the send is useless to a recipient: remove it again if the upload fails.
+    await uploadSendFile(conn.base, conn.token, sendId, asString(f?.id), asString(f?.fileName), body).catch(async (e: unknown) => {
+      await apiDeleteSend(conn.base, conn.token, sendId).catch(() => undefined);
+      throw e;
+    });
+  } else {
+    const enc = await coreCall<Json>({ op: "prepareSend", send: { ...send, type: 0 } });
+    assertEpoch(epoch);
+    saved = await createSend(conn.base, conn.token, enc);
+  }
+  await cacheSends(epoch, (s) => [...s, saved], { op: "upsertSend", send: saved });
+}
+
 /**
+ * Creates a text send, or a file send when `file` is given (content base64); a send with an id is edited.
  * `removePassword` (an edit): the save drops the access password too, in the same PUT (authType 2), which the next
  * Vaultwarden applies; an older one (1.37.5 also answers with authType but ignores it on a write) keeps the password,
  * so its remove-password route follows. The edit goes first: a send being disabled is never open in between.
  */
 export async function saveSend(send: Json, file?: { name: string; data: string }, removePassword = false): Promise<SendItem[]> {
   const epoch = lockEpoch();
-  const { base, token } = await auth();
-  let saved: Json;
-  if (typeof send.id === "string") {
-    // Its access (password, emails) as the server has it now: a stale cache would send another authType and clear it.
-    const current = await apiGetSend(base, token, send.id);
-    // Another app switched it to email codes: a password (new or removed) would drop the recipient list.
-    if (ci(current, "authType") === 0 && (removePassword || String(ci(send, "password") ?? "")))
-      throw new UserError("invalid", msg("errSendAccessChanged"));
-    assertEpoch(epoch);
-    // One worker op takes it and merges the edit: a sync landing in between can't put an older copy back.
-    const enc = await coreCall<Json>({ op: "prepareSend", send, current, ...(removePassword ? { open: true } : {}) });
-    assertEpoch(epoch);
-    saved = await updateSend(base, token, send.id, enc);
-    const cache = (sent: Json) => cacheSends(epoch, (s) => s.map((x) => ((x as Json).id === sent.id ? sent : x)), { op: "upsertSend", send: sent });
-    if (removePassword && ci(saved, "password")) {
-      assertEpoch(epoch);
-      const edited = saved;
-      // The edit is saved: the cache takes it even when the removal is refused.
-      saved = await apiRemoveSendPassword(base, token, send.id).catch(async (e: unknown) => {
-        await cache(edited);
-        throw e;
-      });
-    }
-    await cache(saved);
-    return sendList();
-  }
-  if (file) {
-    if ((file.data.length * 3) / 4 > MAX_SEND_FILE_BYTES) throw new UserError("invalid", msg("errTheFileIsTooLarge"));
-    const enc = await coreCall<Json>({ op: "prepareSend", send: { ...send, type: 1, text: undefined, file: { fileName: file.name } } });
-    const body = Uint8Array.fromBase64(await coreCall<string>({ op: "encryptSendFile", key: String(enc.key), data: file.data }));
-    assertEpoch(epoch);
-    saved = await createFileSend(base, token, { ...enc, fileLength: body.length });
-    const f = saved.file as Json | undefined;
-    // Without its file the send is useless to a recipient: remove it again if the upload fails.
-    await uploadSendFile(base, token, String(saved.id), String(f?.id), String(f?.fileName), body).catch(async (e: unknown) => {
-      await apiDeleteSend(base, token, String(saved.id)).catch(() => undefined);
-      throw e;
-    });
-  } else {
-    const enc = await coreCall<Json>({ op: "prepareSend", send: { ...send, type: 0 } });
-    assertEpoch(epoch);
-    saved = await createSend(base, token, enc);
-  }
-  await cacheSends(epoch, (s) => [...s, saved], { op: "upsertSend", send: saved });
+  const conn = await auth();
+  if (typeof send.id === "string") await editSend(conn, send.id, send, removePassword, epoch);
+  else await createNewSend(conn, send, file, epoch);
   return sendList();
 }
 
@@ -480,7 +490,7 @@ export async function deleteSend(id: string): Promise<SendItem[]> {
   const { base, token } = await auth();
   assertEpoch(epoch);
   await apiDeleteSend(base, token, id);
-  await cacheSends(epoch, (s) => s.filter((x) => (x as { id?: unknown }).id !== id), { op: "removeSend", id });
+  await cacheSends(epoch, (s) => s.filter((x) => asObject(x)?.id !== id), { op: "removeSend", id });
   return sendList();
 }
 

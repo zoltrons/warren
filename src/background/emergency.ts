@@ -65,7 +65,7 @@ export const emergencyItem = (id: string, itemId: string) => coreCall<Record<str
 
 /** Grantee: a new master password for the grantor's account. The server picks the KDF, so it gets the same floor as a login. */
 export async function emergencyTakeover(id: string, password: string): Promise<void> {
-  if ([...password].length < 12) throw new UserError("invalid", msg("errMasterPasswordTooShort"));
+  if (Array.from(password).length < 12) throw new UserError("invalid", msg("errMasterPasswordTooShort"));
   const owner = ownerEpoch();
   const { base, token } = await auth(owner);
   const grantor = (await api.grants(base, token)).granted.find((g) => g.id === id);

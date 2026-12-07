@@ -17,8 +17,8 @@ away from being silently undone, and several are covered by unit tests.
 | Popup / side panel | trusted | decrypted data while open |
 
 The only place keys and plaintext live is the crypto worker (`src/offscreen/worker.ts` + `vault.ts`).
-Locking terminates the worker, so the WASM memory that held Argon2id's 64+ MiB and the user key is
-freed rather than zeroed in place.
+Locking terminates the worker immediately (even mid-Argon2id) and closes the offscreen document, so the
+WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than zeroed in place.
 
 ## Invariants
 
@@ -44,13 +44,14 @@ freed rather than zeroed in place.
    field. A write also re-checks that its field is still on screen, so a field hidden after collection
    gets nothing; a hidden password of a two-step form is only recognised, never filled.
 
-   **The autofill engine is separate from the keys.** `crates/autofill-core` parses page-controlled text, so
-   it is its own WebAssembly module in the service worker, never in the offscreen worker. It receives field
-   details and the *names* of the values an item has (custom field names included, which also makes a
-   `regex=` name a pattern the engine runs: `regex-lite` has no backtracking), and answers with field ids and
-   those names; the worker substitutes the values afterwards. A frame's report contains no field value at all. Page details are
-   capped at the boundary (`parsePageDetails`, `shared/page-limits.ts`), also when they come back from
-   `chrome.scripting`, and a report the engine cannot use fills nothing.
+   **The autofill engine is separate from the keys.** `src/autofill/{clues,classify,plan,safe-regex}.ts` parses
+   page-controlled text in pure TypeScript inside the service worker, never in the offscreen worker. It
+   receives field details and the *names* of the values an item has (custom field names included, where `regex=`
+   patterns run through the non-backtracking, budget-capped linear-time Thompson NFA in `safe-regex.ts`), and
+   answers with field ids and those names; the service worker substitutes the values afterwards. A frame's report
+   contains no field value at all. Page details are capped at the boundary (`parsePageDetails`,
+   `shared/page-limits.ts`), also when they come back from `chrome.scripting`, and a report the engine cannot use
+   fills nothing.
 
    **"Pick from page" trusts nothing but a real click.** While it runs, content.js swallows the user's clicks in that
    tab, and only trusted events count; it ends on a pick, Escape, a lock, the popup opening again or after 2 minutes. The
@@ -64,8 +65,8 @@ freed rather than zeroed in place.
    it from outside, where the frame's own visibility checks cannot see it. A blocked host is compared without a
    trailing dot (`example.com.` is `example.com`, as for the URI matcher). "Submit after
    filling" is off by default, needs a fill the user asked for (never page load, never a lone code), goes to
-   one frame at most, and clicks only a submit button or one that says it logs in. Per-site recipes are compiled
-   in; nothing about autofill is downloaded. `data-warren-autofilled` tells a page that a field was filled, which it
+   one frame at most, and clicks only a submit button or one that says it logs in. Nothing about autofill is
+   downloaded. `data-warren-autofilled` tells a page that a field was filled, which it
    can see anyway from the value appearing.
 
 4. **An iframe of ours is not an authority.** `menu.html`/`bar.html` are web-accessible, so any site can
@@ -360,7 +361,7 @@ short on purpose. Either way the reason is given here or in Known gaps.
 | Transport Layer Security, Pinning | Meets | The browser validates certificates and Warren offers no bypass. Plain http works only on loopback (invariant 7), and the hybrid post-quantum TLS group is recommended (Cryptography direction rule 8). No pinning, as OWASP advises for anything but native apps: Warren does not control the self-hosted server's certificate. |
 | Secrets Management (in memory) | Partial | Keys and the decrypted vault live only in the crypto worker. Lock ends the worker, so its WASM memory is freed (Trust boundaries). JavaScript strings cannot be zeroed. A typed master password or an opened item stays in the popup's heap until garbage collection, but the popup drops it on lock (invariant 14). |
 | Logging, Error Handling | Meets | No telemetry and no remote logging. `console` gets error objects only, never tokens, keys or vault values. Server error texts shown to the user are cut to 500 characters (`errorMessage`), and an HTML error page is never shown. |
-| Input Validation | Meets | Allow-list validators at every boundary: unknown message types and choices are refused, and sizes and counts are capped (invariant 2, `page-limits.ts`). Response bodies are bounded (invariant 7). Regexes from page or vault data run on linear-time engines: `regex-lite` in the autofill engine, and `regexTest` in core-wasm for URI matching. |
+| Input Validation | Meets | Allow-list validators at every boundary: unknown message types and choices are refused, and sizes and counts are capped (invariant 2, `page-limits.ts`). Response bodies are bounded (invariant 7). Regexes from page or vault data run on linear-time engines: the budget-capped Thompson NFA in `src/autofill/safe-regex.ts` for custom fields, and `regexTest` in core-wasm for URI matching. |
 | Transaction Authorization | Meets | What the user approves is what happens. A popup fill names the tab and origin it showed (invariant 3). A device approval shows the fingerprint phrase of the key it wraps for (invariant 8c). Filling another site's login needs the "Fill anyway" dialog. Every grant is checked in the service worker, not in the UI. |
 | Third Party JavaScript, NPM Security | Meets | No remote scripts and no CDN. Nothing from npm is bundled: the npm packages are build tools only. `npm ci` with `ignore-scripts=true` (`.npmrc`), so no package's install script runs. Lockfiles, `npm audit`, and an SBOM with every release. |
 | Cross-Site Request Forgery | Meets | Server calls use a bearer token in the `Authorization` header and `credentials: "omit"`, so no cookie or ambient session can be ridden. |

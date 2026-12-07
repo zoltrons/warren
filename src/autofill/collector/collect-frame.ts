@@ -2,7 +2,7 @@
 // not part of it: nothing outside the page needs them to decide what a field is.
 import type { ButtonDetails, CollectedPageDetails, FieldDetails, FormDetails } from "../../shared/messages.ts";
 import { MAX_BUTTONS, MAX_DATA_ATTRS, MAX_FIELDS, MAX_FORM_TEXT, MAX_FORMS, MAX_PAGE_STRING } from "../../shared/page-limits.ts";
-import { blockPath, deepAll, deepFieldsAndButtons, type Field, hostOf, idOf, up } from "./shadow-dom.ts";
+import { blockPath, deepAll, deepFieldsAndButtons, type Field, hostOf, idOf, isField, up } from "./shadow-dom.ts";
 import { extractAriaLabel, extractExplicitLabels, walkDomForLabel } from "./tree-walker.ts";
 
 export type CollectMode = "ActiveFieldOnly" | "FullPage";
@@ -13,25 +13,36 @@ const TEXTISH_TYPES = new Set(["text", "tel", "number", ""]);
 const ZERO_CLIP_SHAPE = /^(?:circle\(\s*0(?:px|%)?\b|ellipse\(\s*0(?:px|%)?\b|polygon\(\s*(?:0(?:px|%)?\s+0(?:px|%)?\s*(?:,\s*)?)+\)|rect\(\s*0(?:px)?[\s,]+0(?:px)?[\s,]+0(?:px)?[\s,]+0(?:px)?\s*\))/i;
 const MASKED_SECURITY = new Set(["disc", "circle", "square"]);
 
+function parseInsetDim(tok: string | undefined, dim: number): number | undefined {
+  if (!tok) return undefined;
+  const m = /^(-?\d+(?:\.\d+)?)(px|%)?$/i.exec(tok);
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  return m[2] === "%" ? (n / 100) * dim : n;
+}
+
+function expandBox(parts: string[]): [string, string, string, string] | undefined {
+  const [a] = parts;
+  if (!a || parts.length > 4) return undefined;
+  const b = parts[1] ?? a;
+  return [a, b, parts[2] ?? a, parts[3] ?? b];
+}
+
+function isInsetClipped(raw: string, width: number, height: number): boolean {
+  const [head = ""] = raw.split(/\bround\b/i);
+  const box = expandBox(head.trim().split(/\s+/).filter(Boolean));
+  if (!box) return false;
+  const dims = [height, width, height, width];
+  const nums = box.map((tok, i) => parseInsetDim(tok, dims[i] ?? 0));
+  if (nums.some((v) => v === undefined)) return false;
+  return width - (nums[3] ?? 0) - (nums[1] ?? 0) < 1 || height - (nums[0] ?? 0) - (nums[2] ?? 0) < 1;
+}
+
 /** True when a CSS `clip-path` collapses the element's painted area to nothing (while keeping `inset(0)` visible). */
 function isClippedAway(clip: string, width: number, height: number): boolean {
   if (!clip || clip === "none") return false;
   const inset = /^inset\(\s*([^)]+)\)/i.exec(clip);
-  if (inset) {
-    const parts = inset[1]!.split(/\bround\b/i)[0]!.trim().split(/\s+/).filter(Boolean);
-    if (!parts.length || parts.length > 4) return false;
-    const [a, b = a, c = a, d = b] = parts;
-    const px = (tok: string, dim: number): number | undefined => {
-      const m = /^(-?\d+(?:\.\d+)?)(px|%)?$/i.exec(tok);
-      if (!m) return undefined;
-      const n = Number(m[1]);
-      return m[2] === "%" ? (n / 100) * dim : n;
-    };
-    const [t, r, bo, l] = [px(a!, height), px(b!, width), px(c!, height), px(d!, width)];
-    if (t === undefined || r === undefined || bo === undefined || l === undefined) return false;
-    return width - l - r < 1 || height - t - bo < 1;
-  }
-  return ZERO_CLIP_SHAPE.test(clip);
+  return inset?.[1] ? isInsetClipped(inset[1], width, height) : ZERO_CLIP_SHAPE.test(clip);
 }
 
 const cap = (s: string | null | undefined, max = MAX_PAGE_STRING) => (s ? s.slice(0, max) : undefined) || undefined;
@@ -57,6 +68,15 @@ const styleOf = (el: Element, cache?: Map<Element, CSSStyleDeclaration>): CSSSty
   return s;
 };
 
+const rectOf = (el: Element, cache?: Map<Element, DOMRect>): DOMRect => {
+  let r = cache?.get(el);
+  if (!r) {
+    r = el.getBoundingClientRect();
+    cache?.set(el, r);
+  }
+  return r;
+};
+
 /**
  * What of `r` is left after the ancestors that hide their overflow: a normal-size input in a zero-size
  * `overflow: hidden` box is a decoy too. Scrolling boxes are not clips (the user can scroll the field in).
@@ -74,11 +94,7 @@ function visibleRect(el: Element, r: DOMRect, styles?: Map<Element, CSSStyleDecl
     const x = CLIPS.includes(s.overflowX);
     const y = CLIPS.includes(s.overflowY);
     if (x || y) {
-      let c = rects?.get(p);
-      if (!c) {
-        c = p.getBoundingClientRect();
-        rects?.set(p, c);
-      }
+      const c = rectOf(p, rects);
       if (x) [left, right] = [Math.max(left, c.left), Math.min(right, c.right)];
       if (y) [top, bottom] = [Math.max(top, c.top), Math.min(bottom, c.bottom)];
     }
@@ -87,24 +103,24 @@ function visibleRect(el: Element, r: DOMRect, styles?: Map<Element, CSSStyleDecl
   return { width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
 }
 
+/** Too small to type in: a decoy. A checkbox is meant to be that small. */
+const hasVisibleSize = (w: number, h: number, toggle: boolean) => (toggle ? w > 0 && h > 0 : w >= 24 && h >= 8);
+
+/** Off the page's origin or parked beyond scrollable document width: unreachable decoy (keeps scrolled forms valid). */
+const isOffscreen = (box: DOMRect) =>
+  box.right + scrollX <= 0 || box.bottom + scrollY <= 0 || box.left + scrollX >= Math.max(innerWidth, document.documentElement.scrollWidth);
+
 /** False for fields nobody can see: zero-size decoys are a favourite of login pages. */
 export function isElementVisible(el: Field, styles?: Map<Element, CSSStyleDeclaration>, rects?: Map<Element, DOMRect>): boolean {
   if (el.disabled || (el instanceof HTMLInputElement && el.type === "hidden") || el.getAttribute("aria-hidden") === "true") return false;
   // Fast native C++ visibility filter first: skips display:none / visibility:hidden / opacity:0 with 0 style walks.
   if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
   const box = el.getBoundingClientRect();
-  // Too small to type in: a decoy. A checkbox is meant to be that small.
   const toggle = el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio");
-  if (toggle ? !box.width || !box.height : box.width < 24 || box.height < 8) return false;
-  // Off the page's origin (document coordinates, so scrolled-away fields still count): unreachable decoys.
-  if (box.right + scrollX <= 0 || box.bottom + scrollY <= 0) return false;
-  // Parked beyond the scrollable document width: a trap field, not a form (keeps horizontally scrolled forms valid).
-  const docRight = Math.max(innerWidth, document.documentElement?.scrollWidth ?? innerWidth);
-  if (box.left + scrollX >= docRight) return false;
-  const clip = styleOf(el, styles).clipPath;
-  if (isClippedAway(clip, box.width, box.height)) return false;
+  if (!hasVisibleSize(box.width, box.height, toggle) || isOffscreen(box)) return false;
+  if (isClippedAway(styleOf(el, styles).clipPath, box.width, box.height)) return false;
   const r = visibleRect(el, box, styles, rects);
-  return toggle ? !!(r.width && r.height) : r.width >= 24 && r.height >= 8;
+  return hasVisibleSize(r.width, r.height, toggle);
 }
 
 /** True for non-password text inputs visually masked as a password via CSS `-webkit-text-security`. */
@@ -137,6 +153,26 @@ function dataAttributes(el: Field): Record<string, string> {
   return out;
 }
 
+const flag = (v: boolean | undefined): true | undefined => (v ? true : undefined);
+const positive = (n: number | undefined): number | undefined => (n !== undefined && n > 0 ? n : undefined);
+const ariaFlag = (el: Element, attr: string): true | undefined => flag(el.getAttribute(attr) === "true");
+
+function fieldFlags(el: Field, isActive: boolean, visible: boolean, styles: Map<Element, CSSStyleDeclaration>) {
+  const input = el instanceof HTMLInputElement ? el : undefined;
+  const text = el instanceof HTMLSelectElement ? undefined : el;
+  return {
+    isActive: flag(isActive),
+    isChecked: flag(input?.checked),
+    isHidden: flag(!visible),
+    isMasked: flag(visible && isMaskedInput(el, styles)),
+    isReadOnly: flag(text?.readOnly),
+    isDisabled: flag(el.disabled),
+    isAriaDisabled: ariaFlag(el, "aria-disabled"),
+    isAriaHasPopup: ariaFlag(el, "aria-haspopup"),
+    isAriaHidden: ariaFlag(el, "aria-hidden"),
+  };
+}
+
 function extractFieldDetails(
   el: Field,
   isActive: boolean,
@@ -147,7 +183,6 @@ function extractFieldDetails(
   const input = el instanceof HTMLInputElement ? el : undefined;
   const text = el instanceof HTMLSelectElement ? undefined : el;
   const visible = isElementVisible(el, styles, rects);
-  const masked = visible && isMaskedInput(el, styles);
   const details: FieldDetails = {
     fieldId: idOf(el),
     formId: el.form ? idOf(el.form) : undefined,
@@ -157,21 +192,13 @@ function extractFieldDetails(
     htmlClass: typeof el.className === "string" ? cap(el.className) : undefined,
     autocompleteType: cap(el.getAttribute("autocomplete")),
     placeholder: cap(text?.placeholder),
-    maxLength: text && text.maxLength > 0 ? text.maxLength : undefined,
-    minLength: text && text.minLength > 0 ? text.minLength : undefined,
+    maxLength: positive(text?.maxLength),
+    minLength: positive(text?.minLength),
     tabIndex: el.tabIndex || undefined,
     title: cap(el.title),
     passwordRules: cap(input?.getAttribute("passwordrules")),
     dataAttributes: dataAttributes(el),
-    isActive: isActive || undefined,
-    isChecked: input?.checked || undefined,
-    isHidden: !visible || undefined,
-    isMasked: masked || undefined,
-    isReadOnly: text?.readOnly || undefined,
-    isDisabled: el.disabled || undefined,
-    isAriaDisabled: el.getAttribute("aria-disabled") === "true" || undefined,
-    isAriaHasPopup: el.getAttribute("aria-haspopup") === "true" || undefined,
-    isAriaHidden: el.getAttribute("aria-hidden") === "true" || undefined,
+    ...fieldFlags(el, isActive, visible, styles),
     label: undefined,
     labelAria: undefined,
     labelData: undefined,
@@ -184,7 +211,12 @@ function extractFieldDetails(
   return details;
 }
 
-const getFormElements = typeof HTMLFormElement !== "undefined" ? Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, "elements")?.get : undefined;
+const formElementsDesc = typeof HTMLFormElement !== "undefined" ? Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, "elements") : undefined;
+
+function formControlsOf(form: HTMLFormElement): Element[] {
+  const raw: unknown = formElementsDesc?.get ? formElementsDesc.get.call(form) : form.elements;
+  return raw instanceof HTMLFormControlsCollection ? [...raw] : [...form.elements];
+}
 
 /** Visible text inside `root`, bounded to `max` chars, skipping hidden descendants without `innerText`'s layout flush. */
 function visibleFormText(root: Element, max: number): string | undefined {
@@ -207,14 +239,15 @@ function extractForm(form: HTMLFormElement): FormDetails {
 }
 
 function extractButton(el: HTMLElement): ButtonDetails {
-  const b = el as HTMLButtonElement;
-  const form = b.form instanceof HTMLFormElement ? b.form : el.closest("form");
+  const control = el instanceof HTMLButtonElement || el instanceof HTMLInputElement ? el : undefined;
+  const form = (control?.form instanceof HTMLFormElement ? control.form : null) ?? el.closest("form");
+  const text = el.textContent || control?.value || el.getAttribute("aria-label") || "";
   return {
     fieldId: idOf(el),
     formId: form ? idOf(form) : undefined,
-    text: cap((el.textContent || b.value || el.getAttribute("aria-label") || "").trim(), MAX_PAGE_STRING),
-    isSubmit: Element.prototype.matches.call(el, SUBMITS) || undefined,
-    isHidden: !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || undefined,
+    text: cap(text.trim(), MAX_PAGE_STRING),
+    isSubmit: flag(Element.prototype.matches.call(el, SUBMITS)),
+    isHidden: flag(!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })),
     blockPath: blockPath(el),
   };
 }
@@ -222,7 +255,7 @@ function extractButton(el: HTMLElement): ButtonDetails {
 /** Nearest enclosing `<form>` of `el`, stepping out of shadow roots if needed. */
 function formScopeOf(el: Element | undefined): HTMLFormElement | null {
   if (!el) return null;
-  if ("form" in el && (el as Field).form instanceof HTMLFormElement) return (el as Field).form;
+  if (isField(el) && el.form instanceof HTMLFormElement) return el.form;
   for (let n: Element | null = el; n; n = hostOf(n)) {
     const f = Element.prototype.closest.call(n, "form");
     if (f instanceof HTMLFormElement) return f;
@@ -240,35 +273,34 @@ function formlessScopeOf(el: Element | undefined): Element | null {
   return null;
 }
 
+/** Include any external inputs/buttons linked to `scopeForm` via the HTML `form="id"` attribute. */
+function appendFormLinked(scopeForm: HTMLFormElement, found: Field[], buttons: HTMLElement[]): void {
+  const seenF = new Set<Element>(found);
+  const seenB = new Set<Element>(buttons);
+  for (const c of formControlsOf(scopeForm)) {
+    if (isField(c) && !(c instanceof HTMLInputElement && c.type === "hidden") && !seenF.has(c)) found.push(c);
+    if (c instanceof HTMLElement && Element.prototype.matches.call(c, BUTTONS) && !seenB.has(c)) buttons.push(c);
+  }
+}
+
+/** A huge page must not lose the active field when capped at `MAX_FIELDS`. */
+function capFields(found: Field[], active: Element | undefined): Field[] {
+  if (found.length <= MAX_FIELDS) return found;
+  const keep = found.slice(0, MAX_FIELDS);
+  if (isField(active) && found.includes(active) && !keep.includes(active)) keep[MAX_FIELDS - 1] = active;
+  return keep;
+}
+
 /** Everything the engine needs about this frame. `active` is the field the user is in. */
 export function collectFrame(active: Element | undefined, mode: CollectMode): CollectedPageDetails {
   // On focus (ActiveFieldOnly), narrow to the field's `<form>` or enclosing dialog/main container to avoid walking
   // thousands of unrelated page nodes on large SPAs.
   const scopeForm = mode === "ActiveFieldOnly" ? formScopeOf(active) : null;
   const scopeRoot = scopeForm ?? (mode === "ActiveFieldOnly" ? formlessScopeOf(active) : null) ?? document;
-  const collected = deepFieldsAndButtons(scopeRoot, BUTTONS);
-  let found = collected.fields;
-  let buttons = collected.buttons;
-  if (scopeForm) {
-    // Include any external inputs/buttons linked via the HTML `form="id"` attribute.
-    const seenF = new Set<Element>(found);
-    const seenB = new Set<Element>(buttons);
-    const controls = getFormElements ? (getFormElements.call(scopeForm) as ArrayLike<Element>) : scopeForm.elements;
-    for (const c of Array.from(controls)) {
-      if ((c instanceof HTMLInputElement && c.type !== "hidden") || c instanceof HTMLSelectElement || c instanceof HTMLTextAreaElement) {
-        if (!seenF.has(c)) found.push(c);
-      }
-      if (c instanceof HTMLElement && Element.prototype.matches.call(c, BUTTONS) && !seenB.has(c)) buttons.push(c);
-    }
-  }
-  if (found.length > MAX_FIELDS) {
-    // A huge page must not lose the one field it is about.
-    const keep = found.slice(0, MAX_FIELDS);
-    if (active && found.includes(active as Field) && !keep.includes(active as Field)) keep[MAX_FIELDS - 1] = active as Field;
-    found = keep;
-  }
-  const forms = new Set<HTMLFormElement>();
-  if (scopeForm) forms.add(scopeForm);
+  const { fields, buttons } = deepFieldsAndButtons(scopeRoot, BUTTONS);
+  if (scopeForm) appendFormLinked(scopeForm, fields, buttons);
+  const found = capFields(fields, active);
+  const forms = new Set<HTMLFormElement>(scopeForm ? [scopeForm] : []);
   for (const el of found) if (el.form && forms.size < MAX_FORMS) forms.add(el.form);
   const styles = new Map<Element, CSSStyleDeclaration>();
   const rects = new Map<Element, DOMRect>();
@@ -278,8 +310,8 @@ export function collectFrame(active: Element | undefined, mode: CollectMode): Co
     fields: found.map((el) => extractFieldDetails(el, el === active, mode, styles, rects)),
     buttons: buttons.slice(0, MAX_BUTTONS).map(extractButton),
     // The engine then never plans Enter: it would press whatever submit button was left out.
-    buttonsTruncated: buttons.length > MAX_BUTTONS || undefined,
+    buttonsTruncated: flag(buttons.length > MAX_BUTTONS),
   };
 }
 
-export const allButtons = () => deepAll(document, BUTTONS) as HTMLElement[];
+export const allButtons = (): HTMLElement[] => deepAll(document, BUTTONS).filter((el): el is HTMLElement => el instanceof HTMLElement);

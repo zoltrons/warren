@@ -42,10 +42,6 @@ const noop = async () => undefined;
     },
   },
 };
-// The autofill wasm (needs `npm run build:wasm`), asked for next to the bundle like in the extension.
-const wasm = new URL("../../dist/wasm/autofill_core_bg.wasm", import.meta.url);
-globalThis.fetch = (async () => new Response(readFileSync(wasm), { headers: { "content-type": "application/wasm" } })) as typeof fetch;
-
 const { fillInFrames } = await import("./engine.ts");
 const { showBar } = await import("./inline.ts");
 const { lockEpoch, lockNow } = await import("./lock.ts");

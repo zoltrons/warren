@@ -4,10 +4,14 @@ let sites: Set<string> | undefined;
 let loading: Promise<void> | undefined;
 
 export function loadTotpSites(): Promise<void> {
-  return (loading ??= fetch(new URL("totp-sites.json", import.meta.url))
-    .then((r) => r.json() as Promise<string[]>)
-    .then((list) => void (sites = new Set(list)))
-    .catch(() => void (loading = undefined)));
+  return (loading ??= (async () => {
+    try {
+      const data: unknown = await (await fetch(new URL("totp-sites.json", import.meta.url))).json();
+      if (Array.isArray(data)) sites = new Set(data.filter((s): s is string => typeof s === "string"));
+    } catch {
+      loading = undefined;
+    }
+  })());
 }
 
 /** For tests: the list without a fetch. */

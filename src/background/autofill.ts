@@ -7,7 +7,7 @@ import { httpUrl } from "../shared/url.ts";
 import { UserError } from "./account.ts";
 import { msg } from "./errors.ts";
 import { coreCall } from "./core.ts";
-import { customFieldsOf, type FillRequest, fillInFrames, pageCall } from "./engine.ts";
+import { customFieldsOf, type FillRequest, fillInFrames, pageCall, parsePageLogin } from "./engine.ts";
 import { lockEpoch, touchAutoLock } from "./lock.ts";
 import { getLocal, getSession, getSettings, updateSession } from "./store.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
@@ -44,6 +44,18 @@ export async function pageMatches(): Promise<PageMatches> {
   return { tabId: tab?.id, host: url.host, origin: url.origin, items };
 }
 
+const filledIn = (res: { result: FillResult; frameId: number }[]) => res.find((r) => r.result.filled);
+
+function pageLoadTarget(sender: chrome.runtime.MessageSender): { tabId: number; frameId: number; url: URL } | undefined {
+  const tabId = sender.tab?.id;
+  const frameId = sender.frameId;
+  const url = httpUrl(sender);
+  if (tabId === undefined || frameId === undefined || !url) return undefined;
+  // A prerendered or cached document is one the user does not see.
+  if (sender.documentLifecycle && sender.documentLifecycle !== "active") return undefined;
+  return { tabId, frameId, url };
+}
+
 /**
  * Page-load autofill: fill the best login into the frame that reported the page. Mirrors the
  * official client: the per-item tri-state decides whether an item takes part, the last login used
@@ -52,25 +64,21 @@ export async function pageMatches(): Promise<PageMatches> {
 export async function pageLoadFill(sender: chrome.runtime.MessageSender): Promise<FillResult> {
   const epoch = lockEpoch();
   const settings = await getSettings();
-  const tabId = sender.tab?.id;
-  const frameId = sender.frameId;
-  const url = httpUrl(sender);
-  if (!settings.autofillOnPageLoad || tabId === undefined || frameId === undefined || !url) return { filled: false, reason: "noFields" };
-  // A prerendered or cached document is one the user does not see.
-  if (sender.documentLifecycle && sender.documentLifecycle !== "active") return { filled: false, reason: "noFields" };
+  const target = settings.autofillOnPageLoad ? pageLoadTarget(sender) : undefined;
+  if (!target) return { filled: false, reason: "noFields" };
   // A gesture-free fill goes only into the site the user opened: any page can frame another site's login
   // form (made invisible from outside, where the frame's own visibility checks cannot see it).
-  if (frameId !== 0 && url.origin !== httpUrl(sender.tab)?.origin) return { filled: false, reason: "noMatch" };
+  if (target.frameId !== 0 && target.url.origin !== httpUrl(sender.tab)?.origin) return { filled: false, reason: "noMatch" };
   if (!(await isUnlocked())) return { filled: false, reason: "locked" };
-  if (await isBlocked(url.href, true)) return { filled: false, reason: "noMatch" };
+  if (await isBlocked(target.url.href, true)) return { filled: false, reason: "noMatch" };
   // Items flagged for a master-password re-prompt never fill on page load (no user to ask).
-  const pick = pickPageLoadLogin((await matches(url)).filter((i) => !i.reprompt && !i.regexOnly), settings.autofillOnPageLoadDefault, (await readPrivate()).lastUsed);
+  const pick = pickPageLoadLogin((await matches(target.url)).filter((i) => !i.reprompt && !i.regexOnly), settings.autofillOnPageLoadDefault, (await readPrivate()).lastUsed);
   if (!pick) return { filled: false, reason: "noMatch" };
   const { username, password } = await coreCall<{ username: string; password: string }>({ op: "fillData", id: pick.id });
   const customFields = await customFieldsOf(pick.id);
-  const [res] = await fillInFrames(tabId, { frameIds: [frameId] }, { mode: "login", origin: url.origin, username, password, customFields, onlyEmpty: true, epoch });
+  const [res] = await fillInFrames(target.tabId, { frameIds: [target.frameId] }, { mode: "login", origin: target.url.origin, username, password, customFields, onlyEmpty: true, epoch });
   const r = res?.result ?? { filled: false };
-  if (r.filled) await closeInlineMenu(tabId, frameId);
+  if (r.filled) await closeInlineMenu(target.tabId, target.frameId);
   // Unlike the official client, no TOTP copy: nobody asked for this fill, and a code on the clipboard reaches
   // clipboard managers and synced clipboards. No touchAutoLock either: a page load is not user activity.
   return r;
@@ -83,7 +91,6 @@ export async function pageLoadFill(sender: chrome.runtime.MessageSender): Promis
  * so the username-only step is the last resort.
  */
 async function fillFrames(tabId: number, req: FillRequest): Promise<FillResult> {
-  const filledIn = (res: { result: FillResult; frameId: number }[]) => res.find((r) => r.result.filled);
   const strict = req.mode === "login" ? { ...req, passwordOnly: true } : req;
   const top = await fillInFrames(tabId, { frameIds: [0] }, strict);
   const hit = filledIn(top) ?? filledIn(await fillInFrames(tabId, { allFrames: true }, strict));
@@ -105,51 +112,60 @@ function closeInlineMenu(tabId: number, frameId?: number) {
   return chrome.tabs.sendMessage(tabId, { type: "inlineClose" }, frameId === undefined ? {} : { frameId }).catch(() => undefined);
 }
 
+type FillTarget =
+  | { kind: "none" }
+  | { kind: "form"; id: string; values: Record<string, string> }
+  | { kind: "login"; id: string; matched: boolean };
+
+async function resolveFillTarget(url: URL, id: string | undefined, anyway: boolean): Promise<FillTarget> {
+  if (!id) {
+    // "Fill the first match" is a fill nobody confirmed: skip items that need a re-prompt.
+    const item = (await matches(url)).find((i) => !i.reprompt && !i.regexOnly);
+    return item ? { kind: "login", id: item.id, matched: true } : { kind: "none" };
+  }
+  // The "On this site" list may offer a card or identity: fill it by its own field map.
+  const cipher = await coreCall<VaultItem>({ op: "cipherSummary", id }).catch(() => undefined);
+  if (!cipher) return { kind: "none" };
+  if (repromptPending(cipher)) throw new UserError("reprompt", REPROMPT_MESSAGE);
+  if (cipher.type === 1) {
+    const hit = (await matches(url)).find((i) => i.id === id);
+    if (!anyway && !hit) return { kind: "none" };
+    // A login filled with "Fill anyway" is not this site's: it must not count as a recent fill here (passkey upgrades).
+    return { kind: "login", id, matched: !!hit && !hit.regexOnly };
+  }
+  if (cipher.type === 3 || cipher.type === 4) {
+    return { kind: "form", id, values: await coreCall<Record<string, string>>({ op: "formValues", id }) };
+  }
+  return { kind: "none" };
+}
+
+async function finishLoginFill(tabId: number, origin: string, target: { id: string; matched: boolean }, totp: string | undefined, epoch: number): Promise<void> {
+  await markUsed(target.id);
+  if (target.matched) await rememberFill(tabId, origin, target.id);
+  // Not onto the clipboard of a vault that locked after the fill.
+  if (totp && (await getSettings()).autoCopyTotp && epoch === lockEpoch()) await copyToClipboard(totp);
+}
+
 /** Fills `id` (or the first match) into the tab. Only items saved for this site are filled. */
 async function fillTab(tab: chrome.tabs.Tab | undefined, id?: string, anyway = false): Promise<FillResult> {
   // Before any value is read: a lock from here on stops the fill before a frame gets one (engine.ts).
   const epoch = lockEpoch();
   const url = httpUrl(tab);
   if (!url || tab?.id === undefined) throw new UserError("invalid", msg("errThisPageCannotBeFilled"));
-  let item: VaultItem | undefined;
-  let values: Record<string, string> | undefined;
-  // A login filled with "Fill anyway" is not this site's: it must not count as a recent fill here (passkey upgrades).
-  let matched = true;
-  if (id) {
-    // The "On this site" list may offer a card or identity: fill it by its own field map.
-    const cipher = await coreCall<VaultItem>({ op: "cipherSummary", id }).catch(() => undefined);
-    if (!cipher) return { filled: false, reason: "noMatch" };
-    if (repromptPending(cipher)) throw new UserError("reprompt", REPROMPT_MESSAGE);
-    const type = cipher.type;
-    if (type === 1) {
-      const hit = (await matches(url)).find((i) => i.id === id);
-      if (!anyway && !hit) return { filled: false, reason: "noMatch" };
-      matched = !!hit && !hit.regexOnly;
-    } else if (type === 3 || type === 4) {
-      values = await coreCall<Record<string, string>>({ op: "formValues", id });
-    } else return { filled: false, reason: "noMatch" };
-  } else {
-    // "Fill the first match" is a fill nobody confirmed: skip items that need a re-prompt.
-    item = (await matches(url)).filter((i) => !i.reprompt && !i.regexOnly)[0];
-    if (!item) return { filled: false, reason: "noMatch" };
-    id = item.id;
+  const target = await resolveFillTarget(url, id, anyway);
+  if (target.kind === "none") return { filled: false, reason: "noMatch" };
+  if (target.kind === "form") {
+    const r = await fillFrames(tab.id, { mode: "form", origin: url.origin, values: target.values, customFields: await customFieldsOf(target.id), epoch });
+    if (r.filled) await markUsed(target.id);
+    return r;
   }
-  let r: FillResult;
-  let totp: string | undefined;
-  if (values) {
-    r = await fillFrames(tab.id, { mode: "form", origin: url.origin, values, customFields: await customFieldsOf(id), epoch });
-  } else {
-    const filled = await coreCall<{ username: string; password: string; totp?: string }>({ op: "fillData", id });
-    totp = filled.totp;
-    const { autosubmit } = await getSettings();
-    r = await fillFrames(tab.id, { mode: "login", origin: url.origin, username: filled.username, password: filled.password, totp, autosubmit, customFields: await customFieldsOf(id), epoch });
-  }
-  if (r.filled) {
-    await markUsed(id);
-    if (!values && matched) await rememberFill(tab.id, url.origin, id);
-    // Not onto the clipboard of a vault that locked after the fill.
-    if (totp && (await getSettings()).autoCopyTotp && epoch === lockEpoch()) await copyToClipboard(totp);
-  }
+  const filled = await coreCall<{ username: string; password: string; totp?: string }>({ op: "fillData", id: target.id });
+  const { autosubmit } = await getSettings();
+  const r = await fillFrames(tab.id, {
+    mode: "login", origin: url.origin, username: filled.username, password: filled.password,
+    totp: filled.totp, autosubmit, customFields: await customFieldsOf(target.id), epoch,
+  });
+  if (r.filled) await finishLoginFill(tab.id, url.origin, target, filled.totp, epoch);
   return r;
 }
 
@@ -173,7 +189,34 @@ let shownIcon: string | undefined;
 
 // Calls overlap (tab switch + page load); menu ids must not be created twice.
 let tabUi: Promise<void> = Promise.resolve();
-const ignoreError = () => void chrome.runtime.lastError;
+const ignoreError = () => {
+  if (chrome.runtime.lastError) return;
+};
+
+const setBadge = (tabId: number | undefined, text: string): Promise<void> =>
+  tabId === undefined ? Promise.resolve() : chrome.action.setBadgeText({ tabId, text });
+
+function rebuildContextMenu(items: VaultItem[], unlocked: boolean): void {
+  const contexts: ["editable"] = ["editable"];
+  chrome.contextMenus.create({ id: CONTEXT_MENU_ID, title: chrome.i18n.getMessage("ctxAutofill"), contexts }, ignoreError);
+  for (const i of items.slice(0, MAX_MENU_LOGINS))
+    chrome.contextMenus.create({ id: `${CONTEXT_MENU_ID}:${i.id}`, parentId: CONTEXT_MENU_ID, title: i.sub ? `${i.name} (${i.sub})` : i.name, contexts }, ignoreError);
+  if (items.length > MAX_MENU_LOGINS)
+    chrome.contextMenus.create({ id: MORE_ID, parentId: CONTEXT_MENU_ID, title: chrome.i18n.getMessage("ctxMore", String(items.length - MAX_MENU_LOGINS)), contexts }, ignoreError);
+  // A child turns the parent into a plain submenu, so a locked vault keeps the entry that opens the popup.
+  if (unlocked) chrome.contextMenus.create({ id: COPY_FIELD_NAME_ID, parentId: CONTEXT_MENU_ID, title: chrome.i18n.getMessage("copyCustomFieldName"), contexts }, ignoreError);
+}
+
+async function syncActionIcon(unlocked: boolean): Promise<void> {
+  let icon: "warren" | "locked" | "loggedout" = "loggedout";
+  if (unlocked) icon = "warren";
+  else if (await getLocal("account")) icon = "locked";
+  if (icon === shownIcon) return;
+  shownIcon = icon;
+  // Not awaited: a stalled icon load must not hold up the badge, the menu or the request queue behind it.
+  void chrome.action.setIcon({ path: actionIcon(icon) }).catch(() => (shownIcon = undefined));
+  void chrome.action.setBadgeBackgroundColor({ color: "#c2113f" }); // raspberry: white count text stays readable
+}
 
 /**
  * Action badge with the number of logins for the active tab, and one context-menu entry per login
@@ -188,26 +231,10 @@ export function updateTabUi(): Promise<void> {
     const items = unlocked && url ? await matches(url) : [];
     await chrome.contextMenus.removeAll();
     const settings = await getSettings();
-    if (settings.contextMenu) {
-      const contexts: ["editable"] = ["editable"];
-      chrome.contextMenus.create({ id: CONTEXT_MENU_ID, title: chrome.i18n.getMessage("ctxAutofill"), contexts }, ignoreError);
-      for (const i of items.slice(0, MAX_MENU_LOGINS))
-        chrome.contextMenus.create({ id: `${CONTEXT_MENU_ID}:${i.id}`, parentId: CONTEXT_MENU_ID, title: i.sub ? `${i.name} (${i.sub})` : i.name, contexts }, ignoreError);
-      if (items.length > MAX_MENU_LOGINS)
-        chrome.contextMenus.create({ id: MORE_ID, parentId: CONTEXT_MENU_ID, title: chrome.i18n.getMessage("ctxMore", String(items.length - MAX_MENU_LOGINS)), contexts }, ignoreError);
-      // A child turns the parent into a plain submenu, so a locked vault keeps the entry that opens the popup.
-      if (unlocked) chrome.contextMenus.create({ id: COPY_FIELD_NAME_ID, parentId: CONTEXT_MENU_ID, title: chrome.i18n.getMessage("copyCustomFieldName"), contexts }, ignoreError);
-    }
-    const icon = unlocked ? "warren" : (await getLocal("account")) ? "locked" : "loggedout";
-    if (icon !== shownIcon) {
-      shownIcon = icon;
-      // Not awaited: a stalled icon load must not hold up the badge, the menu or the request queue behind it.
-      void chrome.action.setIcon({ path: actionIcon(icon) }).catch(() => (shownIcon = undefined));
-      void chrome.action.setBadgeBackgroundColor({ color: "#c2113f" }); // raspberry: white count text stays readable
-    }
-    const badge = (tabId: number | undefined, text: string) => (tabId === undefined ? undefined : chrome.action.setBadgeText({ tabId, text }));
-    if (unlocked) await badge(tab?.id, items.length && settings.badgeCounter ? String(items.length) : "");
-    else await Promise.all((await chrome.tabs.query({})).map((t) => badge(t.id, "")));
+    if (settings.contextMenu) rebuildContextMenu(items, unlocked);
+    await syncActionIcon(unlocked);
+    if (unlocked) await setBadge(tab?.id, items.length && settings.badgeCounter ? String(items.length) : "");
+    else await Promise.all((await chrome.tabs.query({})).map((t) => setBadge(t.id, "")));
   }).catch((e: unknown) => console.warn("tab ui", e));
   return tabUi;
 }
@@ -233,10 +260,11 @@ async function copyFieldName(tab: chrome.tabs.Tab | undefined, frameId: number |
 /** The login typed on the page the popup showed: another one (the tab navigated, the panel lags) gives nothing. */
 export async function readPageLogin(tabId: number, origin: string): Promise<PageLogin | null> {
   const tab = await chrome.tabs.get(tabId).catch(() => undefined);
-  if (!tab?.active || httpUrl(tab)?.origin !== origin || tab.id === undefined) throw new UserError("invalid", msg("errThePageChangedCheckThe"));
-  const [res] = await pageCall<PageLogin | null>({ tabId: tab.id, frameIds: [0] }, "readLogin", undefined);
-  const login = res?.result ?? null;
-  return login && { ...login, url: tab.url! }; // the browser's URL, not the page's own location.href
+  if (!tab?.active || !tab.url || httpUrl(tab)?.origin !== origin || tab.id === undefined)
+    throw new UserError("invalid", msg("errThePageChangedCheckThe"));
+  const [res] = await pageCall({ tabId: tab.id, frameIds: [0] }, "readLogin", undefined);
+  const login = parsePageLogin(res?.result);
+  return login && { ...login, url: tab.url }; // the browser's URL, not the page's own location.href
 }
 
 const RESUME_MS = 2 * 60_000;

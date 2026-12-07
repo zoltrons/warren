@@ -5,6 +5,7 @@
 // Pure functions only: no network, no storage. The fetch lives in background/alias.ts, the UI in
 // ui/generator.ts; both go through these builders so what we send matches upstream exactly.
 import { isLoopback } from "./url.ts";
+import { asObject } from "./validate.ts";
 
 export const ALIAS_VENDORS = ["simplelogin", "addyio", "duckduckgo", "fastmail", "firefox", "forwardemail"] as const;
 export type AliasVendor = (typeof ALIAS_VENDORS)[number];
@@ -136,13 +137,7 @@ export function aliasBaseUrl(settings: AliasSettings): string {
 }
 
 /** Host of the page the user is on (`` when the popup has no web page). */
-export function aliasHost(website: string): string {
-  try {
-    return new URL(website).hostname;
-  } catch {
-    return "";
-  }
-}
+export const aliasHost = (website: string): string => URL.parse(website)?.hostname ?? "";
 
 /**
  * Fastmail's "website prefix": `example.com` → `example`, `foo.bar.example.com` → `foo_bar_example`.
@@ -184,9 +179,9 @@ interface AliasRequest {
 const base64 = (s: string): string => new TextEncoder().encode(s).toBase64();
 
 function token(settings: AliasSettings): string {
-  const token = settings.token.trim();
-  if (!token) throw new AliasError("noToken");
-  return token;
+  const t = settings.token.trim();
+  if (!t) throw new AliasError("noToken");
+  return t;
 }
 
 function domain(settings: AliasSettings): string {
@@ -206,7 +201,9 @@ function authHeaders(settings: AliasSettings): Record<string, string> {
     // Forward Email: HTTP basic with the API key as the user name and an empty password.
     case "forwardemail":
       return { Authorization: `Basic ${base64(`${token(settings)}:`)}` };
-    default:
+    case "addyio":
+    case "duckduckgo":
+    case "fastmail":
       return { Authorization: `Bearer ${token(settings)}` };
   }
 }
@@ -227,131 +224,112 @@ export function aliasAccountRequest(settings: AliasSettings): AliasRequest | und
 }
 
 export function aliasAccountId(json: unknown): string {
-  const primary = (json as { primaryAccounts?: Record<string, string> } | null)?.primaryAccounts;
+  const primary = asObject(asObject(json)?.primaryAccounts);
   const id = primary?.["https://www.fastmail.com/dev/maskedemail"];
-  if (!id) throw new AliasError("noAccount");
+  if (typeof id !== "string" || !id) throw new AliasError("noAccount");
   return id;
 }
 
+function fastmailBody(accountId: string, website: string, host: string, prefix: boolean): string {
+  return JSON.stringify({
+    using: ["https://www.fastmail.com/dev/maskedemail", "urn:ietf:params:jmap:core"],
+    methodCalls: [
+      [
+        "MaskedEmail/set",
+        {
+          accountId,
+          create: {
+            "new-masked-email": {
+              state: "enabled",
+              description: "",
+              forDomain: website,
+              emailPrefix: prefix ? websitePrefix(host) : "",
+            },
+          },
+        },
+        "0",
+      ],
+    ],
+  });
+}
+
+interface CreateSpec {
+  url: string;
+  body?: string;
+}
+
+const CREATE_SPECS: Record<AliasVendor, (base: string, host: string, settings: AliasSettings, ctx: AliasContext, accountId: string) => CreateSpec> = {
+  simplelogin: (base, host, _s, ctx) => ({
+    url: host ? `${base}/api/alias/random/new?hostname=${encodeURIComponent(host)}` : `${base}/api/alias/random/new`,
+    body: JSON.stringify({ note: ctx.generatedBy(ctx.website) }),
+  }),
+  addyio: (base, host, settings, ctx) => ({
+    url: `${base}/api/v1/aliases`,
+    body: JSON.stringify({ domain: domain(settings), description: ctx.generatedBy(host).slice(0, 200) }),
+  }),
+  duckduckgo: (base) => ({ url: `${base}/email/addresses` }),
+  fastmail: (base, host, settings, ctx, accountId) => ({
+    url: `${base}/jmap/api/`,
+    body: fastmailBody(accountId, ctx.website, host, settings.prefix),
+  }),
+  firefox: (base, host, _s, ctx) => ({
+    url: `${base}/v1/relayaddresses/`,
+    body: JSON.stringify({
+      enabled: true,
+      generated_for: ctx.website.slice(0, 255),
+      description: ctx.generatedBy(host).slice(0, 64),
+    }),
+  }),
+  forwardemail: (base, _host, settings, ctx) => ({
+    url: `${base}/v1/domains/${encodeURIComponent(domain(settings))}/aliases`,
+    body: JSON.stringify({ labels: ctx.website, description: ctx.generatedBy(ctx.website) }),
+  }),
+};
+
 /** The request that creates the alias. `accountId` is only used by Fastmail. */
 export function aliasCreateRequest(settings: AliasSettings, ctx: AliasContext, accountId = ""): AliasRequest {
-  const base = aliasBaseUrl(settings);
-  const host = aliasHost(ctx.website);
-  const headers = { ...jsonHeaders, ...authHeaders(settings) };
-  switch (settings.vendor) {
-    case "simplelogin": {
-      const endpoint = `${base}/api/alias/random/new`;
-      return {
-        method: "POST",
-        url: host ? `${endpoint}?hostname=${encodeURIComponent(host)}` : endpoint,
-        headers,
-        body: JSON.stringify({ note: ctx.generatedBy(ctx.website) }),
-      };
-    }
-    case "addyio":
-      return {
-        method: "POST",
-        url: `${base}/api/v1/aliases`,
-        headers,
-        body: JSON.stringify({ domain: domain(settings), description: ctx.generatedBy(host).slice(0, 200) }),
-      };
-    case "duckduckgo":
-      return { method: "POST", url: `${base}/email/addresses`, headers };
-    case "fastmail":
-      return {
-        method: "POST",
-        url: `${base}/jmap/api/`,
-        headers,
-        body: JSON.stringify({
-          using: ["https://www.fastmail.com/dev/maskedemail", "urn:ietf:params:jmap:core"],
-          methodCalls: [
-            [
-              "MaskedEmail/set",
-              {
-                accountId,
-                create: {
-                  "new-masked-email": {
-                    state: "enabled",
-                    description: "",
-                    forDomain: ctx.website,
-                    emailPrefix: settings.prefix ? websitePrefix(host) : "",
-                  },
-                },
-              },
-              "0",
-            ],
-          ],
-        }),
-      };
-    case "firefox":
-      return {
-        method: "POST",
-        url: `${base}/v1/relayaddresses/`,
-        headers,
-        body: JSON.stringify({
-          enabled: true,
-          generated_for: ctx.website.slice(0, 255),
-          description: ctx.generatedBy(host).slice(0, 64),
-        }),
-      };
-    case "forwardemail":
-      return {
-        method: "POST",
-        url: `${base}/v1/domains/${encodeURIComponent(domain(settings))}/aliases`,
-        headers,
-        body: JSON.stringify({ labels: ctx.website, description: ctx.generatedBy(ctx.website) }),
-      };
-  }
+  const { url, body } = CREATE_SPECS[settings.vendor](aliasBaseUrl(settings), aliasHost(ctx.website), settings, ctx, accountId);
+  return { method: "POST", url, headers: { ...jsonHeaders, ...authHeaders(settings) }, ...(body !== undefined ? { body } : {}) };
 }
 
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+const bad = (detail?: string) => new AliasError(detail ? "service" : "badResponse", detail);
+const asArray = (v: unknown): unknown[] | undefined => (Array.isArray(v) ? v : undefined);
+
+function requireText(v: unknown): string {
+  const value = text(v);
+  if (!value) throw bad();
+  return value;
+}
+
+function fastmailSetResult(result: Record<string, unknown>): string {
+  const email = text(asObject(asObject(result.created)?.["new-masked-email"])?.email);
+  if (email) return email;
+  const denied = asObject(asObject(result.notCreated)?.["new-masked-email"]);
+  if (denied) throw bad(text(denied.description) || undefined);
+  throw bad();
+}
+
+function fastmailResult(body: Record<string, unknown>): string {
+  const first = asArray(asArray(body.methodResponses)?.[0]);
+  const name = text(first?.[0]);
+  const result = asObject(first?.[1]) ?? {};
+  if (name === "MaskedEmail/set") return fastmailSetResult(result);
+  // JMAP reports a failed call as ["error", { type, description }].
+  if (name === "error") throw bad(text(result.description) || text(result.type) || undefined);
+  throw bad();
+}
+
+const RESULT_PARSERS: Record<AliasVendor, (body: Record<string, unknown>, settings: AliasSettings) => string> = {
+  simplelogin: (body) => requireText(body.alias),
+  addyio: (body) => requireText(asObject(body.data)?.email),
+  duckduckgo: (body) => `${requireText(body.address)}@duck.com`,
+  fastmail: (body) => fastmailResult(body),
+  firefox: (body) => requireText(body.full_address),
+  forwardemail: (body, settings) => `${requireText(body.name)}@${text(asObject(body.domain)?.name) || domain(settings)}`,
+};
 
 /** The generated address out of the service's response; throws when it did not return one. */
 export function aliasResult(settings: AliasSettings, json: unknown): string {
-  const body = (json ?? {}) as Record<string, unknown>;
-  const bad = (detail?: string) => new AliasError(detail ? "service" : "badResponse", detail);
-  switch (settings.vendor) {
-    case "simplelogin": {
-      const alias = text(body.alias);
-      if (!alias) throw bad();
-      return alias;
-    }
-    case "addyio": {
-      const alias = text((body.data as Record<string, unknown> | undefined)?.email);
-      if (!alias) throw bad();
-      return alias;
-    }
-    case "duckduckgo": {
-      const address = text(body.address);
-      if (!address) throw bad();
-      return `${address}@duck.com`;
-    }
-    case "fastmail": {
-      const responses = body.methodResponses;
-      const first = Array.isArray(responses) && Array.isArray(responses[0]) ? (responses[0] as unknown[]) : undefined;
-      const name = text(first?.[0]);
-      const result = (first?.[1] ?? {}) as Record<string, unknown>;
-      if (name === "MaskedEmail/set") {
-        const created = (result.created as Record<string, Record<string, unknown>> | undefined)?.["new-masked-email"];
-        const email = text(created?.email);
-        if (email) return email;
-        const denied = (result.notCreated as Record<string, Record<string, unknown>> | undefined)?.["new-masked-email"];
-        if (denied) throw bad(text(denied.description) || undefined);
-      }
-      // JMAP reports a failed call as ["error", { type, description }].
-      if (name === "error") throw bad(text(result.description) || text(result.type) || undefined);
-      throw bad();
-    }
-    case "firefox": {
-      const alias = text(body.full_address);
-      if (!alias) throw bad();
-      return alias;
-    }
-    case "forwardemail": {
-      const name = text(body.name);
-      if (!name) throw bad();
-      const created = text((body.domain as Record<string, unknown> | undefined)?.name);
-      return `${name}@${created || domain(settings)}`;
-    }
-  }
+  return RESULT_PARSERS[settings.vendor](asObject(json) ?? {}, settings);
 }

@@ -20,36 +20,53 @@ const HASH: Record<string, string> = { "HMAC-SHA-256": "SHA256", "HMAC-SHA-512":
  * "-Algorithm"; the KeeTrayTOTP plugin "TOTP Seed" with "TOTP Settings" ("period;digits", digits "S" for Steam).
  * Anything else (an HOTP counter, a secret that does not decode) stays a custom field, as written.
  */
-export function keepassTotp(get: (key: string) => string): { totp: string | null; used: string[] } {
-  const otp = get("otp").trim();
+type TotpResult = { totp: string | null; used: string[] };
+
+const param = (q: URLSearchParams, k: string, fallback = ""): string => q.get(k) || fallback;
+
+function parseOtpField(otp: string): TotpResult | undefined {
+  if (!otp) return undefined;
   // An otpauth:// URI or a bare secret (Base32 padding allowed), kept as written: the TOTP reader ignores case,
   // spaces and padding. Only KeeOtp's "key=..." query needs turning into one.
-  if (otp && !/(^|&)key=/i.test(otp)) return { totp: otp, used: ["otp"] };
-  if (otp) {
-    const q = new URLSearchParams(otp);
-    const key = (q.get("key") ?? "").replace(/\s+/g, "").toUpperCase();
-    if (key && (q.get("type") ?? "totp").toLowerCase() === "totp" && (q.get("encoding") ?? "base32").toLowerCase() === "base32")
-      return { totp: otpauth(key, q.get("size") || "6", q.get("step") || "30", HASH[(q.get("otpHashMode") ?? "").toUpperCase()] ?? "SHA1"), used: ["otp"] };
-  }
+  if (!/(^|&)key=/i.test(otp)) return { totp: otp, used: ["otp"] };
+  const q = new URLSearchParams(otp);
+  const key = param(q, "key").replace(/\s+/g, "").toUpperCase();
+  if (!key || param(q, "type", "totp").toLowerCase() !== "totp" || param(q, "encoding", "base32").toLowerCase() !== "base32") return undefined;
+  const alg = HASH[param(q, "otpHashMode").toUpperCase()] ?? "SHA1";
+  return { totp: otpauth(key, param(q, "size", "6"), param(q, "step", "30"), alg), used: ["otp"] };
+}
+
+function decodeTimeOtpSecret(kp: string, value: string): string {
+  const raw = value.replace(/\s+/g, "");
+  if (kp.endsWith("Base32")) return raw.toUpperCase();
+  if (kp.endsWith("Hex")) return base32(hexBytes(raw));
+  if (kp.endsWith("Base64")) return base32(b64Bytes(raw));
+  return base32(new TextEncoder().encode(value));
+}
+
+function parseTimeOtp(get: (key: string) => string): TotpResult | undefined {
   const kp = SECRETS.find((k) => get(k));
-  if (kp) {
-    const raw = get(kp).replace(/\s+/g, "");
-    let secret: string;
-    try {
-      secret = kp.endsWith("Base32") ? raw.toUpperCase() : base32(kp.endsWith("Hex") ? hexBytes(raw) : kp.endsWith("Base64") ? b64Bytes(raw) : new TextEncoder().encode(get(kp)));
-    } catch {
-      return { totp: null, used: [] };
-    }
-    const used = [...SECRETS, "TimeOtp-Length", "TimeOtp-Period", "TimeOtp-Algorithm"].filter((k) => get(k));
-    return { totp: otpauth(secret, get("TimeOtp-Length") || "6", get("TimeOtp-Period") || "30", HASH[get("TimeOtp-Algorithm")] ?? "SHA1"), used };
+  if (!kp) return undefined;
+  let secret: string;
+  try {
+    secret = decodeTimeOtpSecret(kp, get(kp));
+  } catch {
+    return { totp: null, used: [] };
   }
-  if (get("TOTP Seed")) {
-    const seed = get("TOTP Seed").replace(/\s+/g, "").toUpperCase();
-    const [period = "30", digits = "6"] = get("TOTP Settings").split(";").map((x) => x.trim());
-    const used = ["TOTP Seed", "TOTP Settings"].filter((k) => get(k));
-    return { totp: digits.toUpperCase() === "S" ? `steam://${seed}` : otpauth(seed, digits || "6", period || "30", "SHA1"), used };
-  }
-  return { totp: null, used: [] };
+  const used = [...SECRETS, "TimeOtp-Length", "TimeOtp-Period", "TimeOtp-Algorithm"].filter((k) => get(k));
+  return { totp: otpauth(secret, get("TimeOtp-Length") || "6", get("TimeOtp-Period") || "30", HASH[get("TimeOtp-Algorithm")] ?? "SHA1"), used };
+}
+
+function parseTrayTotp(get: (key: string) => string): TotpResult | undefined {
+  if (!get("TOTP Seed")) return undefined;
+  const seed = get("TOTP Seed").replace(/\s+/g, "").toUpperCase();
+  const [period = "30", digits = "6"] = get("TOTP Settings").split(";").map((x) => x.trim());
+  const used = ["TOTP Seed", "TOTP Settings"].filter((k) => get(k));
+  return { totp: digits.toUpperCase() === "S" ? `steam://${seed}` : otpauth(seed, digits || "6", period || "30", "SHA1"), used };
+}
+
+export function keepassTotp(get: (key: string) => string): TotpResult {
+  return parseOtpField(get("otp").trim()) ?? parseTimeOtp(get) ?? parseTrayTotp(get) ?? { totp: null, used: [] };
 }
 
 const otpauth = (secret: string, digits: string, period: string, algorithm: string) =>
@@ -69,7 +86,9 @@ function base32(bytes: Uint8Array): string {
 }
 function hexBytes(h: string): Uint8Array {
   if (!/^(?:[0-9a-f]{2})+$/i.test(h)) throw new Error("not hex");
-  return Uint8Array.from(h.match(/../g)!, (x) => parseInt(x, 16));
+  const out = new Uint8Array(h.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(h.slice(i * 2, i * 2 + 2), 16);
+  return out;
 }
 const b64Bytes = (b: string) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
 
@@ -106,8 +125,11 @@ export function keepassXmlToExport(text: string): Imported {
 }
 
 function folderId(folders: Map<string, string>, path: string): string {
-  if (!folders.has(path)) folders.set(path, String(folders.size));
-  return folders.get(path)!;
+  const existing = folders.get(path);
+  if (existing !== undefined) return existing;
+  const id = String(folders.size);
+  folders.set(path, id);
+  return id;
 }
 
 function stringsOf(entry: XmlNode): Map<string, { value: string; hidden: boolean }> {
@@ -139,7 +161,8 @@ function resolveRefs(value: string, byUuid: Map<string, XmlNode>, depth = 0): { 
   if (depth > 4 || !value.includes("{REF:")) return { value, hidden };
   const out = value.replace(/\{REF:([TUPAN])@I:([0-9a-f]{32})\}/gi, (ref, field: string, uuid: string) => {
     const target = byUuid.get(uuid.toLowerCase());
-    const hit = target && stringsOf(target).get(REF_FIELD[field.toUpperCase()]!);
+    const key = REF_FIELD[field.toUpperCase()];
+    const hit = target && key ? stringsOf(target).get(key) : undefined;
     if (!hit) return ref;
     const r = resolveRefs(hit.value, byUuid, depth + 1);
     hidden ||= field.toUpperCase() === "P" || hit.hidden || r.hidden;
@@ -148,13 +171,18 @@ function resolveRefs(value: string, byUuid: Map<string, XmlNode>, depth = 0): { 
   return { value: out, hidden };
 }
 
-function item(entry: XmlNode, folder: string | null, byUuid: Map<string, XmlNode>): Json {
+function resolvedStrings(entry: XmlNode, byUuid: Map<string, XmlNode>): Map<string, { value: string; hidden: boolean }> {
   const strings = stringsOf(entry);
   for (const v of strings.values()) {
     const r = resolveRefs(v.value, byUuid);
     v.value = r.value;
     v.hidden ||= r.hidden;
   }
+  return strings;
+}
+
+function item(entry: XmlNode, folder: string | null, byUuid: Map<string, XmlNode>): Json {
+  const strings = resolvedStrings(entry, byUuid);
   const get = (k: string) => strings.get(k)?.value ?? "";
   const { totp, used } = keepassTotp(get);
   const fields = [...strings]

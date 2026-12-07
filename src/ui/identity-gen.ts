@@ -29,12 +29,15 @@ export interface FakeIdentity {
 function rand(n: number): number {
   const limit = Math.floor(0x1_0000_0000 / n) * n;
   const buf = new Uint32Array(1);
-  do crypto.getRandomValues(buf);
-  while (buf[0]! >= limit);
-  return buf[0]! % n;
+  let v = 0;
+  do {
+    crypto.getRandomValues(buf);
+    v = buf[0] ?? 0;
+  } while (v >= limit);
+  return v % n;
 }
 
-const pick = <T>(list: readonly T[]): T => list[rand(list.length)]!;
+const pick = <T>(list: readonly T[], fallback: T): T => list[rand(list.length)] ?? fallback;
 
 /** Lower-case ASCII letters for a username: "Çelik" → "celik", "Łukasz" → "lukasz", "Groß" → "gross". */
 const ascii = (s: string) =>
@@ -65,11 +68,13 @@ function birthDate(minAge: number, maxAge: number, today: Date): Date {
 
 /** A person of `code`'s country, or of a random one when `code` is not in `data`. */
 export function fakeIdentity(data: IdentityData, code: string, minAge: number, maxAge: number, today = new Date()): FakeIdentity {
-  const c = data[code] ?? data[pick(Object.keys(data))]!;
+  const keys = Object.keys(data);
+  const c = data[code] ?? data[pick(keys, "")];
+  if (!c) throw new Error("empty identity data");
   const female = rand(2) === 0;
   const i = rand(c.last.length);
-  const firstName = pick(female ? c.female : c.male);
-  const lastName = (female && c.lastFemale?.[i]) || c.last[i]!;
+  const firstName = pick(female ? c.female : c.male, "");
+  const lastName = (female && c.lastFemale?.[i]) || c.last[i] || "";
   const birth = birthDate(minAge, maxAge, today);
   return {
     firstName,
@@ -77,7 +82,7 @@ export function fakeIdentity(data: IdentityData, code: string, minAge: number, m
     birthDate: birth.toISOString().slice(0, 10),
     age: ageOn(birth, today),
     username: `${ascii(firstName)}.${ascii(lastName)}${String(rand(100)).padStart(2, "0")}`,
-    city: pick(c.cities),
+    city: pick(c.cities, ""),
     country: c.country,
   };
 }

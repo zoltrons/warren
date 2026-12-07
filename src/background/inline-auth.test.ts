@@ -39,9 +39,6 @@ const tabMessages: string[] = [];
   },
   tabs: { query: async () => [], sendMessage: async (_tab: number, m: { type: string }) => void tabMessages.push(m.type), get: async () => ({ url: "https://evil.test/" }) },
 };
-const wasm = new URL("../../dist/wasm/autofill_core_bg.wasm", import.meta.url);
-globalThis.fetch = (async () => new Response(readFileSync(wasm), { headers: { "content-type": "application/wasm" } })) as typeof fetch;
-
 const { handleFrame, handlePage, resumeSaves, showBar } = await import("./inline.ts");
 const { lockNow } = await import("./lock.ts");
 

@@ -100,55 +100,52 @@ export function errorMessage(body: unknown, status: number): string {
   return (candidates.find((m): m is string => typeof m === "string" && m.trim() !== "") ?? fallback).slice(0, 500);
 }
 
-export async function call(base: string, method: string, path: string, opts: CallOptions = {}): Promise<unknown> {
+function buildRequest(opts: CallOptions): { headers: Record<string, string>; body?: BodyInit } {
   const headers: Record<string, string> = {
     Accept: "application/json",
     "Bitwarden-Client-Name": CLIENT_NAME,
     "Bitwarden-Client-Version": CLIENT_VERSION,
     "Device-Type": String(DEVICE_TYPE),
+    ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
   };
-  if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
-  let body: BodyInit | undefined;
-  if (opts.json !== undefined) {
-    headers["Content-Type"] = "application/json; charset=utf-8";
-    body = JSON.stringify(opts.json);
-  } else if (opts.form) {
-    headers["Content-Type"] = "application/x-www-form-urlencoded; charset=utf-8";
-    body = new URLSearchParams(opts.form);
-  } else if (opts.data) body = opts.data;
+  if (opts.json !== undefined) return { headers: { ...headers, "Content-Type": "application/json; charset=utf-8" }, body: JSON.stringify(opts.json) };
+  if (opts.form) return { headers: { ...headers, "Content-Type": "application/x-www-form-urlencoded; charset=utf-8" }, body: new URLSearchParams(opts.form) };
+  return { headers, body: opts.data };
+}
+
+function parseBody(bytes: Uint8Array): unknown {
+  if (!bytes.byteLength) return null;
+  const text = new TextDecoder().decode(bytes);
+  try {
+    return JSON.parse(text);
+  } catch {
+    // non-JSON body (e.g. revision-date as plain number is still JSON)
+    return text;
+  }
+}
+
+export async function call(base: string, method: string, path: string, opts: CallOptions = {}): Promise<unknown> {
+  const { headers, body } = buildRequest(opts);
   // Uploads bring their own (total) timeout: fetch reports no upload progress to measure a stall by.
   const stall = opts.signal ? undefined : stallTimeout(STALL_MS);
-  let res: Response;
-  let bytes: Uint8Array;
   try {
-    try {
-      res = await fetch(base + path, {
-        method,
-        headers,
-        body,
-        credentials: "omit",
-        cache: "no-store",
-        redirect: "error",
-        referrerPolicy: "no-referrer",
-        signal: opts.signal ?? stall!.signal,
-      });
-    } catch (e) {
+    const res = await fetch(base + path, {
+      method,
+      headers,
+      body,
+      credentials: "omit",
+      cache: "no-store",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
+      signal: opts.signal ?? stall?.signal,
+    }).catch((e: unknown) => {
       throw netError(e);
-    }
+    });
     stall?.poke();
-    bytes = await readBytes(res, MAX_RESPONSE_BYTES, "response", stall?.poke);
+    const data = parseBody(await readBytes(res, MAX_RESPONSE_BYTES, "response", stall?.poke));
+    if (!res.ok) throw new ApiError(res.status, data, errorMessage(data, res.status));
+    return data;
   } finally {
     stall?.stop();
   }
-  const text = bytes.byteLength ? new TextDecoder().decode(bytes) : "";
-  let data: unknown = text;
-  if (text) {
-    try {
-      data = JSON.parse(text);
-    } catch {
-      /* non-JSON body (e.g. revision-date as plain number is still JSON) */
-    }
-  } else data = null;
-  if (!res.ok) throw new ApiError(res.status, data, errorMessage(data, res.status));
-  return data;
 }

@@ -30,6 +30,12 @@ const accountField = (i: HTMLInputElement) =>
 /** The field the user last focused for a login (content.ts); its form is the one they mean. */
 let focused: Element | undefined;
 
+const hint = (i: HTMLInputElement) => [i.name, i.id, i.placeholder, extractAriaLabel(i), extractExplicitLabels(i)].join(" ").toLowerCase();
+const oneTimeCode = (i: HTMLInputElement) => autocompletes(i, "one-time-code");
+// A masked one-time code is no password: saving it would overwrite the real one. Its own name or id only, not a
+// label: "Password (not your 2FA code)" is a password.
+const otpBox = (i: HTMLInputElement) => oneTimeCode(i) || OTP_HINT.test(`${i.name} ${i.id}`.toLowerCase());
+
 /**
  * A login the user typed. This runs on submit, when the page is about to navigate and there is no time to
  * ask anything outside the frame, so it decides locally.
@@ -39,11 +45,6 @@ function readLogin(form?: HTMLFormElement | null): PageLogin | null {
   // `form`: the one submitted; a filled but unsent form next to it (a password change) is not read.
   const styles = new Map<Element, CSSStyleDeclaration>();
   const inputs = deepFields().filter((el): el is HTMLInputElement => el instanceof HTMLInputElement && isElementVisible(el, styles) && (!form || el.form === form));
-  const hint = (i: HTMLInputElement) => [i.name, i.id, i.placeholder, extractAriaLabel(i), extractExplicitLabels(i)].join(" ").toLowerCase();
-  const oneTimeCode = (i: HTMLInputElement) => autocompletes(i, "one-time-code");
-  // A masked one-time code is no password: saving it would overwrite the real one. Its own name or id only, not a
-  // label: "Password (not your 2FA code)" is a password.
-  const otpBox = (i: HTMLInputElement) => oneTimeCode(i) || OTP_HINT.test(`${i.name} ${i.id}`.toLowerCase());
   const isPass = (i: HTMLInputElement) => passwordField(i, styles) && !otpBox(i);
   const filled = inputs.filter((i) => isPass(i) && i.value);
   const editable = filled.filter((i) => !i.readOnly);
@@ -77,8 +78,9 @@ function readIdentifier(form?: HTMLFormElement | null): PageLogin | null {
   const inputs = deepFields().filter((el): el is HTMLInputElement => el instanceof HTMLInputElement && isElementVisible(el, styles) && (!form || el.form === form));
   if (inputs.some((i) => passwordField(i, styles))) return null;
   const user = inputs.filter((i) => TEXTISH.includes(i.type) && i.value.trim() && accountField(i));
+  const [only] = user;
   // One account box only: a form with several (a search, a contact form) says nothing about a sign-in.
-  return user.length === 1 ? { url: location.href, username: user[0]!.value.trim(), password: "" } : null;
+  return user.length === 1 && only ? { url: location.href, username: only.value.trim(), password: "" } : null;
 }
 
 export const api = {
@@ -106,4 +108,4 @@ export const api = {
 
 export type PageApi = typeof api;
 
-(globalThis as { warren?: PageApi }).warren ??= api;
+if (Reflect.get(globalThis, "warren") === undefined) Reflect.set(globalThis, "warren", api);

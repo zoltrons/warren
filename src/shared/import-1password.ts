@@ -4,19 +4,24 @@
 // fields are custom fields. Concealed values stay hidden fields. Trashed items are left out. With more than one
 // vault, each vault becomes a folder.
 import type { Imported } from "./import-csv.ts";
+import { asObject } from "./validate.ts";
 import { readZipEntry } from "./zip.ts";
 
 type Json = Record<string, unknown>;
-const o = (v: unknown): Json => (v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : {});
+const o = (v: unknown): Json => asObject(v) ?? {};
 const a = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-const s = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+const s = (v: unknown): string => {
+  if (typeof v === "string") return v;
+  return typeof v === "number" ? String(v) : "";
+};
 
 const MAX_DATA = 64 * 1024 * 1024;
 
 export async function onePuxToExport(zip: Uint8Array): Promise<Imported> {
   const data = await readZipEntry(zip, (n) => n === "export.data" || n.endsWith("/export.data"), MAX_DATA);
   if (!data) throw new Error("This is not a 1Password .1pux export");
-  return onePuxDataToExport(JSON.parse(new TextDecoder().decode(data)) as unknown);
+  const parsed: unknown = JSON.parse(new TextDecoder().decode(data));
+  return onePuxDataToExport(parsed);
 }
 
 /** One field's value as text, and whether 1Password conceals it. */
@@ -42,6 +47,16 @@ interface Field {
   raw: unknown;
 }
 
+interface FieldBag {
+  fields: Field[];
+  taken: Set<Field>;
+  take: (pred: (f: Field) => boolean) => string;
+  byId: (...ids: string[]) => string;
+}
+
+const hasAttachments = (details: Json): boolean =>
+  Object.keys(o(details.documentAttributes)).length > 0 || a(details.sections).some((sec) => a(o(sec).fields).some((f) => "file" in o(o(f).value)));
+
 export function onePuxDataToExport(doc: unknown): Imported {
   const vaults = a(o(doc).accounts).flatMap((acc) => a(o(acc).vaults));
   if (!vaults.length) throw new Error("This is not a 1Password .1pux export");
@@ -55,17 +70,97 @@ export function onePuxDataToExport(doc: unknown): Imported {
       const made = item(it, folders.length ? String(vi) : null);
       items.push(made);
       // A document, or a file field: the files are not imported, and the user is told which items had them.
-      const details = o(it.details);
-      if (Object.keys(o(details.documentAttributes)).length || a(details.sections).some((sec) => a(o(sec).fields).some((f) => "file" in o(o(f).value)))) attachmentsLeft.push(String(made.name));
+      if (hasAttachments(o(it.details))) attachmentsLeft.push(s(made.name));
     }
   });
   return { folders, items, attachmentsLeft };
 }
 
+const opt = (v: string): string | null => v || null;
+
+function buildLogin(details: Json, overview: Json, bag: FieldBag): { body: Json; extra: Json[] } {
+  const loginFields = a(details.loginFields).map(o);
+  const user = loginFields.find((f) => f.designation === "username");
+  const pass = loginFields.find((f) => f.designation === "password");
+  const extra = loginFields
+    .filter((f) => f !== user && f !== pass && s(f.value) && f.fieldType !== "B" && f.fieldType !== "I")
+    .map((f): Json => ({ name: s(f.name) || s(f.designation) || s(f.id), value: s(f.value), type: f.fieldType === "P" ? 1 : 0 }));
+  const urls = a(overview.urls).map((u) => s(o(u).url)).filter(Boolean);
+  if (!urls.length && s(overview.url)) urls.push(s(overview.url));
+  const passwordHistory = a(details.passwordHistory)
+    .map((p) => ({ password: s(o(p).value), lastUsedDate: new Date(Number(o(p).time) * 1000 || Date.now()).toISOString() }))
+    .filter((p) => p.password)
+    .slice(0, 5);
+  return {
+    body: {
+      type: 1,
+      login: { username: opt(s(user?.value)), password: opt(s(pass?.value) || s(details.password)), totp: opt(bag.take((f) => f.kind === "totp")), uris: urls.map((uri) => ({ uri, match: null })) },
+      passwordHistory,
+    },
+    extra,
+  };
+}
+
+function buildCard(bag: FieldBag): Json {
+  const expiry = bag.byId("expiry");
+  return {
+    type: 3,
+    card: {
+      cardholderName: opt(bag.byId("cardholder")),
+      brand: opt(bag.byId("type")),
+      number: opt(bag.byId("ccnum")),
+      code: opt(bag.byId("cvv")),
+      expMonth: expiry.length === 6 ? String(Number(expiry.slice(4))) : null,
+      expYear: expiry.length === 6 ? expiry.slice(0, 4) : null,
+    },
+  };
+}
+
+function buildIdentity(bag: FieldBag): Json {
+  const address = bag.fields.find((f) => f.kind === "address" && !bag.taken.has(f));
+  if (address) bag.taken.add(address);
+  const ad = o(o(address?.raw).address);
+  return {
+    type: 4,
+    identity: {
+      firstName: opt(bag.byId("firstname")),
+      middleName: opt(bag.byId("initial")),
+      lastName: opt(bag.byId("lastname")),
+      company: opt(bag.byId("company")),
+      email: opt(bag.byId("email") || bag.take((f) => f.kind === "email")),
+      phone: opt(bag.byId("defphone", "cellphone", "homephone", "busphone") || bag.take((f) => f.kind === "phone")),
+      username: opt(bag.byId("username")),
+      address1: opt(s(ad.street)),
+      city: opt(s(ad.city)),
+      state: opt(s(ad.state)),
+      postalCode: opt(s(ad.zip)),
+      country: opt(s(ad.country).toUpperCase()),
+    },
+  };
+}
+
+function buildSshKey(bag: FieldBag): Json | undefined {
+  const sshKey = bag.fields.find((f) => f.kind === "sshKey" && f.text);
+  if (!sshKey) return undefined;
+  bag.taken.add(sshKey);
+  const meta = o(o(o(sshKey.raw).sshKey).metadata);
+  return { type: 5, sshKey: { privateKey: sshKey.text, publicKey: opt(s(meta.publicKey)), keyFingerprint: opt(s(meta.fingerprint)) } };
+}
+
+function buildTyped(category: string, details: Json, overview: Json, bag: FieldBag): { body: Json; extra: Json[] } {
+  if (category === "001" || category === "005") return buildLogin(details, overview, bag);
+  if (category === "002") return { body: buildCard(bag), extra: [] };
+  if (category === "004") return { body: buildIdentity(bag), extra: [] };
+  if (category === "114") {
+    const ssh = buildSshKey(bag);
+    if (ssh) return { body: ssh, extra: [] };
+  }
+  return { body: { type: 2, secureNote: { type: 0 } }, extra: [] };
+}
+
 function item(it: Json, folderId: string | null): Json {
   const details = o(it.details);
   const overview = o(it.overview);
-  const category = s(it.categoryUuid);
   const fields: Field[] = a(details.sections).flatMap((sec) =>
     a(o(sec).fields).map((f) => ({ id: s(o(f).id), title: s(o(f).title), ...valueOf(o(f).value), raw: o(o(f).value) })),
   );
@@ -75,70 +170,16 @@ function item(it: Json, folderId: string | null): Json {
     if (f) taken.add(f);
     return f?.text ?? "";
   };
-  const byId = (...ids: string[]) => take((f) => ids.includes(f.id));
-  const common: Json = {
+  const bag: FieldBag = { fields, taken, take, byId: (...ids) => take((f) => ids.includes(f.id)) };
+  const { body, extra } = buildTyped(s(it.categoryUuid), details, overview, bag);
+  const custom = fields.filter((f) => !taken.has(f) && f.text).map((f) => ({ name: f.title || f.id, value: f.text, type: f.concealed ? 1 : 0 }));
+  return {
     name: s(overview.title) || "--",
     notes: s(details.notesPlain) || null,
     favorite: Number(it.favIndex) > 0,
     reprompt: 0,
     folderId,
+    ...body,
+    fields: [...extra, ...custom],
   };
-  let typed: Json;
-  const sshKey = category === "114" ? fields.find((f) => f.kind === "sshKey" && f.text) : undefined;
-  if (category === "001" || category === "005") {
-    const loginFields = a(details.loginFields).map(o);
-    const designated = (d: string) => loginFields.find((f) => f.designation === d);
-    const user = designated("username");
-    const pass = designated("password");
-    const extra = loginFields.filter((f) => f !== user && f !== pass && s(f.value) && f.fieldType !== "B" && f.fieldType !== "I");
-    const urls = a(overview.urls).map((u) => s(o(u).url)).filter(Boolean);
-    if (!urls.length && s(overview.url)) urls.push(s(overview.url));
-    typed = {
-      type: 1,
-      login: { username: s(user?.value) || null, password: s(pass?.value) || s(details.password) || null, totp: take((f) => f.kind === "totp") || null, uris: urls.map((uri) => ({ uri, match: null })) },
-      passwordHistory: a(details.passwordHistory).map((p) => ({ password: s(o(p).value), lastUsedDate: new Date(Number(o(p).time) * 1000 || Date.now()).toISOString() })).filter((p) => p.password).slice(0, 5),
-      loginExtra: extra.map((f) => ({ name: s(f.name) || s(f.designation) || s(f.id), value: s(f.value), type: f.fieldType === "P" ? 1 : 0 })),
-    };
-  } else if (category === "002") {
-    const expiry = byId("expiry");
-    typed = {
-      type: 3,
-      card: {
-        cardholderName: byId("cardholder") || null,
-        brand: byId("type") || null,
-        number: byId("ccnum") || null,
-        code: byId("cvv") || null,
-        expMonth: expiry.length === 6 ? String(Number(expiry.slice(4))) : null,
-        expYear: expiry.length === 6 ? expiry.slice(0, 4) : null,
-      },
-    };
-  } else if (category === "004") {
-    const address = fields.find((f) => f.kind === "address" && !taken.has(f));
-    if (address) taken.add(address);
-    const ad = o(o(address?.raw).address);
-    typed = {
-      type: 4,
-      identity: {
-        firstName: byId("firstname") || null,
-        middleName: byId("initial") || null,
-        lastName: byId("lastname") || null,
-        company: byId("company") || null,
-        email: byId("email") || take((f) => f.kind === "email") || null,
-        phone: byId("defphone", "cellphone", "homephone", "busphone") || take((f) => f.kind === "phone") || null,
-        username: byId("username") || null,
-        address1: s(ad.street) || null,
-        city: s(ad.city) || null,
-        state: s(ad.state) || null,
-        postalCode: s(ad.zip) || null,
-        country: s(ad.country).toUpperCase() || null,
-      },
-    };
-  } else if (sshKey) {
-    taken.add(sshKey);
-    const meta = o(o(o(sshKey.raw).sshKey).metadata);
-    typed = { type: 5, sshKey: { privateKey: sshKey.text, publicKey: s(meta.publicKey) || null, keyFingerprint: s(meta.fingerprint) || null } };
-  } else typed = { type: 2, secureNote: { type: 0 } };
-  const { loginExtra, ...rest } = typed as Json & { loginExtra?: unknown[] };
-  const custom = fields.filter((f) => !taken.has(f) && f.text).map((f) => ({ name: f.title || f.id, value: f.text, type: f.concealed ? 1 : 0 }));
-  return { ...common, ...rest, fields: [...a(loginExtra), ...custom] };
 }

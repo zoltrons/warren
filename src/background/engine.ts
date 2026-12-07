@@ -1,23 +1,14 @@
-// The bridge to the autofill engine (crates/autofill-core) and to the page. The engine decides, from what
-// the frame reports, which field takes which value; it only ever sees names (custom fields' too), never values.
-import init, { analyze_page, plan } from "../../dist/wasm/autofill_core.js";
-import type { ExecuteFill, FillResult, ValueFormat } from "../autofill/types.ts";
+// The bridge to the autofill engine (src/autofill/classify.ts + plan.ts) and to the page.
+// The engine decides, from what the frame reports, which field takes which value; it only ever sees names, never values.
+import { type AnalyzedField, analyzePage } from "../autofill/classify.ts";
+import { type FillIntent, type FillPlan, planFill } from "../autofill/plan.ts";
+import type { ExecuteFill, FillResult, PageLogin } from "../autofill/types.ts";
 import type { PageApi } from "../autofill/page.ts";
+import { asObject } from "../shared/validate.ts";
 import { coreCall } from "./core.ts";
 import { assertEpoch } from "./lock.ts";
 import { type CollectedPageDetails, type FieldKind, parsePageDetails } from "../shared/messages.ts";
 import type { PasswordConstraints } from "../shared/password-rules.ts";
-
-// A global, but one that rebuilds itself: after the service worker restarts this just loads again.
-let ready: ReturnType<typeof init> | undefined;
-const engine = () => (ready ??= init({ module_or_path: new URL("autofill_core_bg.wasm", import.meta.url) }));
-
-interface AnalyzedField {
-  fieldId: number;
-  menu?: FieldKind;
-  signup?: boolean;
-  designation: { autofillType: string };
-}
 
 /** What the focused field of `details` is. Anything the engine cannot make sense of gets no menu. */
 export async function analyzeFocus(
@@ -25,8 +16,7 @@ export async function analyzeFocus(
 ): Promise<{ kind?: FieldKind; signup: boolean; autofillType?: string; password?: PasswordConstraints }> {
   const active = details.fields.find((f) => f.isActive);
   if (active === undefined) return { signup: false };
-  await engine();
-  const result = JSON.parse(analyze_page(JSON.stringify(details))) as { fields: AnalyzedField[] };
+  const result = analyzePage(details);
   const field = result.fields.find((f) => f.fieldId === active.fieldId);
   return {
     kind: field?.menu,
@@ -72,22 +62,12 @@ export type FillRequest = (
 
 export const customFieldsOf = (id: string) => coreCall<{ name: string; value: string }[]>({ op: "customFieldValues", id });
 
-interface PlanOp {
-  fieldId: number;
-  source: string;
-  format?: ValueFormat;
-}
-
-interface FillPlan {
-  ops: PlanOp[];
-  submit?: ExecuteFill["submit"];
-}
-
 type Target = { frameIds: number[] } | { allFrames: true } | { documentIds: string[] };
 
-const callInPage = (name: keyof PageApi, arg: unknown) => {
-  const page = (globalThis as { warren?: Record<string, (a: unknown) => unknown> }).warren;
-  return page ? { value: page[name]!(arg) } : "missing";
+const callInPage = (name: keyof PageApi, arg: unknown): { value: unknown } | "missing" => {
+  const g: { warren?: Partial<Record<keyof PageApi, (a: unknown) => unknown>>; Object: typeof Object } = globalThis;
+  const fn = g.warren?.[name];
+  return fn ? { value: fn(arg) } : "missing";
 };
 
 /**
@@ -105,17 +85,37 @@ export function pageDeadline<T>(p: Promise<T>, ms = 10_000): Promise<T> {
  * not have it yet: it gets injected there, and the frames are asked again. `guard` runs right before each call
  * goes out (the retry too) and throws to call it off.
  */
-export async function pageCall<T>(target: { tabId: number } & Target, name: keyof PageApi, arg: unknown, guard?: () => void): Promise<{ frameId: number; documentId: string; result: T }[]> {
+export async function pageCall(
+  target: { tabId: number } & Target,
+  name: keyof PageApi,
+  arg: unknown,
+  guard?: () => void,
+): Promise<{ frameId: number; documentId: string; result: unknown }[]> {
   const call = () => (guard?.(), pageDeadline(chrome.scripting.executeScript({ target, func: callInPage, args: [name, arg ?? null] })));
   let res = await call();
   if (res.some((r) => r.result === "missing")) {
     await pageDeadline(chrome.scripting.executeScript({ target, files: ["page.js"] }));
     res = await call();
   }
-  return res.flatMap((r) => (r.result && r.result !== "missing" ? [{ frameId: r.frameId, documentId: r.documentId, result: (r.result as { value: T }).value }] : []));
+  return res.flatMap((r) => (r.result && r.result !== "missing" ? [{ frameId: r.frameId, documentId: r.documentId, result: r.result.value }] : []));
 }
 
-const isResult = (v: unknown): v is FillResult => typeof (v as FillResult | null)?.filled === "boolean";
+const isResult = (v: unknown): v is FillResult => typeof asObject(v)?.filled === "boolean";
+
+/** Validates a structured-cloned PageLogin returned from `page.js` (`readLogin` / `readFocusedLogin`). */
+export function parsePageLogin(v: unknown): PageLogin | null {
+  const o = asObject(v);
+  if (!o || typeof o.url !== "string" || typeof o.username !== "string" || typeof o.password !== "string") return null;
+  const usernames = Array.isArray(o.usernames) ? o.usernames.filter((u): u is string => typeof u === "string") : undefined;
+  const accountBox = typeof o.accountBox === "boolean" ? o.accountBox : undefined;
+  return {
+    url: o.url,
+    username: o.username,
+    password: o.password,
+    ...(usernames ? { usernames } : {}),
+    ...(accountBox !== undefined ? { accountBox } : {}),
+  };
+}
 
 function valueOf(req: FillRequest, source: string): string {
   if (source.startsWith("custom:")) return req.customFields?.[Number(source.slice(7))]?.value ?? "";
@@ -125,7 +125,7 @@ function valueOf(req: FillRequest, source: string): string {
   return source === "totp" ? (req.totp ?? "") : "";
 }
 
-function intentOf(req: FillRequest): unknown {
+function intentOf(req: FillRequest): FillIntent {
   const customFields = (req.customFields ?? []).map((f) => (f.value ? f.name : ""));
   if (req.mode === "form") return { kind: "form", keys: Object.keys(req.values).filter((k) => req.values[k]), customFields };
   const { onlyEmpty = false, passwordOnly = false, autosubmit = false } = req;
@@ -133,43 +133,45 @@ function intentOf(req: FillRequest): unknown {
 }
 
 /**
- * Collect, plan and fill in the target frames, top frame first in the answer. A frame on another origin
- * is refused before it reads a field, and again before it is written to.
- */
-/**
  * Writes `value` into the field that has focus in one frame and nothing else (the inline menu's "New e-mail alias").
  * The collected page says which field is active; a password box is refused. `epoch`: lockEpoch() from before the value existed.
  */
 export async function fillActiveField(tabId: number, frameId: number, req: { origin: string; value: string; epoch: number }): Promise<FillResult> {
-  const [collected] = await pageCall<CollectedPageDetails | FillResult>({ tabId, frameIds: [frameId] }, "collect", { origin: req.origin, mode: "FullPage" });
+  const [collected] = await pageCall({ tabId, frameIds: [frameId] }, "collect", { origin: req.origin, mode: "FullPage" });
   if (!collected) return { filled: false };
   if (isResult(collected.result)) return collected.result;
   const active = parsePageDetails(collected.result).fields.find((f) => f.isActive && f.type !== "password");
   if (!active) return { filled: false, reason: "noFields" };
   const guard = () => assertEpoch(req.epoch);
   const execute: ExecuteFill = { origin: req.origin, ops: [{ fieldId: active.fieldId, value: req.value }], onlyEmpty: false };
-  const [res] = await pageCall<FillResult>({ tabId, documentIds: [collected.documentId] }, "execute", execute, guard).catch(() => (guard(), []));
-  return res?.result ?? { filled: false };
+  const [res] = await pageCall({ tabId, documentIds: [collected.documentId] }, "execute", execute, guard).catch(() => (guard(), []));
+  return isResult(res?.result) ? res.result : { filled: false };
 }
 
+type FramePlan =
+  | { frameId: number; documentId: string; ok: false; result: FillResult }
+  | { frameId: number; documentId: string; ok: true; plan: FillPlan };
+
 export async function fillInFrames(tabId: number, target: Target, req: FillRequest): Promise<{ frameId: number; result: FillResult }[]> {
-  const collected = await pageCall<CollectedPageDetails | FillResult>({ tabId, ...target }, "collect", { origin: req.origin, mode: "FullPage" });
-  await engine();
-  const plans = collected.map(({ frameId, documentId, result }): { frameId: number; documentId: string; refused?: FillResult; plan?: FillPlan } => {
-    if (isResult(result)) return { frameId, documentId, refused: result };
+  const collected = await pageCall({ tabId, ...target }, "collect", { origin: req.origin, mode: "FullPage" });
+  const plans: FramePlan[] = collected.map(({ frameId, documentId, result }) => {
+    if (isResult(result)) return { frameId, documentId, ok: false, result };
     try {
-      return { frameId, documentId, plan: JSON.parse(plan(JSON.stringify({ details: parsePageDetails(result), intent: intentOf(req) }))) as FillPlan };
+      const plan = planFill(parsePageDetails(result), intentOf(req));
+      return plan.ops.length
+        ? { frameId, documentId, ok: true, plan }
+        : { frameId, documentId, ok: false, result: { filled: false, reason: "noFields" } };
     } catch (e) {
       console.warn("autofill plan", e);
-      return { frameId, documentId, refused: { filled: false, reason: "error" } };
+      return { frameId, documentId, ok: false, result: { filled: false, reason: "error" } };
     }
   });
   // A submit nobody looked at goes to one form at most.
-  const planned = plans.filter((p) => p.plan?.ops.length).length;
+  const planned = plans.filter((p) => p.ok).length;
   return Promise.all(
-    plans.map(async ({ frameId, documentId, refused, plan: p }) => {
-      if (refused) return { frameId, result: refused };
-      if (!p?.ops.length) return { frameId, result: { filled: false, reason: "noFields" } satisfies FillResult };
+    plans.map(async (entry) => {
+      if (!entry.ok) return { frameId: entry.frameId, result: entry.result };
+      const { frameId, documentId, plan: p } = entry;
       const execute: ExecuteFill = {
         origin: req.origin,
         ops: p.ops.flatMap((op) => {
@@ -182,8 +184,8 @@ export async function fillInFrames(tabId: number, target: Target, req: FillReque
       // The document that passed the origin check, not the frame: a frame that navigated since never gets the values.
       // A lock while the page was collected or the plan made stops them here: the guard's error passes the catch.
       const guard = () => assertEpoch(req.epoch);
-      const [res] = await pageCall<FillResult>({ tabId, documentIds: [documentId] }, "execute", execute, guard).catch(() => (guard(), []));
-      return { frameId, result: res?.result ?? { filled: false } };
+      const [res] = await pageCall({ tabId, documentIds: [documentId] }, "execute", execute, guard).catch(() => (guard(), []));
+      return { frameId, result: isResult(res?.result) ? res.result : { filled: false } };
     }),
   );
 }

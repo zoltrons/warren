@@ -13,7 +13,7 @@ test("core requests: a KDF reaches the worker only as values its u8/u32 paramete
 
 test("page requests: a submitted login is size-capped", () => {
   const ok = parsePageRequest({ type: "loginSubmitted", username: "u", password: "p" });
-  assert.deepEqual(ok, { type: "loginSubmitted", username: "u", password: "p", usernames: undefined });
+  assert.deepEqual(ok, { type: "loginSubmitted", username: "u", password: "p" });
   throws(() => parsePageRequest({ type: "loginSubmitted", username: "u", password: "p", usernames: ["x".repeat(301)] }), /too long/);
   throws(() => parsePageRequest({ type: "loginSubmitted", username: "u", password: "x".repeat(9000) }), /too long/);
   throws(() => parsePageRequest({ type: "loginSubmitted", username: "x".repeat(9000), password: "p" }), /too long/);
@@ -25,7 +25,7 @@ test("frame requests: inline actions need the nonce, bar actions need the save t
   throws(() => parseFrameRequest({ type: "inlinePasskey", nonce: "n", credentialId: "x".repeat(1025) }), /too long/);
   throws(() => parseFrameRequest({ type: "inlineFill", id: "i" }), /nonce/);
   throws(() => parseFrameRequest({ type: "inlineList" }), /nonce/);
-  assert.deepEqual(parseFrameRequest({ type: "barAction", action: "save", token: "t" }), { type: "barAction", action: "save", token: "t", username: undefined, itemId: undefined });
+  assert.deepEqual(parseFrameRequest({ type: "barAction", action: "save", token: "t" }), { type: "barAction", action: "save", token: "t" });
   throws(() => parseFrameRequest({ type: "barAction", action: "save", token: "t", username: "u".repeat(10_000) }), /long|large|too/);
   throws(() => parseFrameRequest({ type: "barAction", action: "save" }), /token/);
   throws(() => parseFrameRequest({ type: "barInfo" }), /token/);
@@ -44,13 +44,13 @@ test("popup requests: unknown types, and new organization items without a collec
 });
 
 test("popup requests: an import is size-capped", () => {
-  assert.deepEqual(parseRequest({ type: "importVault", text: "{}" }), { type: "importVault", text: "{}", password: undefined });
+  assert.deepEqual(parseRequest({ type: "importVault", text: "{}" }), { type: "importVault", text: "{}" });
   throws(() => parseRequest({ type: "importVault", text: "x".repeat(17 * 1024 * 1024) }), /too long/);
 });
 
 test("passkey calls: page-supplied options are bounded", () => {
   const base = { kind: "get", conditional: false, options: { challenge: "c", allow: [] } };
-  assert.deepEqual(parsePasskeyCall(base), { ...base, immediate: undefined, ancestors: undefined, options: { ...base.options, rpId: undefined, userVerification: "preferred" } });
+  assert.deepEqual(parsePasskeyCall(base), { ...base, options: { ...base.options, userVerification: "preferred" } });
   assert.equal(parsePasskeyCall({ ...base, immediate: true }).kind === "get" && (parsePasskeyCall({ ...base, immediate: true }) as { immediate?: boolean }).immediate, true);
   // A frame's ancestor origins: bounded too.
   throws(() => parsePasskeyCall({ ...base, ancestors: Array.from({ length: 17 }, () => "https://a.test") }), /too many/);

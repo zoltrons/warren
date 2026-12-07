@@ -1,6 +1,5 @@
 {
   "dist/wasm/core_wasm_bg.wasm": 1572864,
-  "dist/wasm/autofill_core_bg.wasm": 524288,
   "dist/ext/page.js": 32768,
   "dist/ext/content.js": 32768,
   "dist/ext/passkey-page.js": 16384,

@@ -38,4 +38,4 @@ export const raiseFloor = (next: KdfParams, floor: KdfParams | undefined): KdfPa
  * profile: it must not be a short number (a 6-digit PIN falls in hours to days).
  */
 export const PIN_ONLY_MIN = 8;
-export const pinOnlyStrong = (pin: string): boolean => [...pin].length >= PIN_ONLY_MIN && /\D/.test(pin);
+export const pinOnlyStrong = (pin: string): boolean => Array.from(pin).length >= PIN_ONLY_MIN && /\D/.test(pin);

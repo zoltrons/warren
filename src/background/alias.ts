@@ -23,7 +23,7 @@ import {
 import { readBytes } from "../transport/http.ts";
 import { httpUrl } from "../shared/url.ts";
 import { activeTab } from "./autofill.ts";
-import { ci } from "../shared/validate.ts";
+import { asObject, ci } from "../shared/validate.ts";
 import { UserError, msg } from "./errors.ts";
 import { lockEpoch, onLock } from "./lock.ts";
 import { getLocal, setLocal } from "./store.ts";
@@ -36,25 +36,41 @@ const ALIAS_TIMEOUT_MS = 15_000;
 
 type AliasStore = Partial<Record<AliasVendor, AliasSettings>>;
 
-/** Every service's settings. Unreadable ones (another key, damaged data) count as not set up. */
-async function readAliasStore(): Promise<AliasStore> {
-  const enc = await getLocal("aliasSettings");
-  if (!enc) return {};
-  const [json] = await unseal([enc]);
+function parseAliasStore(json: string | undefined): AliasStore {
+  if (!json) return {};
   try {
-    return JSON.parse(json ?? "") as AliasStore;
+    const raw = asObject(JSON.parse(json));
+    if (!raw) return {};
+    const store: AliasStore = {};
+    for (const v of ALIAS_VENDORS) {
+      const entry = asObject(raw[v]);
+      if (!entry) continue;
+      const d = defaultAliasSettings(v);
+      store[v] = {
+        vendor: v,
+        token: typeof entry.token === "string" ? entry.token : d.token,
+        baseUrl: typeof entry.baseUrl === "string" ? entry.baseUrl : d.baseUrl,
+        domain: typeof entry.domain === "string" ? entry.domain : d.domain,
+        prefix: typeof entry.prefix === "boolean" ? entry.prefix : d.prefix,
+      };
+    }
+    return store;
   } catch {
     return {};
   }
 }
 
-/** Settings for one service, with defaults filled in. */
-export const getAliasSettings = async (vendor: AliasVendor): Promise<AliasSettings> => withDefaults(vendor, await readAliasStore());
+/** Every service's settings. Unreadable ones (another key, damaged data) count as not set up. */
+async function readAliasStore(enc?: string): Promise<AliasStore> {
+  const cipher = enc ?? (await getLocal("aliasSettings"));
+  if (!cipher) return {};
+  const [json] = await unseal([cipher]);
+  return parseAliasStore(json);
+}
 
-const withDefaults = (vendor: AliasVendor, store: AliasStore): AliasSettings => {
-  const saved = store[vendor];
-  return saved ? { ...defaultAliasSettings(vendor), ...saved, vendor } : defaultAliasSettings(vendor);
-};
+/** Settings for one service, with defaults filled in. */
+export const getAliasSettings = async (vendor: AliasVendor): Promise<AliasSettings> =>
+  (await readAliasStore())[vendor] ?? defaultAliasSettings(vendor);
 
 /** Rebuildable cache of only WHICH vendor is ready (no API tokens in SW memory), scoped to lock epoch + ciphertext. */
 let readyCache: { epoch: number; enc: string | undefined; vendor: AliasVendor | undefined } | undefined;
@@ -68,21 +84,16 @@ export async function readyAliasVendor(): Promise<AliasVendor | undefined> {
   const enc = await getLocal("aliasSettings");
   if (!enc) return undefined;
   if (readyCache && readyCache.epoch === epoch && readyCache.enc === enc) return readyCache.vendor;
-  const [json] = await unseal([enc]);
-  let store: AliasStore = {};
-  try {
-    store = JSON.parse(json ?? "") as AliasStore;
-  } catch {
-    store = {};
-  }
-  const vendor = ALIAS_VENDORS.find((v) => !missingAliasFields(withDefaults(v, store)).length);
+  const store = await readAliasStore(enc);
+  const vendor = ALIAS_VENDORS.find((v) => !missingAliasFields(store[v] ?? defaultAliasSettings(v)).length);
   if (epoch === lockEpoch()) readyCache = { epoch, enc, vendor };
   return vendor;
 }
 
 export async function saveAliasSettings(settings: AliasSettings): Promise<void> {
   const [enc] = await seal([JSON.stringify({ ...(await readAliasStore()), [settings.vendor]: settings })], BLOCK.record);
-  await setLocal("aliasSettings", enc!);
+  if (!enc) throw new Error("alias settings could not be encrypted");
+  await setLocal("aliasSettings", enc);
   readyCache = undefined;
   // After the write: every field sends the whole record, so a bad URL must not drop the key typed next to it.
   // Making an alias re-checks the URL (aliasBaseUrl), so a bad one stored here never leaves the device.
@@ -90,7 +101,7 @@ export async function saveAliasSettings(settings: AliasSettings): Promise<void> 
     try {
       normalizeAliasBaseUrl(settings.baseUrl);
     } catch (e) {
-      throw new UserError("invalid", (e as Error).message);
+      throw new UserError("invalid", e instanceof Error ? e.message : String(e));
     }
   }
 }
@@ -186,7 +197,7 @@ function aliasErrorText(name: string, e: AliasError): string {
       return msg("aliasRefused", name, e.message);
     case "badBaseUrl":
       return e.message;
-    default:
+    case "badResponse":
       return msg("aliasBadResponse", name);
   }
 }

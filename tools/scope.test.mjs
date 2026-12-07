@@ -19,7 +19,7 @@ test("a unit test or a smoke tool alone skips e2e", () => {
 });
 
 test("a crate runs everything: its wasm goes into the extension", () => {
-  assert.deepEqual(scope(["crates/autofill-clue/src/lib.rs"]), every);
+  assert.deepEqual(scope(["crates/core-wasm/src/lib.rs"]), every);
   assert.deepEqual(scope(["Cargo.lock"]), every);
 });
 

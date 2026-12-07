@@ -1,22 +1,24 @@
-// Inline menu and save/update bar. The content script reports focused fields and submitted logins;
+// Inline menu and page-request entry. The content script reports focused fields and submitted logins;
 // menu.html / bar.html (extension pages framed into the site) ask for data and act. Matching always
 // uses the URL of the frame the field is in, as reported by the browser (sender.url).
-import type { FillResult, PageLogin } from "../autofill/types.ts";
-import { type BarInfo, type FieldKind, type FrameRequest, type MenuData, type MenuItem, type PageRequest, type PasskeyCandidate, parsePageRequest, type VaultItem, type VaultList } from "../shared/messages.ts";
+import type { FillResult } from "../autofill/types.ts";
+import { type FieldKind, type FrameRequest, type MenuData, type MenuItem, type PageRequest, type PasskeyCandidate, type VaultItem, type VaultList } from "../shared/messages.ts";
 import { emailAt, httpUrl } from "../shared/url.ts";
 import { type PasswordConstraints, ruleOptions } from "../shared/password-rules.ts";
 import { coreCall } from "./core.ts";
-import { UserError, msg } from "./errors.ts";
-import { analyzeFocus, customFieldsOf, fillActiveField, fillInFrames, pageCall, pageDeadline } from "./engine.ts";
+import { analyzeFocus, customFieldsOf, fillActiveField, fillInFrames, pageDeadline } from "./engine.ts";
 import { lockEpoch, onLock, touchAutoLock } from "./lock.ts";
 import { pageLoadFill, rememberLockedFill } from "./autofill.ts";
 import { finishFieldPicker } from "./picker.ts";
-import { conditionalCandidates, openConditional, publicSuffixes, rememberFill } from "./passkey.ts";
-import { getLocal, getSettings, getTabState, setLocal, setTabState, updateSession } from "./store.ts";
+import { conditionalCandidates, openConditional, rememberFill } from "./passkey.ts";
+import { getLocal, getSettings, getTabState, setTabState, updateSession } from "./store.ts";
 import { generateAlias, readyAliasVendor } from "./alias.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
-import { addGeneratorHistory, copyToClipboard, ensureLoaded, isUnlocked, list, markUsed, save, saveEncrypted } from "./vault.ts";
-import { type GeneratorPrefs, generatorPrefs, isBlocked, pageHost, readPrivate, updatePrivate, withWordlist } from "./private.ts";
+import { addGeneratorHistory, copyToClipboard, ensureLoaded, isUnlocked, markUsed } from "./vault.ts";
+import { type GeneratorPrefs, generatorPrefs, isBlocked, pageHost, updatePrivate, withWordlist } from "./private.ts";
+import { handleBarFrame, loginSubmitted, offerGeneratedSave } from "./save-bar.ts";
+
+export { type AddSave, type LockedSave, type PendingSave, resumeSaves, showBar, type UpdateChoice, type UpdateSave } from "./save-bar.ts";
 
 export interface InlineContext {
   frameId: number;
@@ -34,44 +36,14 @@ export interface InlineContext {
   account?: "email" | "username";
 }
 
-export interface PendingSave {
-  /** `locked`: submitted while Warren was locked; matched against the vault once it is unlocked (resumeSaves). */
-  kind: "add" | "update" | "locked";
-  url: string;
-  username: string;
-  password: string;
-  itemId?: string;
-  /** Update: the item's revision (epoch ms) the prompt was made against. Saving refuses a copy that changed since. */
-  revisionDate?: number;
-  /** Update without `itemId`: the site's logins that could have changed; the user picks one in the bar. */
-  choices?: { id: string; name: string; sub: string; revisionDate?: number }[];
-  /** Secret handed to the bar frame, so a bar the page frames itself cannot save (see showBar). */
-  token: string;
-  /** From "Use a strong password": prompted as soon as it is filled, and kept longer, as no one typed it anywhere. */
-  generated?: boolean;
-  /** Add: account names the bar offers for the username (BarInfo.usernames). */
-  usernames?: string[];
-  /** Update `itemId`, a login saved without a username: the save sets the (editable) username too. */
-  addUsername?: boolean;
-  /** Made at a fill, before the site took the password: shown only once a submit makes it again (showBar skips it). */
-  untilSubmit?: boolean;
-  /** epoch ms */
-  expiresAt: number;
-}
-
-const SAVE_TTL_MS = 5 * 60_000;
-/** A generated password exists nowhere else but the generator history: a slow sign-up (e-mail check, captcha) keeps its prompt. */
-const GENERATED_TTL_MS = 30 * 60_000;
-/** Logins the update bar offers to choose from. */
-const MAX_CHOICES = 10;
+const pickMenuItem = ({ id, type, name, sub }: VaultItem): MenuItem => ({ id, type, name, sub });
 
 async function items(kind: FieldKind, url: string): Promise<MenuItem[]> {
-  const pick = ({ id, type, name, sub }: VaultItem) => ({ id, type, name, sub });
   if (kind === "login") {
     await ensureLoaded();
     const { defaultUriMatch } = await getSettings();
     // The page opens this menu itself: a login it matched only through a regular expression would be a lure (VaultItem.regexOnly).
-    return (await coreCall<VaultItem[]>({ op: "matchUri", url, defaultMatch: defaultUriMatch })).filter((m) => !m.regexOnly).map(pick);
+    return (await coreCall<VaultItem[]>({ op: "matchUri", url, defaultMatch: defaultUriMatch })).filter((m) => !m.regexOnly).map(pickMenuItem);
   }
   const settings = await getSettings();
   if (kind === "card" && !settings.inlineMenuCards) return [];
@@ -79,16 +51,9 @@ async function items(kind: FieldKind, url: string): Promise<MenuItem[]> {
   const type = kind === "card" ? 3 : 4;
   // The bare list, as pageMatches takes it: list() would also decrypt the usage data, which is not needed here.
   await ensureLoaded();
-  return (await coreCall<VaultList>({ op: "listVault" })).items.filter((i) => i.type === type && !i.failed).map(pick);
+  return (await coreCall<VaultList>({ op: "listVault" })).items.filter((i) => i.type === type && !i.failed).map(pickMenuItem);
 }
 
-
-/**
- * Page-originated work is cheap for a page to request and expensive to run (vault scan, PSL). One focus
- * at a time per tab; while it runs, only the newest focus waits, older ones get `superseded`. (Dropping
- * the newest instead closed the menu when the user clicked two fields quickly.) Submitted logins are
- * coalesced per tab before the queue, in index.ts.
- */
 /** Short-lived snapshot built during onFocus so menu.html's immediate inlineList needs 0 extra IPCs or decrypts. */
 interface MenuSnapshot {
   nonce: string;
@@ -116,16 +81,32 @@ const slicePasskeys = (all: PasskeyCandidate[]) => ({
   morePasskeys: all.length > MAX_INLINE_PASSKEYS,
 });
 
+const accountKindOf = (autofillType: string | undefined): InlineContext["account"] => {
+  if (autofillType === "Email") return "email";
+  if (autofillType === "Username") return "username";
+  return undefined;
+};
+
 async function handleInlineFocus(req: Extract<PageRequest, { type: "inlineFocus" }>, url: string, tabId: number, frameId: number) {
   const field = await analyzeFocus(req.details);
   if (!field.kind) return { rows: 0 };
-  const account = field.autofillType === "Email" ? "email" : field.autofillType === "Username" ? "username" : undefined;
-  return {
+  const ctx: InlineContext = {
+    frameId,
+    url,
     kind: field.kind,
-    ...(await onFocus(field.kind, req.nonce, field.signup, field.autofillType, field.password, account, url, tabId, frameId)),
+    nonce: req.nonce,
+    signup: field.signup,
+    ...(field.autofillType ? { autofillType: field.autofillType } : {}),
+    ...(field.password ? { password: field.password } : {}),
+    ...(accountKindOf(field.autofillType) ? { account: accountKindOf(field.autofillType) } : {}),
   };
+  return { kind: field.kind, ...(await onFocus(tabId, ctx)) };
 }
 
+/**
+ * Page-originated work is cheap for a page to request and expensive to run (vault scan, PSL). One focus
+ * at a time per tab; while it runs, only the newest focus waits, older ones get `superseded`.
+ */
 const queues = new Map<string, { running: Promise<unknown>; newest: number }>();
 
 const latestPerTab = <T>(key: string, tabId: number, fn: () => Promise<T>, superseded: T): Promise<T> => {
@@ -145,14 +126,21 @@ export async function handlePage(req: PageRequest, sender: chrome.runtime.Messag
   if (req.type === "pageLoad") return pageLoadFill(sender);
   const url = httpUrl(sender)?.href;
   const tabId = sender.tab?.id;
-  if (!url || tabId === undefined || sender.frameId === undefined) return { rows: 0 };
+  const frameId = sender.frameId;
+  if (!url || tabId === undefined || frameId === undefined) return { rows: 0 };
   if (req.type === "fieldPicked") return finishFieldPicker(tabId, req).then(() => null);
-  if (req.type === "inlineRemote") return remoteMenu(req, tabId, sender.frameId);
+  if (req.type === "inlineRemote") return remoteMenu(req, tabId, frameId);
   if (req.type === "inlineFocus")
-    return latestPerTab("focus", tabId, () => handleInlineFocus(req, url, tabId, sender.frameId!), { rows: 0 });
+    return latestPerTab("focus", tabId, () => handleInlineFocus(req, url, tabId, frameId), { rows: 0 });
   await loginSubmitted(tabId, url, req.username, req.password, { usernames: req.usernames ?? [] });
   return null;
 }
+
+const sendToFrame = (tabId: number, payload: Record<string, unknown>, to: number) =>
+  chrome.tabs.sendMessage(tabId, payload, { frameId: to }).catch(() => undefined);
+
+const validRemoteShow = (req: Extract<PageRequest, { type: "inlineRemote" }>): req is Extract<PageRequest, { type: "inlineRemote" }> & { rect: NonNullable<typeof req.rect>; token: string; height: number } =>
+  Boolean(req.rect && req.token && req.height && req.height > 0 && req.height <= 400);
 
 /**
  * The top frame draws the menu for a child frame that is too small for it (content.ts). The nonce stays between the
@@ -160,25 +148,25 @@ export async function handlePage(req: PageRequest, sender: chrome.runtime.Messag
  */
 async function remoteMenu(req: Extract<PageRequest, { type: "inlineRemote" }>, tabId: number, frameId: number): Promise<unknown> {
   const ctx = await getTabState("inline", tabId);
-  const send = (msg: Record<string, unknown>, to: number) => chrome.tabs.sendMessage(tabId, msg, { frameId: to }).catch(() => undefined);
-  if (req.op === "back") return frameId === 0 && ctx ? send({ type: "inlineBack" }, ctx.frameId).then(() => null) : null;
+  if (req.op === "back") return frameId === 0 && ctx ? sendToFrame(tabId, { type: "inlineBack" }, ctx.frameId).then(() => null) : null;
   // Only the frame whose field the current menu context is for, and never the top frame itself.
   if (!ctx || frameId === 0 || ctx.frameId !== frameId) return false;
-  if (req.op === "hide") return send({ type: "inlineHide" }, 0).then(() => null);
-  if (req.op === "focus") return send({ type: "inlineMenuFocus" }, 0).then(() => null);
+  if (req.op === "hide") return sendToFrame(tabId, { type: "inlineHide" }, 0).then(() => null);
+  if (req.op === "focus") return sendToFrame(tabId, { type: "inlineMenuFocus" }, 0).then(() => null);
+  if (!validRemoteShow(req)) return false;
   const { rect, height, token } = req;
-  if (!rect || !token || height === undefined || height <= 0 || height > 400) return false;
   return (await pageDeadline(chrome.tabs.sendMessage(tabId, { type: "inlineShow", token, rect, height, nonce: ctx.nonce }, { frameId: 0 })).catch(() => false)) === true;
 }
 
 /** Before a fill: the field's frame closes its menu, and so does the top frame when it drew it (remoteMenu). */
-async function closeMenu(tabId: number, ctx: InlineContext) {
-  await chrome.tabs.sendMessage(tabId, { type: "inlineClose" }, { frameId: ctx.frameId }).catch(() => undefined);
-  if (ctx.frameId !== 0) await chrome.tabs.sendMessage(tabId, { type: "inlineClose" }, { frameId: 0 }).catch(() => undefined);
+async function closeMenu(tabId: number, ctx: InlineContext): Promise<void> {
+  await sendToFrame(tabId, { type: "inlineClose" }, ctx.frameId);
+  if (ctx.frameId !== 0) await sendToFrame(tabId, { type: "inlineClose" }, 0);
 }
 
 const offerCreate = (ctx: InlineContext, logins: number) => ctx.kind === "login" && (ctx.signup || !logins);
-
+const offerGenerate = (ctx: InlineContext) => ctx.kind === "login" && ctx.signup;
+const offerAlias = async (ctx: InlineContext) => ctx.kind === "login" && ctx.signup && !!(await readyAliasVendor());
 
 /**
  * The user's own password or passphrase settings, unless the form limits what it accepts: then a password of the
@@ -194,9 +182,12 @@ async function generateFor(ctx: InlineContext, options: GeneratorPrefs["options"
   return coreCall<string>({ op: "generate", options: { ...options, ...mins, ...ruled, type: "password" } }).catch(plain);
 }
 
-/** A new alias is offered on a registration form's fields, once a service is set up. */
-const offerGenerate = (ctx: InlineContext) => ctx.kind === "login" && ctx.signup;
-const offerAlias = async (ctx: InlineContext) => ctx.kind === "login" && ctx.signup && !!(await readyAliasVendor());
+const hasUsernamePrerequisites = (usernameType: string, email: string, domain: string): boolean => {
+  if (usernameType === "word") return true;
+  if (usernameType === "catchall") return Boolean(domain.trim());
+  if (usernameType === "plus" || usernameType === "subdomain") return emailAt(email.trim()) !== undefined;
+  return false;
+};
 
 /**
  * "Use a private username": the username generator's own settings, for a registration form's account field when the
@@ -208,297 +199,194 @@ async function privateUsername(ctx: InlineContext): Promise<Record<string, unkno
   const { options, email, domain } = await generatorPrefs();
   const chosen = String(options.usernameType || "word");
   const usernameType = ctx.account === "email" && chosen === "word" ? "plus" : chosen;
-  if (!["word", "plus", "subdomain", "catchall"].includes(usernameType)) return undefined;
   // The generator's own rules, so the row onFocus counts is the row inlineList can fill.
-  if ((usernameType === "catchall" && !domain.trim()) || ((usernameType === "plus" || usernameType === "subdomain") && emailAt(email.trim()) === undefined)) return undefined;
+  if (!hasUsernamePrerequisites(usernameType, email, domain)) return undefined;
   return { type: "username", usernameType, email, domain, capitalize: options.capitalize === true, includeNumber: options.includeNumber === true };
 }
 
-async function onFocus(
-  kind: FieldKind,
-  nonce: string,
-  signup: boolean,
-  autofillType: string | undefined,
-  password: PasswordConstraints | undefined,
-  account: InlineContext["account"],
-  url: string,
-  tabId: number,
-  frameId: number,
-): Promise<{ rows: number; footer?: boolean }> {
-  const epoch = lockEpoch();
-  const [settings, accountRec, unlocked] = await Promise.all([getSettings(), getLocal("account"), isUnlocked()]);
-  if (!settings.inlineMenu || !accountRec) return { rows: 0 };
-  const ctx: InlineContext = {
-    frameId,
-    url,
-    kind,
-    nonce,
-    signup,
-    ...(autofillType ? { autofillType } : {}),
-    ...(password ? { password } : {}),
-    ...(account ? { account } : {}),
-  };
-  await setTabState("inline", tabId, ctx);
-  menuCache.delete(tabId);
-  if (!unlocked) return { rows: 1 }; // "Unlock to fill"
-  if (await isBlocked(url, true)) return { rows: 0 };
-  const origin = new URL(url).origin;
-  // Fetch all menu ingredients in parallel and cache for menu.html's immediate inlineList call.
+async function loadMenuIngredients(tabId: number, ctx: InlineContext) {
+  const origin = new URL(ctx.url).origin;
   const [matched, pk, naming, alias] = await Promise.all([
-    items(kind, url),
-    allowsPasskey(ctx) ? conditionalCandidates(tabId, frameId, origin).then(slicePasskeys) : Promise.resolve({ passkeys: [], morePasskeys: false }),
+    items(ctx.kind, ctx.url),
+    allowsPasskey(ctx) ? conditionalCandidates(tabId, ctx.frameId, origin).then(slicePasskeys) : Promise.resolve({ passkeys: [], morePasskeys: false }),
     privateUsername(ctx),
     offerAlias(ctx),
   ]);
-  if (epoch === lockEpoch()) menuCache.set(tabId, { nonce, epoch, at: Date.now(), items: matched, passkeys: pk.passkeys, morePasskeys: pk.morePasskeys, alias, naming });
+  return { items: matched, passkeys: pk.passkeys, morePasskeys: pk.morePasskeys, alias, naming };
+}
+
+async function onFocus(tabId: number, ctx: InlineContext): Promise<{ rows: number; footer?: boolean }> {
+  const epoch = lockEpoch();
+  const [settings, accountRec, unlocked] = await Promise.all([getSettings(), getLocal("account"), isUnlocked()]);
+  if (!settings.inlineMenu || !accountRec) return { rows: 0 };
+  await setTabState("inline", tabId, ctx);
+  menuCache.delete(tabId);
+  if (!unlocked) return { rows: 1 }; // "Unlock to fill"
+  if (await isBlocked(ctx.url, true)) return { rows: 0 };
+  // Fetch all menu ingredients in parallel and cache for menu.html's immediate inlineList call.
+  const data = await loadMenuIngredients(tabId, ctx);
+  if (epoch === lockEpoch()) menuCache.set(tabId, { nonce: ctx.nonce, epoch, at: Date.now(), ...data });
+  const extras = [data.morePasskeys, offerCreate(ctx, data.items.length), offerGenerate(ctx), Boolean(data.naming), data.alias].filter(Boolean).length;
   // footer: the menu's "Manage passwords" row under the list, as in Chrome's own autofill dropdown.
+  return { rows: data.items.length + data.passkeys.length + extras, footer: true };
+}
+
+function freshSnapshot(tabId: number, ctx: InlineContext, epoch: number): MenuSnapshot | undefined {
+  const snap = menuCache.get(tabId);
+  return snap && snap.nonce === ctx.nonce && snap.epoch === epoch && Date.now() - snap.at < MENU_CACHE_TTL_MS ? snap : undefined;
+}
+
+async function stashSuggestion(tabId: number, nonce: string, epoch: number, suggestion: { password?: string; username?: string }): Promise<void> {
+  if ((suggestion.password || suggestion.username) && epoch === lockEpoch()) {
+    await setTabState("suggest", tabId, { nonce, ...suggestion });
+  }
+}
+
+async function handleInlineList(tabId: number, ctx: InlineContext, epoch: number): Promise<MenuData> {
+  const data = freshSnapshot(tabId, ctx, epoch) ?? (await loadMenuIngredients(tabId, ctx));
+  const generate = offerGenerate(ctx);
+  // Shown in the row, then filled by it: the user sees what the site gets, as in Chrome's dropdown.
+  const suggested = generate ? await generateFor(ctx, (await generatorPrefs()).options).catch(() => undefined) : undefined;
+  const username = data.naming ? await coreCall<string>({ op: "generate", options: data.naming }).catch(() => undefined) : undefined;
+  await stashSuggestion(tabId, ctx.nonce, epoch, { ...(suggested ? { password: suggested } : {}), ...(username ? { username } : {}) });
   return {
-    rows: matched.length + pk.passkeys.length + (pk.morePasskeys ? 1 : 0) + (offerCreate(ctx, matched.length) ? 1 : 0) + (offerGenerate(ctx) ? 1 : 0) + (naming ? 1 : 0) + (alias ? 1 : 0),
-    footer: true,
+    kind: ctx.kind, locked: false, items: data.items,
+    ...(data.passkeys.length ? { passkeys: data.passkeys } : {}),
+    ...(data.morePasskeys ? { morePasskeys: true } : {}),
+    create: offerCreate(ctx, data.items.length), alias: data.alias, generate,
+    ...(suggested ? { suggested } : {}), ...(username ? { username } : {}),
   };
 }
 
-interface Submitted {
-  /** Replayed after an unlock (resumeSaves): a lock meanwhile ends it instead of keeping the password again. */
-  resumed?: boolean;
-  /** Warren generated the password into this page ("Use a strong password"). */
-  generated?: boolean;
-  /**
-   * Asked at the fill, before the site took the password. Only a new login is shown then: an update waits for the
-   * submit or the next page, so a password the site refuses never replaces the one that works.
-   */
-  beforeSubmit?: boolean;
-  /** The form's other values, offered as the username (PageLogin.usernames). */
-  usernames?: string[];
-  /** With `beforeSubmit`: the form has an account box (PageLogin.accountBox), so no username yet means a new account. */
-  accountBox?: boolean;
+async function handleInlineGenerate(tabId: number, ctx: InlineContext, epoch: number): Promise<FillResult> {
+  if (!offerGenerate(ctx)) throw new Error("not a registration form");
+  await touchAutoLock();
+  // The password the menu showed, if it is this document's; a fresh one otherwise.
+  const shown = await getTabState("suggest", tabId);
+  await setTabState("suggest", tabId, undefined);
+  const password = (shown?.nonce === ctx.nonce && shown.password) || (await generateFor(ctx, (await generatorPrefs()).options));
+  // Kept like any generated value, so it is not lost if the page never submits.
+  await addGeneratorHistory(password);
+  await closeMenu(tabId, ctx);
+  const origin = new URL(ctx.url).origin;
+  // The new and confirm fields of this frame's form; no username, no submit.
+  const [res] = await fillInFrames(tabId, { frameIds: [ctx.frameId] }, { mode: "login", origin, username: "", password, passwordOnly: true, epoch });
+  await setTabState("inline", tabId, undefined);
+  // Asked now, not only on submit: a sign-up that submits in a way the page hides (or never navigates) would
+  // otherwise leave the account with a password no one saved. The submit later refreshes the username.
+  if (res?.result.filled) await offerGeneratedSave(tabId, ctx.frameId, ctx.url, password);
+  return res?.result ?? { filled: false };
 }
 
-/** The user's most used account names (logins' usernames), for a new login's username list. */
-async function frequentUsernames(n: number): Promise<string[]> {
-  const counts = new Map<string, number>();
-  for (const i of (await list()).items) if (i.type === 1 && !i.failed && i.sub) counts.set(i.sub, (counts.get(i.sub) ?? 0) + 1);
-  return [...counts].sort((a, b) => b[1] - a[1]).slice(0, n).map(([u]) => u);
+async function handleInlineUsername(tabId: number, ctx: InlineContext, epoch: number): Promise<FillResult> {
+  const naming = await privateUsername(ctx);
+  if (!naming) throw new Error("no private username is offered here");
+  await touchAutoLock();
+  const shown = await getTabState("suggest", tabId);
+  await setTabState("suggest", tabId, undefined);
+  const username = (shown?.nonce === ctx.nonce && shown.username) || (await coreCall<string>({ op: "generate", options: naming }));
+  await addGeneratorHistory(username);
+  await closeMenu(tabId, ctx);
+  const res = await fillActiveField(tabId, ctx.frameId, { origin: new URL(ctx.url).origin, value: username, epoch });
+  await setTabState("inline", tabId, undefined);
+  return res;
 }
 
-async function loginSubmitted(tabId: number, url: string, username: string, password: string, { resumed = false, generated = false, beforeSubmit = false, usernames = [], accountBox = false }: Submitted = {}) {
-  const epoch = lockEpoch();
-  const settings = await getSettings();
-  const host = pageHost(url) ?? ""; // the form the site lists hold (private.ts)
-  if (!settings.savePrompt) return;
-  const origin = new URL(url).origin;
-  // The first page of a two-step sign-in (Google, Microsoft, Okta): only an account name. Its password page,
-  // on the same origin, names none: the account comes from here.
-  if (!password) return username ? setTabState("ident", tabId, { origin, username, at: Date.now() }) : undefined;
-  if (!username) {
-    const ident = await getTabState("ident", tabId);
-    if (ident && ident.origin === origin && Date.now() - ident.at < SAVE_TTL_MS) username = ident.username;
-  }
-  // The submit of a password Warren generated here: it stays the generated prompt (TTL, title), with the username it found.
-  const earlier = await pendingSave(tabId);
-  if (earlier?.generated && earlier.password === password && new URL(earlier.url).origin === origin) {
-    generated = true;
-    username ||= earlier.username;
-    if (!usernames.length) usernames = earlier.usernames ?? [];
-  }
-  if (!(await isUnlocked())) {
-    // Logged out: there is nothing to unlock. A replay, generated password, or lock that overtook this call keeps nothing.
-    if (epoch !== lockEpoch() || resumed || generated || !(await getLocal("account"))) return;
-    // Kept until it expires or the next lock, like any pending save: the bar asks for an unlock, then decides.
-    // (Never a generated password: generating needs the vault open, and a lock drops its prompt.)
-    await setTabState("save", tabId, { kind: "locked", url, username, password, token: "", expiresAt: Date.now() + SAVE_TTL_MS, ...(usernames.length ? { usernames } : {}) });
-    return showBar(tabId, epoch);
-  }
-  if ((await readPrivate()).neverSave.includes(host)) return;
-  await ensureLoaded();
-  // A page never updates a login it matched only through a regular expression (VaultItem.regexOnly).
-  const matches = (await coreCall<VaultItem[]>({ op: "matchUri", url, defaultMatch: settings.defaultUriMatch })).filter((m) => !m.regexOnly);
-  // Usernames compare case-insensitively, like the official clients ("Ali@x.com" is "ali@x.com"). A page
-  // without one (the password step of a two-step sign-in) may be any of the site's logins.
-  // A sign-up whose account box is still empty, at the fill: a new account, whatever the site's saved logins (a second
-  // account there). A password reset has no such box, and stays "which of the logins".
-  const newAccount = beforeSubmit && !username && accountBox;
-  const sameUser = newAccount ? [] : username ? matches.filter((m) => m.sub.toLowerCase() === username.toLowerCase()) : matches;
-  // A login whose password the organization hides is not the user's to change (or to compare) from a page either.
-  const changeable = (m: VaultItem) => !m.readOnly && !m.hidesPassword;
-  const editable = sameUser.filter(changeable);
-  // Only read-only copies (e.g. an organization's): the login is saved already, never offer a duplicate.
-  if (!editable.length && sameUser.length) return dropSave(tabId);
-  // A flagged item is never compared or overwritten from inside a page: edit it in the popup.
-  if (editable.some((m) => repromptPending(m))) return;
-  const passwordOf = async (m: VaultItem) => (await coreCall<{ password: string }>({ op: "fillData", id: m.id })).password;
-  // A saved login signing in: nothing to offer, and a save an earlier (mistyped) submit left waiting goes.
-  for (const m of editable) if ((await passwordOf(m)) === password) return dropSave(tabId);
-  const expiresAt = Date.now() + (generated ? GENERATED_TTL_MS : SAVE_TTL_MS);
-  // The site's login saved without an account name (the bar's username left empty) and this very password: it is
-  // this account, so it gets the name rather than a second copy.
-  let unnamed: VaultItem | undefined;
-  if (!editable.length && username)
-    for (const m of matches)
-      if (!m.sub && changeable(m) && !repromptPending(m) && (await passwordOf(m)) === password) {
-        unnamed = m;
-        break;
-      }
-  let pending: PendingSave;
-  if (unnamed) pending = { kind: "update", url, username, password, itemId: unnamed.id, revisionDate: unnamed.revisionDate, addUsername: true, token: "", expiresAt };
-  else if (!editable.length) {
-    // The username list: what the form held, then the user's own most used names (an e-mail for a sign-up). Only a
-    // hint: a vault list that fails never costs the prompt.
-    const usual = settings.signupUsernames === "usual" ? await frequentUsernames(3).catch(() => []) : [];
-    const offered = [...new Set([...usernames, ...usual])].filter((u) => u && u !== username).slice(0, 6);
-    pending = { kind: "add", url, username, password, token: "", expiresAt, ...(offered.length ? { usernames: offered } : {}) };
-  } else if (editable.length === 1) {
-    const [m] = editable as [VaultItem];
-    pending = { kind: "update", url, username: username || m.sub, password, itemId: m.id, revisionDate: m.revisionDate, token: "", expiresAt };
-  } else {
-    // Several logins (even with the same username), none with this password: the user says which one changed.
-    const choices = editable.slice(0, MAX_CHOICES).map((m) => ({ id: m.id, name: m.name, sub: m.sub, ...(m.revisionDate ? { revisionDate: m.revisionDate } : {}) }));
-    pending = { kind: "update", url, username, password, choices, token: "", expiresAt };
-  }
-  if (generated) pending.generated = true;
-  // A lock while this was decided cleared the pending saves: the typed password must not come back after it.
-  if (epoch !== lockEpoch()) return;
-  if (beforeSubmit && pending.kind !== "add") pending.untilSubmit = true;
-  await setTabState("save", tabId, pending);
-  // A bar still up from an earlier prompt would now act on this one and fail (its token is gone): it goes.
-  if (pending.untilSubmit) return void (await chrome.tabs.sendMessage(tabId, { type: "barHide" }, { frameId: 0 }).catch(() => undefined));
-  await showBar(tabId, epoch);
+async function handleInlineAlias(tabId: number, ctx: InlineContext, epoch: number): Promise<FillResult> {
+  const vendor = (await offerAlias(ctx)) ? await readyAliasVendor() : undefined;
+  if (!vendor) throw new Error("no e-mail alias service is set up");
+  await touchAutoLock();
+  // The service is asked for the tab's site (generateAlias reads the active tab), never for a URL from the page.
+  const alias = await generateAlias(vendor);
+  await closeMenu(tabId, ctx);
+  const res = await fillActiveField(tabId, ctx.frameId, { origin: new URL(ctx.url).origin, value: alias, epoch });
+  await setTabState("inline", tabId, undefined);
+  return res;
 }
 
-/**
- * The save prompt for a password just generated into the frame of `ctx`: the account name is what the form already
- * holds (the user corrects it in the bar), the password the one Warren made, never the field's value read back.
- */
-async function offerGeneratedSave(tabId: number, ctx: InlineContext, password: string) {
-  const [read] = await pageCall<PageLogin | null>({ tabId, frameIds: [ctx.frameId] }, "readFocusedLogin", undefined).catch(() => []);
-  const login = read?.result;
-  let found = { username: "", usernames: [] as string[], accountBox: false };
-  // The frame may have navigated since the fill. Its values pass the validator of the page's own submit report.
-  if (login && URL.parse(login.url)?.origin === new URL(ctx.url).origin) {
-    try {
-      const r = parsePageRequest({ type: "loginSubmitted", username: login.username, password, usernames: login.usernames ?? [] }) as Extract<PageRequest, { type: "loginSubmitted" }>;
-      found = { username: r.username, usernames: r.usernames ?? [], accountBox: login.accountBox === true };
-    } catch {
-      // nothing usable: the bar asks for the username
+async function executeInlineLoginFill(tabId: number, ctx: InlineContext, id: string, epoch: number): Promise<FillResult> {
+  const origin = new URL(ctx.url).origin;
+  const { username, password, totp } = await coreCall<{ username: string; password: string; totp?: string }>({ op: "fillData", id });
+  const { autosubmit, autoCopyTotp } = await getSettings();
+  const [first] = await fillInFrames(tabId, { frameIds: [ctx.frameId] }, { mode: "login", origin, username, password, totp, autosubmit, customFields: await customFieldsOf(id), epoch });
+  const res = first?.result ?? { filled: false };
+  if (res.filled) {
+    await markUsed(id);
+    await rememberFill(tabId, origin, id);
+    if (totp && autoCopyTotp && epoch === lockEpoch()) await copyToClipboard(totp);
+  }
+  return res;
+}
+
+async function executeInlineFormFill(tabId: number, ctx: InlineContext, id: string, epoch: number): Promise<FillResult> {
+  const origin = new URL(ctx.url).origin;
+  const values = await coreCall<Record<string, string>>({ op: "formValues", id });
+  // A checkout that puts each card field in its own frame (number, expiry, code): a pick in one of them fills the
+  // frames on that frame's origin. Frames on any other origin are refused by fillInFrames, so nothing leaves it.
+  const target = ctx.frameId === 0 ? { frameIds: [0] } : ({ allFrames: true } as const);
+  const results = await fillInFrames(tabId, target, { mode: "form", origin, values, customFields: await customFieldsOf(id), epoch });
+  const own = results.find((r) => r.frameId === ctx.frameId)?.result;
+  return own?.filled ? own : (results.find((r) => r.result.filled)?.result ?? own ?? { filled: false });
+}
+
+async function handleInlineFill(tabId: number, ctx: InlineContext, id: string, epoch: number): Promise<FillResult> {
+  const available = freshSnapshot(tabId, ctx, epoch)?.items ?? (await items(ctx.kind, ctx.url));
+  if (!available.some((i) => i.id === id)) throw new Error("item not available here");
+  // Only a pick counts as activity: a page can open the menu (and list it) on its own, in a loop.
+  await touchAutoLock();
+  // A flagged item needs the master password, and there is no place to ask for it inside the page:
+  // send the user to the extension popup, where the unlock screen is one click away.
+  if (repromptPending(await coreCall<VaultItem>({ op: "cipherSummary", id }))) {
+    await chrome.action.openPopup().catch(() => undefined);
+    throw new Error(REPROMPT_MESSAGE);
+  }
+  await closeMenu(tabId, ctx);
+  menuCache.delete(tabId);
+  const res = ctx.kind === "login"
+    ? await executeInlineLoginFill(tabId, ctx, id, epoch)
+    : await executeInlineFormFill(tabId, ctx, id, epoch);
+  await setTabState("inline", tabId, undefined);
+  return res;
+}
+
+type MenuFrameRequest = Exclude<FrameRequest, { type: "barInfo" | "barAction" | "inlineOpen" }>;
+
+async function handleUnlockedMenu(req: MenuFrameRequest, tabId: number, ctx: InlineContext, epoch: number): Promise<unknown> {
+  switch (req.type) {
+    case "inlinePasskey": {
+      await touchAutoLock();
+      // Run openConditional before closing the menu so errors (e.g. expired request) can render inside menu.html.
+      await openConditional(tabId, ctx.frameId, new URL(ctx.url).origin, req.itemId, req.credentialId);
+      await closeMenu(tabId, ctx);
+      menuCache.delete(tabId);
+      await setTabState("inline", tabId, undefined);
+      return null;
     }
+    case "inlineBlock": {
+      const host = pageHost(ctx.url);
+      if (host) await updatePrivate((d) => (d.blocked = [...d.blocked.filter((h) => h !== host), host]));
+      await closeMenu(tabId, ctx);
+      return null;
+    }
+    case "inlineNewLogin": {
+      await touchAutoLock();
+      await updateSession({ newLogin: new URL(ctx.url).origin });
+      await chrome.action.openPopup().catch(() => updateSession({ newLogin: undefined }));
+      return null;
+    }
+    case "inlineGenerate": return handleInlineGenerate(tabId, ctx, epoch);
+    case "inlineUsername": return handleInlineUsername(tabId, ctx, epoch);
+    case "inlineList": return handleInlineList(tabId, ctx, epoch);
+    case "inlineAlias": return handleInlineAlias(tabId, ctx, epoch);
+    case "inlineFill": return handleInlineFill(tabId, ctx, req.id, epoch);
   }
-  await loginSubmitted(tabId, ctx.url, found.username, password, { generated: true, beforeSubmit: true, usernames: found.usernames, accountBox: found.accountBox });
-}
-
-/** After an unlock: logins submitted while locked are matched now, and get the save or update bar they need. */
-export async function resumeSaves(): Promise<void> {
-  const keys = Object.keys(await chrome.storage.session.get(null)).filter((k) => k.startsWith("save:"));
-  for (const k of keys) {
-    const tabId = Number(k.slice("save:".length));
-    const p = await pendingSave(tabId);
-    if (p?.kind !== "locked") continue;
-    await dropSave(tabId);
-    await loginSubmitted(tabId, p.url, p.username, p.password, { resumed: true, usernames: p.usernames ?? [] }).catch((e: unknown) => console.warn("resume save", e));
-  }
-}
-
-/** A pending save, dropping it once its TTL passed so a typed password never outlives it. */
-async function pendingSave(tabId: number): Promise<PendingSave | undefined> {
-  const p = await getTabState("save", tabId);
-  if (!p) return undefined;
-  if (p.expiresAt <= Date.now()) {
-    await setTabState("save", tabId, undefined);
-    return undefined;
-  }
-  return p;
-}
-
-/**
- * Also called when the tab finishes loading: logins are usually submitted right before a navigation. `epoch`:
- * lockEpoch() from before the pending save was read.
- */
-export async function showBar(tabId: number, epoch = lockEpoch()): Promise<void> {
-  const p = await pendingSave(tabId);
-  // A prompt made before the site took the password (the fill) waits for the submit, not for any page load.
-  if (!p || p.untilSubmit) return;
-  // The pending login was typed on `p.url`: never offer it on a page of another site (the tab may have
-  // navigated away). It is kept until it expires, so coming back to the site still prompts.
-  if (!(await onSameSite(tabId, p.url))) return;
-  // A fresh token per show, carried by the bar frame it opens and required back from it: a copy of
-  // bar.html framed by the page has no token and cannot save.
-  const token = crypto.randomUUID();
-  // Written back only if no lock cleared it meanwhile (checked in the tick the write goes out).
-  if (epoch !== lockEpoch()) return;
-  await setTabState("save", tabId, { ...p, token });
-  await pageDeadline(chrome.tabs.sendMessage(tabId, { type: "barShow", token }, { frameId: 0 })).catch(() => undefined);
-}
-
-/**
- * The tab shows the site the login was typed on: its origin, or after a sign-up's redirect another host of the same
- * registrable domain (accounts.example.com to example.com), on the same scheme. Without the suffix list, the origin.
- */
-async function onSameSite(tabId: number, url: string): Promise<boolean> {
-  let now: URL;
-  try {
-    now = new URL((await chrome.tabs.get(tabId)).url ?? "");
-  } catch {
-    return false; // no such tab, or a page we cannot read (chrome://, the web store)
-  }
-  const then = new URL(url);
-  if (now.origin === then.origin) return true;
-  if (now.protocol !== then.protocol || now.port !== then.port) return false;
-  const psl = await publicSuffixes().catch(() => undefined);
-  return !!psl && psl.baseDomain(now.hostname) === psl.baseDomain(then.hostname) && !psl.isPublicSuffix(psl.baseDomain(then.hostname));
-}
-
-async function dropSave(tabId: number) {
-  await setTabState("save", tabId, undefined);
-  await chrome.tabs.sendMessage(tabId, { type: "barHide" }, { frameId: 0 }).catch(() => undefined);
 }
 
 /** menu.html / bar.html, framed into the tab `sender.tab`. */
 export async function handleFrame(req: FrameRequest, tabId: number): Promise<unknown> {
   // Before anything is read: a fill that a lock overtakes reaches no frame (engine.ts).
   const epoch = lockEpoch();
-  if (req.type === "barInfo" || req.type === "barAction") {
-    const p = await pendingSave(tabId);
-    if (!p) return dropSave(tabId).then(() => null);
-    // Only the bar this tab was just opened with may read or act.
-    if (!p.token || req.token !== p.token) throw new Error("this save prompt is no longer active");
-    if (req.type === "barInfo")
-      return {
-        kind: p.kind,
-        host: new URL(p.url).host,
-        username: p.username,
-        ...(p.choices ? { choices: p.choices.map(({ id, name, sub }) => ({ id, name, sub })) } : {}),
-        ...(p.generated ? { generated: true as const } : {}),
-        ...(p.kind === "add" && p.usernames?.length ? { usernames: p.usernames } : {}),
-        ...(p.addUsername ? { addUsername: true as const } : {}),
-      } satisfies BarInfo;
-    if (req.action === "unlock") {
-      await chrome.action.openPopup().catch(() => undefined);
-      return null; // the prompt stays: resumeSaves picks it up after the unlock
-    }
-    if (p.kind === "locked" && req.action !== "close") return null; // nothing to save or block before the vault is open
-    if (req.action === "never") {
-      const host = pageHost(p.url);
-      if (host) await updatePrivate((d) => (d.neverSave = [...d.neverSave.filter((h) => h !== host), host]));
-    } else if (req.action === "save") {
-      if (p.kind === "update") {
-        // One of the logins this prompt offered, never an id the bar makes up.
-        const choice = p.itemId ? { id: p.itemId, revisionDate: p.revisionDate } : p.choices?.find((c) => c.id === req.itemId);
-        if (!choice) throw new UserError("invalid", msg("errPickTheLoginToUpdate"));
-        // flagged after the prompt was queued
-        if (repromptPending(await coreCall<VaultItem>({ op: "cipherSummary", id: choice.id }))) throw new Error(REPROMPT_MESSAGE);
-        // Against the revision the prompt was made for: an older prompt never undoes a newer password.
-        // A login that lacked a username gets the one the bar shows (the user may correct it); others keep theirs.
-        const username = p.addUsername ? (req.username ?? p.username) : undefined;
-        await saveEncrypted(await coreCall<Record<string, unknown>>({ op: "preparePassword", id: choice.id, password: p.password, revisionDate: choice.revisionDate, ...(username === undefined ? {} : { username }) }));
-      } else {
-        const u = new URL(p.url);
-        // The bar lets the user correct the username of a new login before it is saved.
-        await save({ type: 1, name: u.hostname, login: { username: req.username ?? p.username, password: p.password, uris: [{ uri: u.origin, match: null }] } });
-      }
-    }
-    await dropSave(tabId);
-    return null;
-  }
-
+  if (req.type === "barInfo" || req.type === "barAction") return handleBarFrame(req, tabId);
   const ctx = await getTabState("inline", tabId);
   if (!ctx) throw new Error("no field is focused");
   // Only the menu this document opened may act: a copy of menu.html framed by the page has no nonce.
@@ -510,137 +398,5 @@ export async function handleFrame(req: FrameRequest, tabId: number): Promise<unk
     return null;
   }
   if (!(await isUnlocked())) return { kind: ctx.kind, locked: true, items: [], create: false, alias: false, generate: false } satisfies MenuData;
-  if (req.type === "inlinePasskey") {
-    await touchAutoLock(); // a pick counts as activity
-    // Run openConditional before closing the menu so errors (e.g. expired request) can render inside menu.html.
-    await openConditional(tabId, ctx.frameId, new URL(ctx.url).origin, req.itemId, req.credentialId);
-    await closeMenu(tabId, ctx);
-    menuCache.delete(tabId);
-    await setTabState("inline", tabId, undefined);
-    return null;
-  }
-  if (req.type === "inlineBlock") {
-    const host = pageHost(ctx.url);
-    if (host) await updatePrivate((d) => (d.blocked = [...d.blocked.filter((h) => h !== host), host]));
-    await closeMenu(tabId, ctx);
-    return null;
-  }
-  if (req.type === "inlineNewLogin") {
-    await touchAutoLock();
-    await updateSession({ newLogin: new URL(ctx.url).origin });
-    await chrome.action.openPopup().catch(() => updateSession({ newLogin: undefined }));
-    return null;
-  }
-  if (req.type === "inlineGenerate") {
-    if (!offerGenerate(ctx)) throw new Error("not a registration form");
-    await touchAutoLock();
-    // The user's own password or passphrase settings; a username-generator setting gets a default password.
-    // The password the menu showed, if it is this document's; a fresh one otherwise.
-    const shown = await getTabState("suggest", tabId);
-    await setTabState("suggest", tabId, undefined);
-    const password = (shown?.nonce === ctx.nonce && shown.password) || (await generateFor(ctx, (await generatorPrefs()).options));
-    // Kept like any generated value, so it is not lost if the page never submits.
-    await addGeneratorHistory(password);
-    await closeMenu(tabId, ctx);
-    const origin = new URL(ctx.url).origin;
-    // The new and confirm fields of this frame's form; no username, no submit.
-    const [res] = await fillInFrames(tabId, { frameIds: [ctx.frameId] }, { mode: "login", origin, username: "", password, passwordOnly: true, epoch });
-    await setTabState("inline", tabId, undefined);
-    // Asked now, not only on submit: a sign-up that submits in a way the page hides (or never navigates) would
-    // otherwise leave the account with a password no one saved. The submit later refreshes the username.
-    if (res?.result.filled) await offerGeneratedSave(tabId, ctx, password);
-    return res?.result ?? { filled: false };
-  }
-
-  if (req.type === "inlineUsername") {
-    const naming = await privateUsername(ctx);
-    if (!naming) throw new Error("no private username is offered here");
-    await touchAutoLock();
-    // The name the menu showed, if it is this document's; a fresh one otherwise.
-    const shown = await getTabState("suggest", tabId);
-    await setTabState("suggest", tabId, undefined);
-    const username = (shown?.nonce === ctx.nonce && shown.username) || (await coreCall<string>({ op: "generate", options: naming }));
-    await addGeneratorHistory(username);
-    await closeMenu(tabId, ctx);
-    const res = await fillActiveField(tabId, ctx.frameId, { origin: new URL(ctx.url).origin, value: username, epoch });
-    await setTabState("inline", tabId, undefined);
-    return res ?? { filled: false };
-  }
-
-  const snap = menuCache.get(tabId);
-  const fresh = snap && snap.nonce === ctx.nonce && snap.epoch === epoch && Date.now() - snap.at < MENU_CACHE_TTL_MS ? snap : undefined;
-  const origin = new URL(ctx.url).origin;
-  const available = fresh ? fresh.items : await items(ctx.kind, ctx.url);
-  if (req.type === "inlineList") {
-    const [pk, naming, alias] = fresh
-      ? [{ passkeys: fresh.passkeys, morePasskeys: fresh.morePasskeys }, fresh.naming, fresh.alias]
-      : await Promise.all([
-          allowsPasskey(ctx) ? conditionalCandidates(tabId, ctx.frameId, origin).then(slicePasskeys) : Promise.resolve({ passkeys: [], morePasskeys: false }),
-          privateUsername(ctx),
-          offerAlias(ctx),
-        ]);
-    const generate = offerGenerate(ctx);
-    // Shown in the row, then filled by it: the user sees what the site gets, as in Chrome's dropdown.
-    const suggested = generate ? await generateFor(ctx, (await generatorPrefs()).options).catch(() => undefined) : undefined;
-    const username = naming ? await coreCall<string>({ op: "generate", options: naming }).catch(() => undefined) : undefined;
-    if ((suggested || username) && epoch === lockEpoch()) await setTabState("suggest", tabId, { nonce: ctx.nonce, ...(suggested ? { password: suggested } : {}), ...(username ? { username } : {}) });
-    return {
-      kind: ctx.kind,
-      locked: false,
-      items: available,
-      ...(pk.passkeys.length ? { passkeys: pk.passkeys } : {}),
-      ...(pk.morePasskeys ? { morePasskeys: true } : {}),
-      create: offerCreate(ctx, available.length),
-      alias,
-      generate,
-      ...(suggested ? { suggested } : {}),
-      ...(username ? { username } : {}),
-    } satisfies MenuData;
-  }
-
-  if (req.type === "inlineAlias") {
-    const vendor = (await offerAlias(ctx)) ? await readyAliasVendor() : undefined;
-    if (!vendor) throw new Error("no e-mail alias service is set up");
-    await touchAutoLock();
-    // The service is asked for the tab's site (generateAlias reads the active tab), never for a URL from the page.
-    const alias = await generateAlias(vendor);
-    await closeMenu(tabId, ctx);
-    const res = await fillActiveField(tabId, ctx.frameId, { origin: new URL(ctx.url).origin, value: alias, epoch });
-    await setTabState("inline", tabId, undefined);
-    return res ?? { filled: false };
-  }
-
-  // inlineFill: only an item offered for this field and frame.
-  if (!available.some((i) => i.id === req.id)) throw new Error("item not available here");
-  // Only a pick counts as activity: a page can open the menu (and list it) on its own, in a loop.
-  await touchAutoLock();
-  // A flagged item needs the master password, and there is no place to ask for it inside the page:
-  // send the user to the extension popup, where the unlock screen is one click away.
-  if (repromptPending(await coreCall<VaultItem>({ op: "cipherSummary", id: req.id }))) {
-    await chrome.action.openPopup().catch(() => undefined);
-    throw new Error(REPROMPT_MESSAGE);
-  }
-  await closeMenu(tabId, ctx);
-  menuCache.delete(tabId);
-  let res: FillResult | undefined;
-  if (ctx.kind === "login") {
-    const { username, password, totp } = await coreCall<{ username: string; password: string; totp?: string }>({ op: "fillData", id: req.id });
-    const { autosubmit } = await getSettings();
-    res = (await fillInFrames(tabId, { frameIds: [ctx.frameId] }, { mode: "login", origin, username, password, totp, autosubmit, customFields: await customFieldsOf(req.id), epoch }))[0]?.result;
-    if (res?.filled) {
-      await markUsed(req.id);
-      await rememberFill(tabId, origin, req.id);
-      if (totp && (await getSettings()).autoCopyTotp && epoch === lockEpoch()) await copyToClipboard(totp);
-    }
-  } else {
-    const values = await coreCall<Record<string, string>>({ op: "formValues", id: req.id });
-    // A checkout that puts each card field in its own frame (number, expiry, code): a pick in one of them fills the
-    // frames on that frame's origin. Frames on any other origin are refused by fillInFrames, so nothing leaves it.
-    const target = ctx.frameId === 0 ? { frameIds: [0] } : ({ allFrames: true } as const);
-    const results = await fillInFrames(tabId, target, { mode: "form", origin, values, customFields: await customFieldsOf(req.id), epoch });
-    res = results.find((r) => r.frameId === ctx.frameId)?.result;
-    if (!res?.filled) res = results.find((r) => r.result.filled)?.result ?? res;
-  }
-  await setTabState("inline", tabId, undefined);
-  return res ?? { filled: false };
+  return handleUnlockedMenu(req, tabId, ctx, epoch);
 }

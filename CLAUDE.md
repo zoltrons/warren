@@ -1,7 +1,7 @@
 # Warren — project map
 
 MV3 extension (Chromium 156+), a Bitwarden-protocol client for self-hosted **Vaultwarden**. Vanilla TS + esbuild,
-crypto and the autofill engine in Rust→WASM. Priorities: Vaultwarden compatibility > security > size/speed.
+crypto in Rust→WASM (`crates/core-wasm`), autofill engine in pure TS (`src/autofill/{clues,classify,plan}.ts`). Priorities: Vaultwarden compatibility > security > size/speed.
 Code, comments, commits and docs in English. Browser is **Helium**, never Chrome.
 `AGENTS.md` is a symlink to this file. Long form (where each concern lives, recipes, which proof to run, which docs a
 change must update, commit/changelog/version rules): **`docs/AGENT_MAP.md`**, read the section for your area.
@@ -15,11 +15,11 @@ need (`tools/scope.mjs`: docs need none, TypeScript skips the Rust job); the nig
 
 | Task | Command |
 |---|---|
-| After every change: types, unit tests (`src/**/*.test.ts`, `tools/*.test.mjs`), contrast (~10 s) | `npm run check` (= `node tools/verify.mjs`) |
+| After every change: types, `oxlint --type-aware`, unit tests (`src/**/*.test.ts`, `tools/*.test.mjs`), contrast (~35 s) | `npm run check` (= `node tools/verify.mjs`) |
 | Before every push: what CI runs for this change but e2e (scope from the files that differ from origin/main) | `node tools/verify.mjs push` |
 | Every check but e2e (wasm, rust, build, size, smoke tests, workflow/secret lint), before a version commit | `node tools/verify.mjs full` |
 | e2e vs. Vaultwarden **testing** (main, the next release: development target) + mock IdP; `VW_TAG=latest` for the supported release, CI runs both | `bash dev/vaultwarden/up.sh` (docker or Apple `container`), then `node tools/verify.mjs e2e --only vault,inline` |
-| One task | `node tools/verify.mjs <task>`: `fmt clippy vectors autofill wasm build size fill biometric passkeys lint e2e` |
+| One task | `node tools/verify.mjs <task>`: `typecheck oxlint unit contrast fmt clippy vectors wasm build size fill biometric passkeys lint e2e` |
 | Release, once the `Version X.Y.Z` commit is on main | `bash tools/release.sh X.Y.Z` (starts a full ci run and waits for it, signs, pushes the tag) |
 | UI screenshots, stubbed worker | `node dev/preview/build.mjs && node dev/preview/shot.mjs [dir] [--only list,menu]` |
 | Icons from `brand/icon.svg` + `brand/wordmark.svg` | `node tools/icons.mjs [--sheet out.png]` |
@@ -39,26 +39,16 @@ imports the groups it builds on, so `--only inline` also runs `vault` and `autof
 ui (popup/sidepanel/menu/bar) --Request--> background/index.ts --coreCall--> offscreen/offscreen.ts → worker.ts → crates/core-wasm
 content.ts (page)             --PageRequest--> (router)
 menu.html/bar.html frames     --FrameRequest--> background/inline.ts
-page.js/content.js --CollectedPageDetails--> background/engine.ts --> crates/autofill-core (wasm, no keys)
+page.js/content.js --CollectedPageDetails--> background/engine.ts --> autofill/{clues,classify,plan,safe-regex}.ts (pure TS, no keys)
 ```
 
-- `src/shared/messages.ts` — every message type + hand-written validator (`Request`, `PageRequest`, `FrameRequest`,
-  `CoreRequest`), `State`, `VaultItem`, `ErrorCode`, size caps.
-- `src/background/` — stateless service worker: `index.ts` router, `account.ts` login/2FA/SSO/unlock (all end in
-  `afterUnlock`), `vault.ts` sync/save/import/export/attachments/clipboard, `autofill.ts` fill, context menu, badge,
-  toolbar icon (`updateTabUi`), `inline.ts` inline menu + save bar, `passkey.ts`, `lock.ts`, `reprompt.ts`,
-  `store.ts` typed `chrome.storage`, `core.ts` offscreen bridge.
-- `src/offscreen/` — holds keys + decrypted vault: `vault.ts`, `fido2.ts`, `worker.ts` (op switch), `offscreen.ts`.
-- `src/transport/` — fetch client (`http.ts` bounded bodies, `auth.ts`, `vault.ts`); no keys.
-- `src/autofill/` — `collector/`, `executor/fill.ts`, `page.ts` (isolated-world API `globalThis.warren`),
-  `content.ts`, `passkey-*.ts`, `match.ts`.
-- `crates/autofill-*` — field classification: `autofill-core` (wasm surface), `-resolver` (8 passes), `-clue`
-  (rules), `-fill` (plan), `-autosubmit`, `-autocomplete-off`, `-cpd`/`-designation` (types).
-- `crates/core-wasm/` — `api.rs`, `cipher.rs`, `send.rs`, `totp.rs`, `generator.rs`; `lib.rs` = wasm_bindgen surface;
-  `bitwarden-crypto` at the rev in `upstream.lock`.
-- `src/ui/` — `popup.ts` shell/auth, `settings.ts` settings tab (export/import); vault tab: `vault.ts` (router), `vault-list.ts`, `vault-item.ts`,
-  `vault-edit.ts`, `vault-tools.ts` (folders/orgs/report), `vault-shared.ts` (state `st`, helpers); `generator.ts`,
-  `send.ts`, `biometric.ts`, `dom.ts` (`h`, `send`, `t`), `icons.ts` (Lucide glyphs), `popup.css` (all theme tokens).
+- `src/shared/messages.ts` + `types.ts` + `validate.ts` — schema-first message definitions (`taggedUnion` infers both TS union and runtime validator: `Request`, `PageRequest`, `FrameRequest`, `CoreRequest`, `PasskeyCall`), discriminated `State`, `VaultItem`, `ErrorCode`, size caps.
+- `src/background/` — stateless service worker: `index.ts` declarative typed route table, `account*.ts` login/2FA/SSO/unlock (discriminated `Opener`/`PendingOpener`), `vault.ts` sync/save/import/export/attachments/clipboard, `autofill.ts` fill/context menu/badge/icon, `inline.ts` + `save-bar.ts` (discriminated `PendingSave`), `passkey.ts` + `passkey-rp.ts`, `push.ts`, `lock.ts`, `reprompt.ts`, `store.ts`, `core.ts`.
+- `src/offscreen/` — holds keys + decrypted vault in a dedicated crypto worker off the renderer main thread (terminating the worker + closing the document on lock frees Argon2id's 64+ MiB WASM heap immediately): `offscreen.ts`, `worker.ts`, `store-state.ts`, `vault.ts`, `io.ts`, `passkeys.ts`, `fido2.ts`.
+- `src/transport/` — fetch client (`http.ts` bounded bodies, `auth.ts`, `vault.ts`, `hub.ts`); no keys.
+- `src/autofill/` — `clues.ts`, `classify.ts`, `plan.ts`, `safe-regex.ts` (pure field classification, fill planner, budget-capped Thompson NFA), `collector/`, `executor/fill.ts`, `page.ts`, `content.ts`, `passkey-*.ts`, `match.ts`.
+- `crates/core-wasm/` — `api.rs`, `cipher.rs`, `send.rs`, `totp.rs`, `generator.rs`, `blob.rs`; `lib.rs` = wasm_bindgen surface; `bitwarden-crypto` at the rev in `upstream.lock`.
+- `src/ui/` — `popup.ts` + `popup-{state,auth}.ts`, `settings.ts` + `settings-data.ts`, `vault*.ts` (discriminated `Overlay`/`Route`), `generator*.ts`, `send.ts`, `emergency.ts`, `biometric.ts`, `dom.ts` (typed `h`, event helpers, `send`, `t`), `icons.ts`, `popup.css`.
 - `src/_locales/{en,tr}` — both carry every key (`locales.test.ts`); `uiLocale` sets dates and plurals. `src/icons/` — generated PNGs.
 - `brand/` — logo masters, palette, store text. `docs/` — `ARCHITECTURE`, `SECURITY` (numbered invariants),
   `COMPATIBILITY` (server quirks), `UPDATES` (release/self-update), `UPSTREAM_SYNC`, `LICENSING`, `PARITY_REPORT`,
@@ -66,9 +56,8 @@ page.js/content.js --CollectedPageDetails--> background/engine.ts --> crates/aut
 
 ## Recipes
 
-- **UI→worker request:** `Request` + `requestValidators` → `case` in `handle()` (index.ts; vault ops in the unlocked
-  branch) → `send()` from `ui/*`.
-- **Crypto/vault op:** `CoreRequest` + `coreValidators` → `case` in `offscreen/worker.ts` → fn in `api.rs` + `lib.rs`.
+- **UI→worker request:** add variant once in `requestSchema` (`messages.ts`) → handler entry in `routes` (`background/index.ts`) → `send()` from `ui/*`.
+- **Crypto/vault op:** add variant once in `coreRequestSchema` (`messages.ts`) → handler entry in `ops` (`offscreen/worker.ts`) → fn in `api.rs` + `lib.rs`.
 - **Returns item secrets:** must pass `repromptPending` (reprompt.ts).
 - **String:** `src/_locales/{en,tr}/messages.json` (same key in both), `t("key")` in the UI, `msg("key")` in the worker. **Color:** a token in `popup.css` (both dark blocks),
   then `npm run check`.
@@ -83,7 +72,8 @@ page.js/content.js --CollectedPageDetails--> background/engine.ts --> crates/aut
 - Server-supplied URLs stay on the configured server; http only for loopback.
 - Lock only through `lockNow()`. The autofill engine never sees a value or a key (`background/engine.ts`).
 - Size budget (`tools/size-budget.json`, `verify size`); no new dependencies without cause.
-- Vaultwarden mixes PascalCase/camelCase JSON: read with the `ci` helpers.
+- Strict AI lint guardrails (`.oxlintrc.json`, `tsconfig.json`, `Cargo.toml` `[workspace.lints.clippy]`, `clippy.toml`): `oxlint --type-aware` enforces complexity ≤ 12, max-depth ≤ 3, max-lines-per-function ≤ 60, max-lines ≤ 400, exhaustive switches, zero unsafe casts, zero `!` non-null assertions, and zero nested ternaries. Model state with discriminated unions, not nullable option bags.
+- Vaultwarden mixes PascalCase/camelCase JSON: normalize once at the boundary (`normalizeKeys` / `obj`), or read with `ci` on raw wire payloads.
 - Server-facing ids stay Bitwarden's: `Bitwarden-Client-*` headers, `CLIENT_NAME`, `DEVICE_TYPE` (constants.ts).
 - The shell is zsh: quote globs (`grep --include='*.ts'`) or use `rg -g '*.ts'`. Edit files with the editor tool, not
   `sed -i` (BSD sed on macOS).

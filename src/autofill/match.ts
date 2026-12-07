@@ -62,35 +62,45 @@ const jsRegexTest: RegexTest = (pattern, text) => {
   }
 };
 
+function matchesDomain(saved: string, page: URL, psl: Psl, pageBase?: string): boolean {
+  const s = parseUri(saved);
+  if (!s?.hostname) return false;
+  return s.hostname === page.hostname || psl.baseDomain(s.hostname) === (pageBase ?? psl.baseDomain(page.hostname));
+}
+
+function matchesStartsWith(saved: string, page: URL): boolean {
+  // The prefix must include a host and end at a URL boundary: "https://example.com" is not "https://example.com.evil.net".
+  if (/^https?:\/\/$/i.test(saved)) return false;
+  return page.href.startsWith(saved) && (saved.endsWith("/") || "/?#".includes(page.href[saved.length] ?? "/"));
+}
+
+function matchByStrategy(strategy: number, saved: string, page: URL, psl: Psl, opts: { regexTest: RegexTest; pageBase?: string }): boolean {
+  switch (strategy) {
+    case MATCH.Domain:
+      return matchesDomain(saved, page, psl, opts.pageBase);
+    case MATCH.Host:
+      return parseUri(saved)?.host === page.host;
+    case MATCH.StartsWith:
+      return matchesStartsWith(saved, page);
+    case MATCH.Exact:
+      return page.href === saved;
+    case MATCH.RegularExpression:
+      return opts.regexTest(saved, page.href);
+    default: // Never, unknown
+      return false;
+  }
+}
+
 export function uriMatches(
   saved: string,
   match: number | null | undefined,
   page: URL,
   psl: Psl,
-  defaultMatch: number = MATCH.Domain,
-  regexTest: RegexTest = jsRegexTest,
-  pageBase?: string,
+  ...rest: [defaultMatch?: number, regexTest?: RegexTest, pageBase?: string]
 ): boolean {
   if (page.protocol !== "https:" && page.protocol !== "http:") return false;
   // A login saved for https must not be offered on a cleartext page (downgrade / SSL stripping).
   if (page.protocol === "http:" && /^https:\/\//i.test(saved) && !isLoopback(page.hostname)) return false;
-  switch (match ?? defaultMatch) {
-    case MATCH.Domain: {
-      const s = parseUri(saved);
-      if (!s?.hostname) return false;
-      return s.hostname === page.hostname || psl.baseDomain(s.hostname) === (pageBase ?? psl.baseDomain(page.hostname));
-    }
-    case MATCH.Host:
-      return parseUri(saved)?.host === page.host;
-    case MATCH.StartsWith:
-      // The prefix must include a host and end at a URL boundary: "https://example.com" is not "https://example.com.evil.net".
-      if (/^https?:\/\/$/i.test(saved)) return false;
-      return page.href.startsWith(saved) && (saved.endsWith("/") || "/?#".includes(page.href[saved.length] ?? "/"));
-    case MATCH.Exact:
-      return page.href === saved;
-    case MATCH.RegularExpression:
-      return regexTest(saved, page.href);
-    default: // Never, unknown
-      return false;
-  }
+  const [defaultMatch = MATCH.Domain, regexTest = jsRegexTest, pageBase] = rest;
+  return matchByStrategy(match ?? defaultMatch, saved, page, psl, { regexTest, pageBase });
 }

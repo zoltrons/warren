@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 // Needs no build or test: the workflow lint and the secret scan, which run on every change, cover it.
 const NONE =
   /^(docs\/|site\/|brand\/|dev\/preview\/|[^/]+\.md$|LICENSE$|NOTICE$|renovate\.json$|deny\.toml$|\.github\/(?!workflows\/ci\.yml$)|tools\/(release\.sh|verify-tag\.sh|sync-upstream\.mjs)$)/;
-// The Rust job: fmt, clippy, crypto test vectors, autofill engine tests.
+// The Rust job: fmt, clippy, crypto test vectors.
 const RUST = /^(crates\/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|upstream\.lock$|\.cargo\/|tools\/fetch-test-vectors\.sh$)/;
 // Code the e2e suite never runs: unit tests and the tools that only measure, smoke-test or pack.
 const NO_E2E = /(\.test\.(ts|mjs)$|^tools\/(smoke-[^/]+|check-contrast\.mjs|size-[^/]+|mutate\.mjs|icons\.mjs|pack-crx\.mjs)$)/;

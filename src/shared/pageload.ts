@@ -7,5 +7,5 @@ export function pickPageLoadLogin(items: VaultItem[], defaultOn: boolean, lastUs
   const candidates = items.filter(
     (i) => i.type === 1 && !i.failed && (i.autofillOnPageLoad === true || (i.autofillOnPageLoad === undefined && defaultOn)),
   );
-  return candidates.sort((a, b) => (lastUsed[b.id] ?? 0) - (lastUsed[a.id] ?? 0) || a.name.localeCompare(b.name))[0];
+  return candidates.toSorted((a, b) => (lastUsed[b.id] ?? 0) - (lastUsed[a.id] ?? 0) || a.name.localeCompare(b.name))[0];
 }

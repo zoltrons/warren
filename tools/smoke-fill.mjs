@@ -12,9 +12,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
+import { analyzePage } from "../src/autofill/classify.ts";
+import { planFill } from "../src/autofill/plan.ts";
+
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const engine = await import(join(root, "dist/wasm/autofill_core.js"));
-engine.initSync({ module: readFileSync(join(root, "dist/wasm/autofill_core_bg.wasm")) });
 const bundle = (
   await build({
     absWorkingDir: root,
@@ -203,7 +204,7 @@ const collect = (page, origin) => page.evaluate((origin) => warren.collect({ ori
 async function run(page, intent, valueOf, onlyEmpty, origin) {
   const details = await collect(page, origin);
   if (typeof details.filled === "boolean") return details;
-  const plan = JSON.parse(engine.plan(JSON.stringify({ details, intent })));
+  const plan = planFill(details, intent);
   if (!plan.ops.length) return { filled: false, reason: "noFields" };
   const ops = plan.ops.map((o) => ({ fieldId: o.fieldId, value: valueOf(o.source), format: o.format })).filter((o) => o.value);
   return page.evaluate((req) => warren.execute({ ...req, origin: location.origin }), { ops, onlyEmpty, submit: plan.submit });
@@ -226,7 +227,7 @@ const read = (page) => page.evaluate(() => warren.readLogin());
 const analyzed = async (page, id) => {
   const details = await page.evaluate((id) => warren.collectActive(document.getElementById(id)), id);
   const fieldId = details.fields.find((f) => f.isActive).fieldId;
-  return { field: details.fields.find((f) => f.isActive), ...JSON.parse(engine.analyze_page(JSON.stringify(details))).fields.find((f) => f.fieldId === fieldId) };
+  return { field: details.fields.find((f) => f.isActive), ...analyzePage(details).fields.find((f) => f.fieldId === fieldId) };
 };
 
 const focusOn = (page, id) => page.evaluate((id) => warren.setFocused(document.getElementById(id)), id);
@@ -319,7 +320,7 @@ await scenario("a frame on another origin is refused", "decoy", async (page) => 
 });
 await scenario("a write for another origin is refused, even with a plan made in this frame", "decoy", async (page) => {
   const details = await collect(page);
-  const plan = JSON.parse(engine.plan(JSON.stringify({ details, intent: { kind: "login" } })));
+  const plan = planFill(details, { kind: "login" });
   const ops = plan.ops.map((o) => ({ fieldId: o.fieldId, value: "secret" }));
   assert.deepEqual(await page.evaluate((ops) => warren.execute({ origin: "https://elsewhere.example", ops }), ops), { filled: false, reason: "origin" });
   const v = await values(page);
@@ -495,7 +496,7 @@ await scenario("a hidden password waits: only the username of a two-step form is
 
 await scenario("a page that hides a field after collection does not get a value there", "decoy", async (page) => {
   const details = await collect(page);
-  const plan = JSON.parse(engine.plan(JSON.stringify({ details, intent: { kind: "login" } })));
+  const plan = planFill(details, { kind: "login" });
   await page.evaluate(() => (document.getElementById("p").style.display = "none"));
   const ops = plan.ops.map((o) => ({ fieldId: o.fieldId, value: "secret" }));
   await page.evaluate((ops) => warren.execute({ origin: location.origin, ops }), ops);
@@ -526,7 +527,7 @@ await scenario("a page with more buttons than the report gets no Enter", "manyBu
 
 await scenario("a fill that writes nothing is no fill", "autosubmitEnter", async (page) => {
   const intent = { kind: "login", onlyEmpty: false, passwordOnly: false, hasTotp: false, autosubmit: false, customFields: [] };
-  const plan = JSON.parse(engine.plan(JSON.stringify({ details: await collect(page), intent })));
+  const plan = planFill(await collect(page), intent);
   // Disabled between the plan and the write: nothing takes a value, so the popup stays open and no code is copied.
   await page.evaluate(() => document.querySelectorAll("input").forEach((i) => (i.disabled = true)));
   const ops = plan.ops.map((o) => ({ fieldId: o.fieldId, value: "x" }));

@@ -1,159 +1,110 @@
-// Dedicated worker spawned by the offscreen document. The only place the WASM module, the master
-// key and the unlocked user key live. Terminating the worker drops all of it (incl. the WASM
-// memory that Argon2id grew to 64+ MiB).
+// Dedicated crypto worker inside the offscreen document: owns core-wasm, keys, and the decrypted vault.
+// Running Argon2id off the extension renderer's main thread keeps the popup responsive and lets `lock` terminate WASM immediately.
 import init, * as core from "../../dist/wasm/core_wasm.js";
 import { type CoreRequest, type CoreResult, parseCoreRequest } from "../shared/messages.ts";
+import { dispatchBy } from "../shared/validate.ts";
 import { loadCommonWords } from "../shared/strength.ts";
 import * as vault from "./vault.ts";
 
-const ready = init({ module_or_path: new URL("core_wasm_bg.wasm", import.meta.url) });
+let wasmReady: ReturnType<typeof init> | undefined;
+const ensureWasm = (): ReturnType<typeof init> =>
+  (wasmReady ??= init({ module_or_path: new URL("core_wasm_bg.wasm", import.meta.url) }).catch((e: unknown) => {
+    wasmReady = undefined;
+    throw e;
+  }));
 
 /** Server auth hash per pending master key handle (needed again for 2FA / email code requests). */
 const authHashes = new Map<number, string>();
 
-function run(req: CoreRequest): unknown {
-  switch (req.op) {
-    case "prepareKey": {
-      const { type, iterations, memory, parallelism } = req.kdf;
-      const handle = core.deriveMasterKey(req.password, req.email, type, iterations, memory, parallelism);
-      const authHash = core.makeAuthHash(handle, req.password, false);
-      authHashes.set(handle, authHash);
-      return { handle, authHash };
-    }
-    case "authHash": {
-      const h = authHashes.get(req.handle);
-      if (!h) throw new Error("unknown master key handle");
-      return h;
-    }
-    case "unlock":
-      core.unlockUserKey(req.handle, req.protectedUserKey, req.encryptedPrivateKey);
-      authHashes.delete(req.handle);
-      return true;
-    case "pinProtect": {
-      const { type, iterations, memory, parallelism } = req.kdf;
-      return core.pinProtectUserKey(req.pin, req.email, type, iterations, memory, parallelism);
-    }
-    case "prfProtect":
-      return core.prfProtectUserKey(req.prf);
-    case "unlockPrf":
-      core.unlockWithPrf(req.prf, req.protectedUserKey, req.encryptedPrivateKey);
-      return true;
-    case "unlockPin": {
-      const { type, iterations, memory, parallelism } = req.kdf;
-      core.unlockWithPin(req.pin, req.email, type, iterations, memory, parallelism, req.protectedUserKey, req.encryptedPrivateKey);
-      return true;
-    }
-    case "freeKey":
-      core.freeMasterKey(req.handle);
-      authHashes.delete(req.handle);
-      return true;
-    case "authRequestCreate":
-      return JSON.parse(core.authRequestCreate(req.email)) as unknown;
-    case "passkeyKeySet":
-      return JSON.parse(core.passkeyKeySet(req.prf)) as unknown;
-    case "unlockPasskey":
-      core.unlockWithPasskey(req.prf, req.keySetPrivateKey, req.keySetUserKey, req.encryptedPrivateKey);
-      return true;
-    case "authRequestUnlock":
-      core.authRequestUnlock(req.key, req.encryptedPrivateKey);
-      return true;
-    case "authRequestApprove":
-      return core.authRequestApprove(req.publicKey);
-    case "authRequestFingerprint":
-      return core.authRequestFingerprint(req.email, req.publicKey);
-    case "emergencyView":
-      return vault.emergencyView(req.grantId, req.keyEncrypted, req.ciphers);
-    case "emergencyItem":
-      return vault.emergencyItem(req.grantId, req.id);
-    case "emergencyTakeover": {
-      const { type, iterations, memory, parallelism } = req.kdf;
-      return JSON.parse(core.emergencyTakeover(req.keyEncrypted, req.password, req.email, type, iterations, memory, parallelism)) as unknown;
-    }
-    case "lock":
-      core.lock();
-      authHashes.clear();
-      return true;
-    case "vaultLoaded":
-      return vault.loaded();
-    case "loadVault":
-      return vault.loadVault(req.ciphers, req.folders, req.sends, req.orgKeys, req.collections, req.orgs);
-    case "upsertCipher":
-      return vault.upsertCipher(req.cipher);
-    case "listVault":
-      return loadCommonWords().then(vault.listVault);
-    case "getCipher":
-      return vault.getCipher(req.id);
-    case "cipherSummary":
-      return vault.cipherSummary(req.id);
-    case "securityReport":
-      return loadCommonWords().then(vault.securityReport);
-    case "exposedRange":
-      return vault.exposedFromRange(req.prefix, req.body);
-    case "prepareSave":
-      return vault.prepareSave(req.item);
-    case "prepareShare":
-      return vault.prepareShare(req.id, req.organizationId);
-    case "preparePassword":
-      return vault.preparePassword(req.id, req.password, req.revisionDate, req.username);
-    case "totp":
-      return vault.totp(req.id);
-    case "generate":
-      return vault.generate(req.options);
-    case "encryptText":
-      return req.values.map(vault.encryptName);
-    case "decryptText":
-      return vault.decryptText(req.values);
-    case "matchUri":
-      return vault.matchUri(req.url, req.defaultMatch);
-    case "fillData":
-      return vault.fillData(req.id);
-    case "formValues":
-      return vault.formValues(req.id);
-    case "customFieldValues":
-      return vault.customFieldValues(req.id);
-    case "stashDraft":
-      return vault.stashDraft(req.draft);
-    case "takeDraft":
-      return vault.takeDraft();
-    case "exportVault":
-      return vault.exportVault(req.format, req.password, req.kdf);
-    case "prepareImport":
-      return vault.prepareImport(req.text, req.password);
-    case "decryptAttachment":
-      return vault.decryptAttachment(req.cipherId, req.attachmentId, req.data);
-    case "encryptAttachment":
-      return vault.encryptAttachment(req.cipherId, req.fileName, req.data);
-    case "listSends":
-      return vault.listSends();
-    case "getSend":
-      return vault.getSend(req.id);
-    case "prepareSend":
-      return vault.prepareSend(req.send, req.current, req.open);
-    case "encryptSendFile":
-      return vault.encryptSendFile(req.key, req.data);
-    case "upsertSend":
-      return vault.upsertSend(req.send);
-    case "removeSend":
-      return vault.removeSend(req.id);
-    case "passkeyCandidates":
-      return vault.passkeyCandidates(req.rpId, req.origin, req.ids, req.relatedOrigin);
-    case "passkeyAssert":
-      return vault.passkeyAssert(req.itemId, req.credentialId, req.rpId, req.origin, req.challenge, req.uv, req.topOrigin, req.relatedOrigin);
-    case "passkeyDetails":
-      return vault.passkeyDetails(req.rpId, req.origin, req.userHandle, req.name, req.displayName, req.relatedOrigin);
-    case "passkeyCreate":
-      return vault.passkeyCreate(req.input, req.itemId);
-  }
+type WorkerRequest = Exclude<CoreRequest, { op: "lock" | "vaultLoaded" | "writeClipboard" | "clearClipboard" }>;
+type HandlerMap = { [K in WorkerRequest["op"]]: (req: Extract<WorkerRequest, { op: K }>) => unknown };
+
+const ops: HandlerMap = {
+  prepareKey: ({ email, password, kdf: { type, iterations, memory, parallelism } }) => {
+    const handle = core.deriveMasterKey(password, email, type, iterations, memory, parallelism);
+    const authHash = core.makeAuthHash(handle, password, false);
+    authHashes.set(handle, authHash);
+    return { handle, authHash };
+  },
+  authHash: ({ handle }) => {
+    const h = authHashes.get(handle);
+    if (h === undefined) throw new Error("unknown master key handle");
+    return h;
+  },
+  unlock: ({ handle, protectedUserKey, encryptedPrivateKey }) => {
+    core.unlockUserKey(handle, protectedUserKey, encryptedPrivateKey);
+    authHashes.delete(handle);
+    return true;
+  },
+  pinProtect: ({ pin, email, kdf: { type, iterations, memory, parallelism } }) =>
+    core.pinProtectUserKey(pin, email, type, iterations, memory, parallelism),
+  prfProtect: ({ prf }) => core.prfProtectUserKey(prf),
+  unlockPrf: ({ prf, protectedUserKey, encryptedPrivateKey }) => (core.unlockWithPrf(prf, protectedUserKey, encryptedPrivateKey), true),
+  unlockPin: ({ pin, email, kdf: { type, iterations, memory, parallelism }, protectedUserKey, encryptedPrivateKey }) =>
+    (core.unlockWithPin(pin, email, type, iterations, memory, parallelism, protectedUserKey, encryptedPrivateKey), true),
+  freeKey: ({ handle }) => (core.freeMasterKey(handle), authHashes.delete(handle), true),
+  authRequestCreate: ({ email }) => JSON.parse(core.authRequestCreate(email)) as unknown,
+  passkeyKeySet: ({ prf }) => JSON.parse(core.passkeyKeySet(prf)) as unknown,
+  unlockPasskey: ({ prf, keySetPrivateKey, keySetUserKey, encryptedPrivateKey }) =>
+    (core.unlockWithPasskey(prf, keySetPrivateKey, keySetUserKey, encryptedPrivateKey), true),
+  authRequestUnlock: ({ key, encryptedPrivateKey }) => (core.authRequestUnlock(key, encryptedPrivateKey), true),
+  authRequestApprove: ({ publicKey }) => core.authRequestApprove(publicKey),
+  authRequestFingerprint: ({ email, publicKey }) => core.authRequestFingerprint(email, publicKey),
+  emergencyView: ({ grantId, keyEncrypted, ciphers }) => vault.emergencyView(grantId, keyEncrypted, ciphers),
+  emergencyItem: ({ grantId, id }) => vault.emergencyItem(grantId, id),
+  emergencyTakeover: ({ keyEncrypted, password, email, kdf: { type, iterations, memory, parallelism } }) =>
+    JSON.parse(core.emergencyTakeover(keyEncrypted, password, email, type, iterations, memory, parallelism)) as unknown,
+  loadVault: (r) => vault.loadVault(r),
+  upsertCipher: ({ cipher }) => vault.upsertCipher(cipher),
+  listVault: () => loadCommonWords().then(vault.listVault),
+  getCipher: ({ id }) => vault.getCipher(id),
+  cipherSummary: ({ id }) => vault.cipherSummary(id),
+  securityReport: () => loadCommonWords().then(vault.securityReport),
+  exposedRange: ({ prefix, body }) => vault.exposedFromRange(prefix, body),
+  prepareSave: ({ item }) => vault.prepareSave(item),
+  prepareShare: ({ id, organizationId }) => vault.prepareShare(id, organizationId),
+  preparePassword: ({ id, password, revisionDate, username }) => vault.preparePassword(id, password, revisionDate, username),
+  totp: ({ id }) => vault.totp(id),
+  generate: ({ options }) => vault.generate(options),
+  encryptText: ({ values }) => values.map(vault.encryptName),
+  decryptText: ({ values }) => vault.decryptText(values),
+  matchUri: ({ url, defaultMatch }) => vault.matchUri(url, defaultMatch),
+  fillData: ({ id }) => vault.fillData(id),
+  formValues: ({ id }) => vault.formValues(id),
+  customFieldValues: ({ id }) => vault.customFieldValues(id),
+  stashDraft: ({ draft }) => vault.stashDraft(draft),
+  takeDraft: () => vault.takeDraft(),
+  exportVault: ({ format, password, kdf }) => vault.exportVault(format, password, kdf),
+  prepareImport: ({ text, password }) => vault.prepareImport(text, password),
+  decryptAttachment: ({ cipherId, attachmentId, data }) => vault.decryptAttachment(cipherId, attachmentId, data),
+  encryptAttachment: ({ cipherId, fileName, data }) => vault.encryptAttachment(cipherId, fileName, data),
+  listSends: () => vault.listSends(),
+  getSend: ({ id }) => vault.getSend(id),
+  prepareSend: ({ send, current, open }) => vault.prepareSend(send, current, open),
+  encryptSendFile: ({ key, data }) => vault.encryptSendFile(key, data),
+  upsertSend: ({ send }) => vault.upsertSend(send),
+  removeSend: ({ id }) => vault.removeSend(id),
+  passkeyCandidates: ({ rpId, origin, ids, relatedOrigin }) => vault.passkeyCandidates(rpId, origin, ids, relatedOrigin),
+  passkeyAssert: (r) => vault.passkeyAssert(r),
+  passkeyDetails: (r) => vault.passkeyDetails(r),
+  passkeyCreate: ({ input, itemId }) => vault.passkeyCreate(input, itemId),
+};
+
+async function run(raw: unknown): Promise<unknown> {
+  const req = parseCoreRequest(raw);
+  if (req.op === "vaultLoaded") return vault.loaded();
+  if (req.op === "lock" || req.op === "writeClipboard" || req.op === "clearClipboard") throw new Error("not a worker op");
+  await ensureWasm();
+  return dispatchBy("op", ops, req);
 }
 
-self.onmessage = async (ev: MessageEvent<{ id: number; req: unknown }>) => {
+self.addEventListener("message", (ev: MessageEvent<{ id: number; req: unknown }>) => {
   const { id, req } = ev.data;
-  let result: CoreResult;
-  try {
-    await ready;
-    result = { ok: true, value: await run(parseCoreRequest(req)) };
-  } catch (e) {
-    result = { ok: false, error: e instanceof Error ? e.message : String(e) };
-  }
-  self.postMessage({ id, result });
-};
+  void run(req).then(
+    (value): CoreResult => ({ ok: true, value }),
+    (e: unknown): CoreResult => ({ ok: false, error: e instanceof Error ? e.message : String(e) }),
+  ).then((result) => {
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- DedicatedWorkerGlobalScope.postMessage takes no targetOrigin
+    self.postMessage({ id, result });
+  });
+});

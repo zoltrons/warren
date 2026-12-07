@@ -1,0 +1,217 @@
+// Pure fill planning: login/form mapping, custom fields, card formats, and autosubmit ranking.
+import type { ButtonDetails, CollectedPageDetails, FieldDetails } from "../shared/messages.ts";
+import type { ExecuteFill, ValueFormat } from "./types.ts";
+import { autocompleteTokens, fieldHint, FORM_RULES, hasAutocomplete, isFillable, normalizeText, sharesBlock } from "./clues.ts";
+import { isStandaloneOtp, resolvePage, type ScoredField } from "./classify.ts";
+import { compileSafeRegex, type RegexBudget, type SafeRegex } from "./safe-regex.ts";
+
+export type FillIntent =
+  | { kind: "login"; onlyEmpty?: boolean; passwordOnly?: boolean; hasTotp?: boolean; autosubmit?: boolean; customFields?: readonly string[] }
+  | { kind: "form"; keys: readonly string[]; customFields?: readonly string[] };
+
+export interface FillOp {
+  fieldId: number;
+  source: string;
+  format?: ValueFormat;
+}
+
+export interface FillPlan {
+  ops: FillOp[];
+  submit?: ExecuteFill["submit"];
+}
+
+const RE_SUBMIT = /log.?in|log.?on|sign.?in|giri[sş]|continue|devam|submit|next/;
+const RE_NEVER = /sign.?up|regist|create|forgot|reset|cancel|back|delete|remove|deactivat|close|unsubscrib|sil|kald[iı]r|google|apple|facebook|microsoft|github|sso|passkey|show|hide|kay[iı]t|unut|iptal|göster/;
+const CARD_TYPES = new Set(["text", "tel", "number", "password", ""]);
+const NOT_CUSTOM_TYPES = new Set(["file", "submit", "button", "reset", "image", "search"]);
+const SEARCH_WORDS = new Set(["search", "query", "find", "go"]);
+
+const belongsWith = (b: ButtonDetails, field: FieldDetails): boolean =>
+  field.formId !== undefined ? b.formId === field.formId : b.formId === undefined && sharesBlock(b.blockPath, field.blockPath);
+
+function bestSubmitButton(buttons: readonly ButtonDetails[], password: FieldDetails): ButtonDetails | undefined {
+  let best: ButtonDetails | undefined;
+  let top = 0;
+  for (const b of buttons) {
+    if (b.isHidden || !belongsWith(b, password)) continue;
+    const text = normalizeText(b.text ?? "");
+    if (RE_NEVER.test(text)) continue;
+    const score = (b.isSubmit ? 2 : 0) + (RE_SUBMIT.test(text) ? 3 : 0);
+    if (score > top) {
+      top = score;
+      best = b;
+    }
+  }
+  return best;
+}
+
+const refusesEnter = (buttons: readonly ButtonDetails[], password: FieldDetails): boolean =>
+  buttons.some((b) => !b.isHidden && b.isSubmit === true && belongsWith(b, password) && RE_NEVER.test(normalizeText(b.text ?? "")));
+
+function cardExpFormat(max: number, shape: string): ValueFormat | undefined {
+  if (max === 4 || shape.includes("mmyy")) return "expCompact";
+  if (max === 7 || shape.includes("yyyy")) return "expLong";
+  return undefined;
+}
+
+const isShortYear = (max: number, shape: string): boolean => max === 2 || (shape.includes("yy") && !shape.includes("yyyy"));
+
+function cardFormatFor(key: string, f: FieldDetails): ValueFormat | undefined {
+  if (!CARD_TYPES.has(f.type)) return undefined;
+  const max = f.maxLength ?? 0;
+  const shape = `${f.placeholder ?? ""} ${f.title ?? ""}`.toLowerCase();
+  if (key === "cc-number") return max >= 12 && max < 25 ? "digits" : undefined;
+  if (key === "cc-exp") return cardExpFormat(max, shape);
+  if (key === "cc-exp-year") return isShortYear(max, shape) ? "yearShort" : undefined;
+  return undefined;
+}
+
+type Compare = { kind: "text"; text: string } | { kind: "csv"; list: string[] } | { kind: "regex"; re: SafeRegex | null };
+type Prop = "id" | "name" | "label" | "placeholder";
+const ALL_PROPS: readonly Prop[] = ["id", "name", "label", "placeholder"];
+
+function parseCompare(raw: string): Compare {
+  const lower = raw.toLowerCase();
+  if (lower.startsWith("regex=")) return { kind: "regex", re: compileSafeRegex(raw.slice(6)) };
+  if (lower.startsWith("csv=")) return { kind: "csv", list: normalizeText(raw.slice(4)).split(",").map((s) => s.trim()) };
+  return { kind: "text", text: normalizeText(raw) };
+}
+
+const MAX_REGEX_WORK = 250_000;
+
+function matchesCompare(cmp: Compare, raw: string | undefined, budget: RegexBudget): boolean {
+  const val = raw?.trim().replaceAll(/[\r\n]/g, "") ?? "";
+  if (!val) return false;
+  switch (cmp.kind) {
+    case "text": return normalizeText(val) === cmp.text;
+    case "csv": return cmp.list.includes(normalizeText(val));
+    case "regex": return cmp.re?.test(val, budget) ?? false;
+  }
+}
+
+function matchesProp(f: FieldDetails, prop: Prop, cmp: Compare, budget: RegexBudget): boolean {
+  switch (prop) {
+    case "id": return matchesCompare(cmp, f.htmlId, budget);
+    case "name": return matchesCompare(cmp, f.htmlName, budget);
+    case "placeholder": return matchesCompare(cmp, f.placeholder, budget);
+    case "label": return [f.labelBefore, f.labelAfter, f.label, f.labelAria].some((l) => matchesCompare(cmp, l, budget));
+  }
+}
+
+function parseCustomRule(raw: string): { narrowed?: { prop: Prop; cmp: Compare }; whole: Compare } {
+  const lower = raw.toLowerCase();
+  const prefixes: readonly (readonly [string, Prop])[] = [["id=", "id"], ["name=", "name"], ["label=", "label"], ["placeholder=", "placeholder"]];
+  const hit = prefixes.find(([p]) => lower.startsWith(p));
+  return {
+    ...(hit ? { narrowed: { prop: hit[1], cmp: parseCompare(raw.slice(hit[0].length)) } } : {}),
+    whole: parseCompare(raw),
+  };
+}
+
+const isSearchBox = (f: FieldDetails): boolean =>
+  [f.type, f.htmlName, f.htmlId, f.placeholder].some((v) =>
+    (v ?? "").replaceAll(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z]+/).some((w) => SEARCH_WORDS.has(w)),
+  );
+
+function matchCustomFields(page: CollectedPageDetails, names: readonly string[]): [number, number][] {
+  const rules = names.map((n) => (n.trim() ? parseCustomRule(n.trim()) : undefined));
+  if (rules.every((r) => r === undefined)) return [];
+  const budget: RegexBudget = { remaining: MAX_REGEX_WORK };
+  const out: [number, number][] = [];
+  for (const f of page.fields) {
+    if (!isFillable(f) || NOT_CUSTOM_TYPES.has(f.type) || isSearchBox(f)) continue;
+    const idx = rules.findIndex((r) =>
+      r !== undefined && ((r.narrowed !== undefined && matchesProp(f, r.narrowed.prop, r.narrowed.cmp, budget)) || ALL_PROPS.some((p) => matchesProp(f, p, r.whole, budget))),
+    );
+    if (idx >= 0) out.push([f.fieldId, idx]);
+  }
+  return out;
+}
+
+function loginSubmit(page: CollectedPageDetails, pass: ScoredField | undefined, enabled: boolean): ExecuteFill["submit"] {
+  if (!pass || !enabled) return undefined;
+  const btn = bestSubmitButton(page.buttons, pass.details);
+  if (btn) return { kind: "click", fieldId: btn.fieldId, passwordFieldId: pass.details.fieldId };
+  if (!page.buttonsTruncated && !refusesEnter(page.buttons, pass.details)) return { kind: "enter", fieldId: pass.details.fieldId };
+  return undefined;
+}
+
+function buildLoginOps(
+  state: ReturnType<typeof resolvePage>,
+  pass: ScoredField | undefined,
+  onlyEmpty: boolean,
+): FillOp[] {
+  const ops: FillOp[] = [];
+  const user = state.choice.username !== undefined ? state.fields[state.choice.username] : undefined;
+  if (user && !(onlyEmpty && hasAutocomplete(user.details, "new-password"))) ops.push({ fieldId: user.details.fieldId, source: "username" });
+  if (pass) {
+    ops.push({ fieldId: pass.details.fieldId, source: "password" });
+    const confirm = !onlyEmpty && state.choice.confirm !== undefined ? state.fields[state.choice.confirm] : undefined;
+    if (confirm) ops.push({ fieldId: confirm.details.fieldId, source: "password" });
+  }
+  return ops;
+}
+
+const skipPageLoad = (state: ReturnType<typeof resolvePage>, pass: ScoredField | undefined): boolean =>
+  !pass || pass.kind === "new" || state.forms.get(pass.details.formId) === "Registration";
+
+function planLogin(
+  page: CollectedPageDetails,
+  intent: Extract<FillIntent, { kind: "login" }>,
+  newPasswords: Set<number>,
+): FillPlan {
+  const onlyEmpty = Boolean(intent.onlyEmpty);
+  const state = resolvePage(page, { onlyEmpty, passwordOnly: Boolean(intent.passwordOnly) });
+  if (intent.hasTotp && !onlyEmpty) {
+    const otp = state.fields.find((f) => f.details.isActive && isFillable(f.details) && isStandaloneOtp(state, f));
+    if (otp) return { ops: [{ fieldId: otp.details.fieldId, source: "totp" }] };
+  }
+  for (const f of state.fields) {
+    if (f.kind === "new" || hasAutocomplete(f.details, "new-password")) newPasswords.add(f.details.fieldId);
+  }
+  const pass = state.choice.password !== undefined ? state.fields[state.choice.password] : undefined;
+  if (onlyEmpty && skipPageLoad(state, pass)) return { ops: [] };
+  const ops = buildLoginOps(state, pass, onlyEmpty);
+  const submit = loginSubmit(page, pass, Boolean(intent.autosubmit) && !onlyEmpty);
+  return submit ? { ops, submit } : { ops };
+}
+
+function planForm(page: CollectedPageDetails, keys: readonly string[]): FillPlan {
+  const keySet = new Set(keys);
+  const ops: FillOp[] = [];
+  for (const f of page.fields) {
+    if (!isFillable(f)) continue;
+    const h = fieldHint(f);
+    const ac = autocompleteTokens(f).at(-1) ?? "";
+    let key = keySet.has(ac) ? ac : FORM_RULES.find(([t, re]) => keySet.has(t) && re.test(h))?.[0];
+    if (!key) continue;
+    if (f.type === "textarea") {
+      if (!key.startsWith("street-address") && !key.startsWith("address-line")) continue;
+      if (keySet.has("street-address")) key = "street-address";
+    }
+    const format = cardFormatFor(key, f);
+    ops.push(format ? { fieldId: f.fieldId, source: key, format } : { fieldId: f.fieldId, source: key });
+  }
+  return { ops };
+}
+
+const sameLoginScope = (f: FieldDetails, login: FieldDetails): boolean =>
+  login.formId !== undefined ? f.formId === login.formId : f.formId === undefined && sharesBlock(f.blockPath, login.blockPath);
+
+export function planFill(page: CollectedPageDetails, intent: FillIntent): FillPlan {
+  const newPasswords = new Set<number>();
+  const plan = intent.kind === "login" ? planLogin(page, intent, newPasswords) : planForm(page, intent.keys);
+  const onlyWithLogin = intent.kind === "login" && (Boolean(intent.onlyEmpty) || Boolean(intent.passwordOnly));
+  if (onlyWithLogin && plan.ops.length === 0) return plan;
+  const pageLoad = intent.kind === "login" && Boolean(intent.onlyEmpty);
+  const passOp = pageLoad ? plan.ops.find((o) => o.source === "password") : undefined;
+  const loginField = passOp ? page.fields.find((f) => f.fieldId === passOp.fieldId) : undefined;
+  const custom = matchCustomFields(page, intent.customFields ?? []).filter(([id]) => {
+    if (!loginField) return true;
+    const f = page.fields.find((x) => x.fieldId === id);
+    return f !== undefined && sameLoginScope(f, loginField) && !newPasswords.has(id);
+  });
+  const customIds = new Set(custom.map(([id]) => id));
+  const customOps: FillOp[] = custom.map(([fieldId, i]) => ({ fieldId, source: `custom:${i}` }));
+  return { ...plan, ops: [...customOps, ...plan.ops.filter((o) => !customIds.has(o.fieldId))] };
+}
