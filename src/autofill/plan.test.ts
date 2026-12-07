@@ -268,6 +268,15 @@ test("analyzePage classifies menu kinds, autocomplete=off, login first step, and
   const payment = analyzePage(page([field(1, "text", "code", { isMasked: true, placeholder: "CVV" })]));
   assert.equal(payment.forms.find((f) => f.formId === 1)?.designation, "Payment");
   assert.equal(payment.fields[0]?.menu, "card");
+
+  // Instagram 2FA: a lone box labelled only "Code" is a standalone OTP; next to another text field it is not.
+  const lone = analyzePage(page([field(1, "text", "", { htmlId: "_r_13_", label: "Code", autocompleteType: "off" })]));
+  assert.equal(lone.fields[0]?.designation.autofillType, "OneTimeCode");
+  assert.equal(lone.fields[0]?.menu, "login");
+  const loneNumber = analyzePage(page([field(1, "number", "", { label: "Code" })]));
+  assert.equal(loneNumber.fields[0]?.designation.autofillType, "OneTimeCode");
+  const paired = analyzePage(page([field(1, "text", "", { label: "Code" }), field(2, "text", "", { label: "Name" })]));
+  assert.notEqual(paired.fields[0]?.designation.autofillType, "OneTimeCode");
 });
 
 test("classify and plan handle active form, numeric username, hidden password, and Turkish buttons", () => {

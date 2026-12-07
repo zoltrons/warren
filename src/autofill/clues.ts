@@ -34,11 +34,16 @@ export const W = {
   userBeforePass: 6, activeForm: 1, preferActive: 100, neighbour: 1,
 } as const;
 
+export const TEXTLIKE: ReadonlySet<string> = new Set(["text", "email", "tel", "", "password"]);
+export const OTP_TYPES: ReadonlySet<string> = new Set(["text", "tel", "number", "password", ""]);
+
 export const RE = {
   otp: /one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification|confirmation.?code|security.?code|captcha|do[gğ]rulama.?kodu|sicherheitscode/,
   passOtp: /one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification.?code|confirmation.?code|security.?code|captcha|do[gğ]rulama.?kodu|sicherheitscode/,
   standaloneOtp: /one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification.?code|authenticator|do[gğ]rulama.?kodu|sicherheitscode|code.?de.?v[eé]rification/,
   captcha: /captcha/,
+  // A field labelled only "Code" (Instagram 2FA): an OTP only when alone in its form, see isLoneCode.
+  bareCode: /^(?:enter\s+)?(?:the\s+|your\s+)?(?:\d+.digit\s+)?(?:code|kod|kodu)$/,
   skip: /search|(^|\s)q(\s|$)|query|newsletter|subscribe|promo|coupon|discount|voucher|gift.?card|quantity/,
   honeypot: /honeypot|(^|\W)hp_|leave.?(this.?)?(field.?)?(blank|empty)|do.?not.?fill/,
   user: /user|logon|login|sign.?in|e-?mail|mail|account|acct|identifier|customer|member|client|usr|uname|handle|nick|correo|benutzer|usuario|utilisateur|utente|gebruiker|kullan[iı]c[iı]|e-?posta|kimlik|tckn|tc.?no/,
@@ -118,6 +123,11 @@ export const fieldHint = (f: FieldDetails): string => `${codeText(f)} ${displayT
 
 export const hasWeakWord = (f: FieldDetails, words: ReadonlySet<string>): boolean =>
   weakCodeText(f).split(/[^\p{L}\p{N}]+/u).some((w) => words.has(w));
+
+/** A bare "Code" box with no other visible text field in its form is a one-time code; elsewhere "code" is too vague. */
+export const isLoneCode = (f: FieldDetails, visible: readonly FieldDetails[]): boolean =>
+  f.formId !== undefined && !f.isHidden && OTP_TYPES.has(f.type) && RE.bareCode.test(displayText(f).trim()) &&
+  !visible.some((o) => o !== f && o.formId === f.formId && TEXTLIKE.has(o.type));
 
 export const isAvoided = (f: FieldDetails): boolean => {
   const h = fieldHint(f);

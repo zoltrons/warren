@@ -2,8 +2,8 @@
 import type { CollectedPageDetails, FieldDetails, FieldKind } from "../shared/messages.ts";
 import {
   AC_TOKENS, type AutofillType, codeText, displayText, effectiveAutocompleteToken, fieldHint,
-  FORM_RULES, hasAutocomplete, hasWeakWord, isAvoided, isFillable, isPassword, isRealPassword,
-  normalizeText, RE, sharesBlock, W, WEAK_USER,
+  FORM_RULES, hasAutocomplete, hasWeakWord, isAvoided, isFillable, isLoneCode, isPassword, isRealPassword,
+  normalizeText, OTP_TYPES, RE, sharesBlock, TEXTLIKE, W, WEAK_USER,
 } from "./clues.ts";
 
 export type { AutofillType };
@@ -12,9 +12,7 @@ export type LoginKind = "none" | "user" | "text" | "pass" | "new";
 
 const NON_IDENTITY_AC = new Set(["", "off", "on", "current-password", "new-password", "one-time-code", "language", "bday", "sex", "url", "photo", "impp"]);
 const TEXTISH = new Set(["text", "email", "tel", "number", ""]);
-const TEXTLIKE = new Set(["text", "email", "tel", "", "password"]);
 const MENU_TYPES = new Set(["text", "email", "tel", "", "search", "number"]);
-const OTP_TYPES = new Set(["text", "tel", "number", "password", ""]);
 
 function declaredType(f: FieldDetails, h: string): AutofillType {
   const token = effectiveAutocompleteToken(f);
@@ -260,7 +258,9 @@ function scoreFields(page: CollectedPageDetails, active: FieldDetails | undefine
       nextIsPass = next !== undefined && isRealPassword(next);
       visIdx++;
     }
-    return scoreOneField(d, active, nextIsPass);
+    const scored = scoreOneField(d, active, nextIsPass);
+    if (scored.ty === "None" && isLoneCode(d, visible)) scored.ty = "OneTimeCode";
+    return scored;
   });
 }
 

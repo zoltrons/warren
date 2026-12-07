@@ -2,6 +2,13 @@
 
 All notable changes to Warren. Versions match the `v*` release tags.
 
+## Unreleased
+
+### Fixed
+
+- The inline menu now opens on two-step code boxes labelled only "Code" (such as Instagram's authenticator-app step)
+  when the box is the only text field in its form.
+
 ## 0.1.2 — 2026-12-07
 
 ### Security
