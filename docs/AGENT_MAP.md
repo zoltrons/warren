@@ -12,8 +12,8 @@ wrong, fix it in the same change (see [Keeping this map true](#keeping-this-map-
 | Question | Answer |
 |---|---|
 | What is it? | MV3 extension (Chromium 156+), a Bitwarden-protocol client for self-hosted Vaultwarden (latest release only; developed against `testing`, the next one). |
-| Languages | TypeScript (no framework, esbuild) + Rust compiled to WASM (crypto core, autofill engine). |
-| Where do keys live? | Only in the offscreen worker (`src/offscreen/worker.ts` → `crates/core-wasm`). Never in the service worker, the UI or `storage.*` as plaintext. |
+| Languages | TypeScript (no framework, esbuild) + Rust compiled to WASM (crypto core). |
+| Where do keys live? | Only in the offscreen crypto worker (`src/offscreen/worker.ts` → `crates/core-wasm`). Never in the service worker, the UI or `storage.*` as plaintext. |
 | Where are messages defined? | `src/shared/messages.ts`: every type, its validator and its size caps. |
 | Fast proof for most changes | `npm run check` (typecheck + unit tests + contrast). Everything else: `node tools/verify.mjs <stage>` (section 4). |
 | What must never break? | The numbered invariants in `docs/SECURITY.md`, the size budget, Vaultwarden compatibility. |
@@ -26,7 +26,7 @@ wrong, fix it in the same change (see [Keeping this map true](#keeping-this-map-
 | Context | Entry (esbuild, `tools/build.mjs`) | Output | Format | Holds keys? | Talks to |
 |---|---|---|---|---|---|
 | Service worker | `src/background/index.ts` | `background.js` | esm | no | everyone; the only caller of offscreen |
-| Offscreen document | `src/offscreen/offscreen.ts` | `offscreen.js` | esm | no (relay) | its worker |
+| Offscreen document | `src/offscreen/offscreen.ts` | `offscreen.js` | esm | no (relay + clipboard) | its worker |
 | Crypto worker | `src/offscreen/worker.ts` | `worker.js` | esm | **yes** | `core-wasm` |
 | Popup / side panel | `src/ui/popup.ts` | `popup.js`, `popup.css` | esm | no | background via `send()` |
 | Inline menu frame | `src/ui/menu.ts` | `menu.js` | esm | no | background (`FrameRequest`) |
@@ -51,8 +51,8 @@ by role, tightest where a cost is paid most often:
 | In-page frames | `menu.js` 48, `bar.js` 32 KiB | Open on field focus or after a login; must feel instant. |
 | Popup | `popup.js` 256, `popup.css` 96 KiB | Also guarded by the e2e step "popup first render < 100 ms". |
 | Service worker | `background.js` 192 KiB | Restarts often (MV3). |
-| Offscreen | `offscreen.js` 32, `worker.js` 128 KiB | Loaded when the offscreen document starts. |
-| WASM | `core_wasm_bg.wasm` 1.5 MiB, `autofill_core_bg.wasm` 512 KiB (their JS glue is bundled into `worker.js` / `background.js`) | Instantiated once; grows with sdk-internal. |
+| Offscreen | `offscreen.js` 32, `worker.js` 128 KiB | Loaded when the offscreen document starts (`worker.js` includes `core-wasm` JS glue). |
+| WASM | `core_wasm_bg.wasm` 1.5 MiB | Instantiated once; grows with sdk-internal. |
 | Data | `psl.json` 256, `common-words.json` 160, `totp-sites.json` 64, `identity-data.json` 96, `messages.json` 96 KiB | Grow with upstream lists and strings. |
 
 A change that goes over a ceiling raises it in the same commit and says why in the commit message. A new shipped
@@ -64,12 +64,12 @@ file over 8 KiB gets a ceiling from its role.
 |---|---|---|
 | Message types, validation, caps | `src/shared/messages.ts`, `src/shared/validate.ts`, `src/shared/page-limits.ts` | Parse every message, never cast it (invariant 2). |
 | Request routing | `src/background/index.ts` `handle()` | Vault ops go in the unlocked branch. |
-| Login, 2FA, SSO, PIN/biometric unlock | `src/background/account.ts`, `kdf.ts` | Every path ends in `afterUnlock` (invariant 8b). |
+| Login, 2FA, SSO, PIN/biometric unlock | `src/background/account.ts`, `account-core.ts`, `account-extra.ts`, `kdf.ts` | Every path ends in `afterUnlock` (invariant 8b). |
 | Lock, epochs, auto-lock | `src/background/lock.ts` | Lock only through `lockNow()`. |
 | Sync, save, import/export, attachments, clipboard | `src/background/vault.ts` | |
 | Fill from popup / shortcut / context menu, badge, toolbar icon | `src/background/autofill.ts` | `updateTabUi` for the icon and badge. |
-| Inline menu and save bar logic | `src/background/inline.ts` | Frame nonces and tokens (invariant 4). |
-| Autofill engine bridge (no values, no keys) | `src/background/engine.ts` → `crates/autofill-core` | The engine sees names, never values. |
+| Inline menu and save bar logic | `src/background/inline.ts`, `save-bar.ts` | Frame nonces and tokens (invariant 4). |
+| Autofill engine (no values, no keys) | `src/background/engine.ts` → `src/autofill/{clues,classify,plan,safe-regex}.ts` | Pure TS in the SW; sees names, never values. |
 | "Pick from page" | `src/background/picker.ts`, `src/autofill/picker.ts` | |
 | Passkeys | `src/background/passkey.ts`, `src/offscreen/fido2.ts`, `passkey-keys.ts` | `checkRpId` (invariant 11). |
 | Reprompt (master password re-ask) | `src/background/reprompt.ts` | Every secret-returning request passes `repromptPending`. |
@@ -78,8 +78,8 @@ file over 8 KiB gets a ceiling from its role.
 | Typed storage | `src/background/store.ts`, `seal.ts`, `private.ts` | `storage.local` holds ciphertext only. |
 | Offscreen bridge | `src/background/core.ts` (`coreCall`) | |
 | HTTP, auth, server API | `src/transport/http.ts` (bounded bodies), `auth.ts`, `vault.ts`, `config.ts` | Read JSON through the `ci` helpers. |
-| Decrypted vault in memory | `src/offscreen/vault.ts` | |
-| Worker op switch | `src/offscreen/worker.ts` | |
+| Decrypted vault in memory | `src/offscreen/{store-state,vault,io,passkeys}.ts` | Keys normalized once on ingress. |
+| Worker op dispatch | `src/offscreen/worker.ts` | |
 | URL matching, PSL | `src/autofill/match.ts`, `src/shared/uri-tools.ts`, `url.ts` | PSL comes from `tools/fetch-psl.mjs`. |
 | Field collection | `src/autofill/collector/*` | Shadow DOM, tree walker, field watcher. |
 | Writing values into fields | `src/autofill/executor/fill.ts` | Re-checks origin and visibility (invariant 3). |
@@ -101,14 +101,6 @@ file over 8 KiB gets a ceiling from its role.
 | Crate | Role | Tests |
 |---|---|---|
 | `core-wasm` (`warren-core-wasm`) | Crypto and vault: `api.rs` (ops), `cipher.rs`, `send.rs`, `totp.rs`, `generator.rs`; `lib.rs` is the wasm_bindgen surface. Uses `bitwarden-crypto` at the rev in `upstream.lock`. | `tests/vectors.rs` (sdk-internal test vectors) + unit tests |
-| `autofill-core` | WASM surface of the engine: `analyze_page`, `plan`. | |
-| `autofill-cpd` | Page details types (`CollectedPageDetails`). | yes |
-| `autofill-designation` | `AutofillType`, `FormDesignation`. | yes |
-| `autofill-clue` | Rules and weights that score fields. | yes |
-| `autofill-resolver` | Pipeline of 8 passes (`src/pass/*`). | yes |
-| `autofill-autocomplete-off` | Field groups outside or inside forms. | yes |
-| `autofill-fill` | Fill plan, custom fields, card formats. | yes |
-| `autofill-autosubmit` | Picks the submit button. | yes |
 
 ### Tooling, dev and tests
 
@@ -162,8 +154,8 @@ file over 8 KiB gets a ceiling from its role.
 6. If the popup calls it on a screen that `dev/preview` renders, add a `case` to `dev/preview/stub.ts`.
 
 **New crypto or vault operation**
-1. Add the variant to `CoreRequest` and `coreValidators` (`src/shared/messages.ts`).
-2. Add a `case` in `src/offscreen/worker.ts`.
+1. Add the variant once in `coreRequestSchema` (`src/shared/messages.ts`).
+2. Add a handler entry in `ops` (`src/offscreen/worker.ts`).
 3. Write the function in `crates/core-wasm/src/api.rs` and export it in `lib.rs`.
 4. Call it from the service worker through `coreCall` (`src/background/core.ts`).
 5. `node tools/verify.mjs wasm vectors size` (and `e2e --only vectors` if the change touches what a vault decrypts to).
@@ -171,14 +163,14 @@ file over 8 KiB gets a ceiling from its role.
 
 **New page ↔ extension message**
 `PageRequest` (content script) or `FrameRequest` (menu/bar frames) in `messages.ts`, handled in
-`src/background/inline.ts`. Origin, URL, tab and frame come from `sender`, never from the payload (invariant 1).
+`src/background/inline.ts` and `save-bar.ts`. Origin, URL, tab and frame come from `sender`, never from the payload (invariant 1).
 Frame requests carry the nonce or token (invariant 4).
 
 **Autofill detection change**
-1. Rules and weights: `crates/autofill-clue`; pass order and decisions: `crates/autofill-resolver/src/pass/*`; the fill
-   plan: `crates/autofill-fill`.
-2. `cargo test -p autofill-…` for the crates you touched (the full list is in the CLAUDE.md commands table).
-3. `node tools/verify.mjs wasm build fill`. Add a fixture page to `tools/smoke-fill.mjs` for the
+1. Clues and weights: `src/autofill/clues.ts`; classification and form designation: `src/autofill/classify.ts`; fill
+   plan, custom fields, card formats and autosubmit: `src/autofill/plan.ts` + `safe-regex.ts`.
+2. Unit and invariant tests: `src/autofill/plan.test.ts` (`npm run check`).
+3. `node tools/verify.mjs build fill`. Add a fixture page to `tools/smoke-fill.mjs` for the
    site shape you fixed.
 4. The engine never receives a value or a key. Page details are capped in `parsePageDetails`.
 
@@ -251,7 +243,7 @@ menu and save bar (`menu.html`, `bar.html`, and the `popup.css` rules they share
 |---|---|
 | TS outside autofill/crypto, docs-adjacent code | `npm run check` |
 | `src/ui/popup.css` tokens | `npm run check` (contrast is part of it) |
-| `src/autofill/*`, `crates/autofill-*` | `verify autofill wasm build fill` |
+| `src/autofill/*` | `npm run check`, `verify build fill` |
 | `crates/core-wasm` | `verify wasm vectors size`, plus `e2e --only vectors` |
 | Passkeys | `verify passkeys` (+ `fido2.test.ts`), `e2e --only passkeys` |
 | Biometric unlock | `verify biometric` |

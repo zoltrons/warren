@@ -1,14 +1,19 @@
-// Live updates from Vaultwarden's WebSocket hub (/notifications/hub). The socket lives in the service worker:
-// its pings every 20 s count as activity (Chrome 116+), so the worker stays up while an account is logged in.
-// PUSH_ALARM reconnects after a drop or a worker restart; index.ts decides what an update does.
-import { HANDSHAKE, type HubUpdate, parseHubMessages, PING } from "../transport/hub.ts";
+// Live updates from Vaultwarden's WebSocket hub (/notifications/hub).
+import { HANDSHAKE, HUB, type HubUpdate, parseHubMessages, PING } from "../transport/hub.ts";
+import { auth, dropLoginRequest, logout } from "./account.ts";
+import { ownerEpoch } from "./lock.ts";
+import { resumePasskeys } from "./passkey.ts";
+import { getLocal, getSession, updateSession } from "./store.ts";
+import { updateTabUi } from "./autofill.ts";
+import { isUnlocked, sync } from "./vault.ts";
 
 export const PUSH_ALARM = "push";
+export const LOGIN_REQUEST_NOTE = "loginRequest";
 const PING_MS = 20_000;
-/** Hub updates are a few hundred bytes; anything far larger is not one (invariant 7: bounded server data). */
 const MAX_MESSAGE_BYTES = 64 * 1024;
-/** A server without WebSockets refuses every attempt: try at most this often outside the alarm. */
 const RETRY_MS = 30_000;
+const MAX_LOGIN_REQUESTS = 20;
+const STALE_MS = 30 * 60_000;
 
 let socket: WebSocket | undefined;
 /** Whose updates the socket carries ("<server>|<email>"): a socket of an earlier login must never stay in use. */
@@ -48,13 +53,13 @@ export function startPush(base: string, owner: string, token: string, on: Handle
     ws.close();
     on.onDrop();
   };
-  ws.onopen = () => {
+  ws.addEventListener("open", () => {
     heard = Date.now();
     ws.send(HANDSHAKE);
     pinger = setInterval(() => (Date.now() - heard > SILENT_MS ? drop() : ws.send(PING)), PING_MS);
     on.onOpen();
-  };
-  ws.onmessage = (ev: MessageEvent) => {
+  });
+  ws.addEventListener("message", (ev: MessageEvent) => {
     heard = Date.now();
     if (!(ev.data instanceof ArrayBuffer)) return;
     if (ev.data.byteLength > MAX_MESSAGE_BYTES) return ws.close();
@@ -62,11 +67,11 @@ export function startPush(base: string, owner: string, token: string, on: Handle
     try {
       updates = parseHubMessages(new Uint8Array(ev.data));
     } catch {
-      return; // not something we understand: the next full sync catches up anyway
+      return;
     }
     for (const u of updates) on.onUpdate(u);
-  };
-  ws.onclose = drop;
+  });
+  ws.addEventListener("close", drop);
   socket = ws;
   socketOwner = owner;
   void chrome.alarms.create(PUSH_ALARM, { periodInMinutes: 1 });
@@ -79,4 +84,63 @@ export function stopPush(): void {
   socketOwner = "";
   lastTry = 0;
   ws?.close();
+}
+
+let pushSync: ReturnType<typeof setTimeout> | undefined;
+let enqueueWork: (fn: () => Promise<unknown>) => void = (fn) => void fn();
+
+export const setPushQueue = (fn: (work: () => Promise<unknown>) => void): void => { enqueueWork = fn; };
+
+export async function clearLoginNote(): Promise<void> {
+  if (!(await getSession()).loginRequests?.length) await chrome.notifications.clear(LOGIN_REQUEST_NOTE);
+}
+
+async function notifyLoginRequest(id: string): Promise<void> {
+  const { loginRequests: ids = [] } = await getSession();
+  if (!ids.includes(id)) await updateSession({ loginRequests: [...ids, id].slice(-MAX_LOGIN_REQUESTS) });
+  const account = await getLocal("account");
+  await chrome.notifications.create(LOGIN_REQUEST_NOTE, {
+    type: "basic", iconUrl: "icons/warren-128.png", title: chrome.i18n.getMessage("loginRequestTitle"),
+    message: chrome.i18n.getMessage("loginRequestNote", account?.email ?? ""), requireInteraction: true, priority: 2,
+  });
+}
+
+function queueSync(): void {
+  clearTimeout(pushSync);
+  pushSync = setTimeout(() => {
+    enqueueWork(async () => {
+      if ((await isUnlocked()) && (await sync(false))) void resumePasskeys().catch(() => undefined);
+      await updateTabUi();
+    });
+  }, 1000);
+}
+
+async function onPush(u: HubUpdate): Promise<void> {
+  if (u.contextId && u.contextId === (await getLocal("deviceId"))) return;
+  if (u.type === HUB.LogOut) enqueueWork(() => logout().then(updateTabUi));
+  else if (u.type === HUB.AuthRequest && u.id) await notifyLoginRequest(u.id);
+  else if (u.type === HUB.AuthRequestResponse && u.id) {
+    await dropLoginRequest(u.id);
+    await clearLoginNote();
+  } else if (u.type < HUB.AuthRequest) queueSync();
+}
+
+export async function ensurePush(): Promise<void> {
+  const epoch = ownerEpoch();
+  const [server, account] = await Promise.all([getLocal("server"), getLocal("account")]);
+  if (!server || !account) return stopPush();
+  const owner = `${server.url}|${account.email}`;
+  if (pushUp(owner)) return;
+  try {
+    const { token } = await auth(epoch);
+    startPush(server.url, owner, token, {
+      onUpdate: (u) => { if (epoch === ownerEpoch()) void onPush(u).catch((e: unknown) => console.error(e)); },
+      onOpen: () => { if (epoch === ownerEpoch()) queueSync(); },
+      onDrop: () => { if (epoch === ownerEpoch()) void ensurePush(); },
+    });
+  } catch { /* offline or session ended: PUSH_ALARM retries */ }
+}
+
+export async function syncIfStale(): Promise<void> {
+  if (Date.now() - ((await getLocal("syncedAt")) ?? 0) > STALE_MS && (await isUnlocked())) queueSync();
 }

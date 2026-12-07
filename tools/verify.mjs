@@ -2,8 +2,8 @@
 // The one entry point for every check, the same locally and in CI (ci.yml calls the same stages).
 //   node tools/verify.mjs [stage|task ...] [--only|--except <e2e group,...>] [--coverage]
 //
-//   quick  (default)  typecheck, unit tests, contrast                         ~30 s, after every change
-//   rust              cargo fmt --check, clippy, crypto test vectors, autofill engine tests
+//   quick  (default)  typecheck, oxlint, unit tests, contrast                  ~35 s, after every change
+//   rust              cargo fmt --check, clippy, crypto test vectors
 //   ext               wasm build, extension build, size budget, fill/biometric/passkey smoke tests (no server)
 //   lint              actionlint, zizmor, gitleaks in the images ci.yml pins (docker or Apple container)
 //   e2e               extension e2e vs. Vaultwarden on :8080: --only auth,send,... locally; every group in CI or with --all
@@ -11,7 +11,7 @@
 //                     origin/main): run it before every push
 //   full              wasm + quick + rust + ext + lint: every check but e2e, as a release's full CI run has them
 //   all               full + e2e
-// A task name (typecheck, unit, contrast, fmt, clippy, vectors, autofill, wasm, build, size, fill, biometric,
+// A task name (typecheck, oxlint, unit, contrast, fmt, clippy, vectors, wasm, build, size, fill, biometric,
 // passkeys, lint, e2e) runs just that task. Each task prints its time; the run ends with a summary and fails
 // at the first failing task.
 import { spawnSync } from "node:child_process";
@@ -57,10 +57,10 @@ const have = (bin) => spawnSync("bash", ["-c", `command -v ${bin}`], { stdio: "i
 const psl = () => (existsSync(join(root, "dist/psl.json")) ? "" : "node tools/fetch-psl.mjs && ");
 // A no-op while its sources are unchanged (build-wasm.sh keeps a stamp).
 const wasmRegister = () => "bash tools/build-wasm.sh --features register --out dist/wasm-register && ";
-const AUTOFILL = "-p autofill-designation -p autofill-cpd -p autofill-clue -p autofill-autocomplete-off -p autofill-resolver -p autofill-autosubmit -p autofill-fill";
 
 const tasks = {
   typecheck: () => sh(`${psl()}tsc -p tsconfig.json --noEmit`)(),
+  oxlint: sh("oxlint --type-aware src"),
   unit: coverage
     ? sh(`mkdir -p coverage && node --test --experimental-strip-types --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info "src/**/*.test.ts" "tools/*.test.mjs"`)
     : sh(`node --test --experimental-strip-types "src/**/*.test.ts" "tools/*.test.mjs"`),
@@ -69,7 +69,6 @@ const tasks = {
   clippy: sh("cargo clippy --all-targets -- -D warnings"),
   // fetch-test-vectors.sh downloads only when target/test-vectors is not at upstream.lock's rev.
   vectors: sh("bash tools/fetch-test-vectors.sh && cargo test -p warren-core-wasm", { WARREN_TEST_VECTORS: "target/test-vectors" }),
-  autofill: sh(`cargo test ${AUTOFILL}`),
   wasm: sh("bash tools/build-wasm.sh --simd && bash tools/build-wasm.sh --features register --out dist/wasm-register"),
   build: () => sh(`${psl()}node tools/build.mjs`)(),
   size: () => {
@@ -78,7 +77,7 @@ const tasks = {
     if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, "```\n" + r.stdout + "```\n");
     return r.status === 0;
   },
-  fill: sh("node tools/smoke-fill.mjs"),
+  fill: sh("node --experimental-strip-types tools/smoke-fill.mjs"),
   biometric: () => sh(`${wasmRegister()}node tools/build.mjs --e2e && node tools/smoke-biometric.mjs`)(),
   passkeys: sh("node tools/smoke-passkeys.mjs"),
   // ci.yml's container checks (actionlint, zizmor, gitleaks), read from ci.yml so the pinned images stay in one place.
@@ -104,8 +103,8 @@ const tasks = {
   },
 };
 const stages = {
-  quick: ["typecheck", "unit", "contrast"],
-  rust: ["fmt", "clippy", "vectors", "autofill"],
+  quick: ["typecheck", "oxlint", "unit", "contrast"],
+  rust: ["fmt", "clippy", "vectors"],
   ext: ["wasm", "build", "size", "fill", "biometric", "passkeys"],
   lint: ["lint"],
 };

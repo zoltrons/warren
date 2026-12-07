@@ -35,38 +35,42 @@ export const unseal = async (values: string[]): Promise<string[]> => (await core
 /** Block sizes: a secret (PIN, generated value) fits one block; records grow a block at a time. */
 export const BLOCK = { secret: 512, record: 1024, wordlist: 64 * 1024 } as const;
 
+async function resealHistory(): Promise<void> {
+  const history = (await getLocal("genHistory")) ?? [];
+  if (!history.length) return;
+  const raw = await coreCall<string[]>({ op: "decryptText", values: history.map((e) => e.value) });
+  const old = history.flatMap((e, i) => {
+    const plain = raw[i];
+    return plain && !isPadded(plain) ? [{ cipher: e.value, plain }] : [];
+  });
+  if (!old.length) return;
+  const fresh = await seal(old.map((o) => o.plain), BLOCK.secret);
+  const swap = new Map(old.flatMap((o, i) => (fresh[i] ? [[o.cipher, fresh[i]]] : [])));
+  const now = (await getLocal("genHistory")) ?? [];
+  await setLocal("genHistory", now.map((e) => ({ ...e, value: swap.get(e.value) ?? e.value })));
+}
+
+async function resealValue(cipher: string | undefined, block: number): Promise<string | undefined> {
+  if (!cipher) return undefined;
+  const [raw] = await coreCall<string[]>({ op: "decryptText", values: [cipher] });
+  if (!raw || isPadded(raw)) return undefined;
+  const [fresh] = await seal([raw], block);
+  return fresh;
+}
+
 /**
  * After an unlock: values written before padding existed are padded once, so old ciphertexts stop telling
  * lengths. Each store is re-read before writing and only entries still unchanged are replaced, so a value
  * written meanwhile is never lost.
  */
 export async function resealLegacy(): Promise<void> {
-  const history = (await getLocal("genHistory")) ?? [];
-  if (history.length) {
-    const raw = await coreCall<string[]>({ op: "decryptText", values: history.map((e) => e.value) });
-    const old = history.filter((e, i) => raw[i] && !isPadded(raw[i]!));
-    if (old.length) {
-      const fresh = await seal(old.map((e) => raw[history.indexOf(e)]!), BLOCK.secret);
-      const swap = new Map(old.map((e, i) => [e.value, fresh[i]!]));
-      const now = (await getLocal("genHistory")) ?? [];
-      await setLocal("genHistory", now.map((e) => ({ ...e, value: swap.get(e.value) ?? e.value })));
-    }
-  }
+  await resealHistory();
   const alias = await getLocal("aliasSettings");
-  if (alias) {
-    const [raw] = await coreCall<string[]>({ op: "decryptText", values: [alias] });
-    if (raw && !isPadded(raw)) {
-      const [fresh] = await seal([raw], BLOCK.record);
-      if ((await getLocal("aliasSettings")) === alias && fresh) await setLocal("aliasSettings", fresh);
-    }
-  }
+  const freshAlias = await resealValue(alias, BLOCK.record);
+  if (freshAlias && (await getLocal("aliasSettings")) === alias) await setLocal("aliasSettings", freshAlias);
   const pin = (await getLocal("account"))?.protectedPin;
-  if (pin) {
-    const [raw] = await coreCall<string[]>({ op: "decryptText", values: [pin] });
-    if (raw && !isPadded(raw)) {
-      const [fresh] = await seal([raw], BLOCK.secret);
-      const account = await getLocal("account");
-      if (account?.protectedPin === pin && fresh) await setLocal("account", { ...account, protectedPin: fresh });
-    }
-  }
+  const freshPin = await resealValue(pin, BLOCK.secret);
+  if (!freshPin) return;
+  const account = await getLocal("account");
+  if (account && account.protectedPin === pin) await setLocal("account", { ...account, protectedPin: freshPin });
 }

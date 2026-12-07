@@ -17,32 +17,48 @@ const decode = (s: string) =>
     return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
   });
 
+const TAG = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<(\/?)([A-Za-z_][\w.:-]*)((?:\s+[\w.:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g;
+
+function parseAttrs(raw: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  for (const a of raw.matchAll(/([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+    if (a[1]) attrs[a[1]] = decode(a[2] ?? a[3] ?? "");
+  }
+  return attrs;
+}
+
+function applyTag(stack: XmlNode[], top: XmlNode, m: RegExpExecArray): void {
+  if (m[1] !== undefined) {
+    top.text += m[1];
+    return;
+  }
+  const name = m[3];
+  if (!name) return;
+  if (m[2]) {
+    if (stack.length < 2 || top.name !== name) throw new Error(`Unexpected </${name}>`);
+    stack.pop();
+    return;
+  }
+  const node: XmlNode = { name, attrs: parseAttrs(m[4] ?? ""), children: [], text: "" };
+  top.children.push(node);
+  if (!m[5]) stack.push(node);
+}
+
 /** The document's root element. Throws on markup it cannot read. */
 export function parseXml(text: string): XmlNode {
   const root: XmlNode = { name: "", attrs: {}, children: [], text: "" };
-  const stack = [root];
-  const tag = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<(\/?)([A-Za-z_][\w.:-]*)((?:\s+[\w.:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g;
+  const stack: XmlNode[] = [root];
   let at = 0;
-  for (let m = tag.exec(text); m; m = tag.exec(text)) {
-    const top = stack[stack.length - 1]!;
+  for (const m of text.matchAll(TAG)) {
+    const top = stack.at(-1);
+    if (!top) break;
     top.text += decode(text.slice(at, m.index));
-    at = tag.lastIndex;
-    if (m[1] !== undefined) top.text += m[1];
-    else if (m[3]) {
-      if (m[2]) {
-        if (stack.length < 2 || top.name !== m[3]) throw new Error(`Unexpected </${m[3]}>`);
-        stack.pop();
-      } else {
-        const attrs: Record<string, string> = {};
-        for (const a of (m[4] ?? "").matchAll(/([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attrs[a[1]!] = decode(a[2] ?? a[3] ?? "");
-        const node: XmlNode = { name: m[3], attrs, children: [], text: "" };
-        top.children.push(node);
-        if (!m[5]) stack.push(node);
-      }
-    }
+    at = m.index + m[0].length;
+    applyTag(stack, top, m);
   }
-  if (stack.length !== 1 || root.children.length !== 1) throw new Error("Not a complete XML document");
-  return root.children[0]!;
+  const doc = root.children[0];
+  if (stack.length !== 1 || root.children.length !== 1 || !doc) throw new Error("Not a complete XML document");
+  return doc;
 }
 
 /** The first child named `name`. */

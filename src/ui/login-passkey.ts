@@ -6,70 +6,104 @@
 // `device_auth_key.rs`), gives the 32 bytes whose key opens the passkey's key set. They go to the crypto worker,
 // never to the server: the assertion sent there is rebuilt field by field, without the extension results.
 import type { PasskeyAssertion, PasskeyAttestation } from "../shared/messages.ts";
-import { t } from "./dom.ts";
+import { errMsg, isRecord, t } from "./dom.ts";
 
 type Json = Record<string, unknown>;
-type PrfResults = { prf?: { enabled?: boolean; results?: { first?: ArrayBuffer } } };
 
 const PRF_SALT = crypto.subtle.digest("SHA-256", new TextEncoder().encode("passwordless-login"));
 
 /** webauthn-rs writes absent members as null, which the JSON parsers refuse. */
-const withoutNulls = (v: unknown): unknown =>
-  Array.isArray(v) ? v.map(withoutNulls) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null).map(([k, x]) => [k, withoutNulls(x)])) : v;
+function withoutNulls(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(withoutNulls);
+  if (isRecord(v)) return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null).map(([k, x]) => [k, withoutNulls(x)]));
+  return v;
+}
 
 function friendly(e: unknown): Error {
   if (e instanceof DOMException && e.name === "NotAllowedError") return new Error(t("biometricCancelled"));
   if (e instanceof DOMException && (e.name === "SecurityError" || e.name === "NotSupportedError")) return new Error(t("passkeyLoginUnavailable", e.message));
-  return e instanceof Error ? e : new Error(String(e));
+  return new Error(errMsg(e));
 }
-
-const prfOf = (c: PublicKeyCredential) => (c.getClientExtensionResults() as PrfResults).prf;
 
 async function assert(publicKey: PublicKeyCredentialRequestOptions): Promise<PublicKeyCredential> {
   publicKey.userVerification = "required"; // the PRF output differs with and without it: always the same one
-  publicKey.extensions = { ...publicKey.extensions, prf: { eval: { first: await PRF_SALT } } } as AuthenticationExtensionsClientInputs;
-  let c: PublicKeyCredential | null;
+  publicKey.extensions = { ...publicKey.extensions, prf: { eval: { first: await PRF_SALT } } };
+  let c: Credential | null;
   try {
-    c = (await navigator.credentials.get({ publicKey })) as PublicKeyCredential | null;
+    c = await navigator.credentials.get({ publicKey });
   } catch (e) {
     throw friendly(e);
   }
-  if (!c) throw new Error(t("biometricCancelled"));
+  if (!(c instanceof PublicKeyCredential)) throw new Error(t("biometricCancelled"));
   return c;
 }
 
-const prfBase64 = (first: ArrayBuffer | undefined): string => {
+const prfBase64 = (first: BufferSource | undefined): string => {
   if (!first) throw new Error(t("passkeyNoPrf"));
-  return new Uint8Array(first).toBase64();
+  const bytes = ArrayBuffer.isView(first) ? new Uint8Array(first.buffer, first.byteOffset, first.byteLength) : new Uint8Array(first);
+  return bytes.toBase64();
 };
+
+const reqStr = (o: Json, k: string): string => (typeof o[k] === "string" ? o[k] : "");
+
+function credentialParts(c: PublicKeyCredential): { id: string; rawId: string; res: Json } {
+  const j: unknown = c.toJSON();
+  const root = isRecord(j) ? j : {};
+  const res = isRecord(root.response) ? root.response : {};
+  return { id: reqStr(root, "id"), rawId: reqStr(root, "rawId"), res };
+}
+
+function isRequestOptionsJson(v: unknown): v is PublicKeyCredentialRequestOptionsJSON {
+  return isRecord(v) && typeof v.challenge === "string";
+}
+
+function isCreationOptionsJson(v: unknown): v is PublicKeyCredentialCreationOptionsJSON {
+  return isRecord(v) && typeof v.challenge === "string" && isRecord(v.rp) && isRecord(v.user) && Array.isArray(v.pubKeyCredParams);
+}
 
 /** The assertion for the server's login challenge, and the PRF output for the crypto worker. */
 export async function passkeyAssertion(options: Json): Promise<{ deviceResponse: PasskeyAssertion; prf: string }> {
-  const c = await assert(PublicKeyCredential.parseRequestOptionsFromJSON(withoutNulls(options) as PublicKeyCredentialRequestOptionsJSON));
-  const prf = prfBase64(prfOf(c)?.results?.first);
-  const j = c.toJSON() as AuthenticationResponseJSON;
-  const { authenticatorData, clientDataJSON, signature, userHandle } = j.response;
-  return { deviceResponse: { id: j.id, rawId: j.rawId, type: "public-key", response: { authenticatorData, clientDataJSON, signature, userHandle } }, prf };
+  const cleaned = withoutNulls(options);
+  if (!isRequestOptionsJson(cleaned)) throw new Error(t("passkeyLoginUnavailable", "invalid options"));
+  const c = await assert(PublicKeyCredential.parseRequestOptionsFromJSON(cleaned));
+  const prf = prfBase64(c.getClientExtensionResults().prf?.results?.first);
+  const { id, rawId, res } = credentialParts(c);
+  const userHandle = typeof res.userHandle === "string" ? res.userHandle : undefined;
+  return {
+    deviceResponse: {
+      id,
+      rawId,
+      type: "public-key",
+      response: { authenticatorData: reqStr(res, "authenticatorData"), clientDataJSON: reqStr(res, "clientDataJSON"), signature: reqStr(res, "signature"), userHandle },
+    },
+    prf,
+  };
 }
 
 /** A new login passkey for the server's registration challenge, with its PRF output (refused without one). */
 export async function passkeyRegistration(options: Json): Promise<{ deviceResponse: PasskeyAttestation; prf: string }> {
-  const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(withoutNulls(options) as PublicKeyCredentialCreationOptionsJSON);
-  publicKey.extensions = { ...publicKey.extensions, prf: { eval: { first: await PRF_SALT } } } as AuthenticationExtensionsClientInputs;
-  let c: PublicKeyCredential | null;
+  const cleaned = withoutNulls(options);
+  if (!isCreationOptionsJson(cleaned)) throw new Error(t("passkeyLoginUnavailable", "invalid options"));
+  const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(cleaned);
+  publicKey.extensions = { ...publicKey.extensions, prf: { eval: { first: await PRF_SALT } } };
+  let c: Credential | null;
   try {
-    c = (await navigator.credentials.create({ publicKey })) as PublicKeyCredential | null;
+    c = await navigator.credentials.create({ publicKey });
   } catch (e) {
     throw friendly(e);
   }
-  if (!c) throw new Error(t("biometricCancelled"));
-  const created = prfOf(c);
+  if (!(c instanceof PublicKeyCredential)) throw new Error(t("biometricCancelled"));
+  const created = c.getClientExtensionResults().prf;
   if (created?.enabled === false) throw new Error(t("passkeyNoPrf"));
   // Many authenticators only evaluate the PRF on an assertion: ask the new passkey once, as a login would.
   const first =
     created?.results?.first ??
-    prfOf(await assert({ challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: publicKey.rp.id, allowCredentials: [{ type: "public-key", id: c.rawId }] }))?.results?.first;
-  const j = c.toJSON() as RegistrationResponseJSON;
-  const { attestationObject, clientDataJSON } = j.response;
-  return { deviceResponse: { id: j.id, rawId: j.rawId, type: "public-key", response: { attestationObject, clientDataJSON } }, prf: prfBase64(first) };
+    (await assert({ challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: publicKey.rp.id, allowCredentials: [{ type: "public-key", id: c.rawId }] }))
+      .getClientExtensionResults()
+      .prf?.results?.first;
+  const { id, rawId, res } = credentialParts(c);
+  return {
+    deviceResponse: { id, rawId, type: "public-key", response: { attestationObject: reqStr(res, "attestationObject"), clientDataJSON: reqStr(res, "clientDataJSON") } },
+    prf: prfBase64(first),
+  };
 }

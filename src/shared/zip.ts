@@ -1,7 +1,7 @@
 // Reads the files of a ZIP archive (an export such as 1Password's .1pux): stored or deflated entries, found through
 // the central directory. Sizes are capped, so an archive cannot inflate past what an import may hold.
 
-const u16 = (b: Uint8Array, at: number) => b[at]! | (b[at + 1]! << 8);
+const u16 = (b: Uint8Array, at: number) => (b[at] ?? 0) | ((b[at + 1] ?? 0) << 8);
 const u32 = (b: Uint8Array, at: number) => (u16(b, at) | (u16(b, at + 2) << 16)) >>> 0;
 
 /** The named entry's bytes, or undefined when the archive has no such file. */
@@ -39,7 +39,7 @@ export async function readZipEntry(zip: Uint8Array, wanted: (name: string) => bo
 }
 
 async function inflate(data: Uint8Array, maxBytes: number): Promise<Uint8Array> {
-  const reader = new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+  const reader = new Blob([new Uint8Array(data)]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
   const parts: Uint8Array[] = [];
   let total = 0;
   for (let r = await reader.read(); !r.done; r = await reader.read()) {

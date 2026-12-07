@@ -3,23 +3,15 @@
 // report); vault-shared.ts holds their state and helpers. The generator is generator.ts.
 // Talks to the service worker only; decrypted data lives here just while the popup is open.
 import { generatorScreen } from "./generator.ts";
-import { type Ctx, st, setCurrentCtx, closeMenu, loadList } from "./vault-shared.ts";
-import { listView } from "./vault-list.ts";
-import { qrView, largeTypeView, itemView, repromptView } from "./vault-item.ts";
 import { editView } from "./vault-edit.ts";
-import { orgView, reportView, foldersView } from "./vault-tools.ts";
+import { itemView, largeTypeView, qrView, repromptView } from "./vault-item.ts";
+import { listView } from "./vault-list.ts";
+import { closeMenu, type Ctx, type EditDraft, loadList, setCurrentCtx, st } from "./vault-shared.ts";
+import { foldersView, orgView, reportView } from "./vault-tools.ts";
 
-export function vaultScreen(ctx: Ctx): HTMLElement {
-  setCurrentCtx(ctx);
-  closeMenu(); // a re-render invalidates any open popover menu
-  if (!st.list && !st.loading && !st.error) void loadList(ctx);
-  const r = st.route;
-  if (st.large) return largeTypeView(ctx);
-  if (st.qr) return qrView(ctx);
-  if (r.kind === "item") return itemView(ctx, r.id);
-  if (r.kind === "edit" && st.draft && st.picking) {
+function editScreen(ctx: Ctx, d: EditDraft, isNew: boolean): HTMLElement {
+  if (st.picking) {
     const field = st.picking;
-    const d = st.draft;
     const back = () => {
       st.picking = undefined;
       ctx.rerender();
@@ -32,20 +24,30 @@ export function vaultScreen(ctx: Ctx): HTMLElement {
         if (field === "password") st.reveal.add("edit-password");
         back();
       },
-      ...(field === "username"
-        ? {
-            addField: (name: string, value: string) => {
-              d.fields.push({ name, value, type: 0 });
-              back();
-            },
-          }
-        : {}),
+      ...(field === "username" ? { addField: (name: string, value: string) => (d.fields.push({ name, value, type: 0 }), back()) } : {}),
     });
   }
-  if (r.kind === "edit" && st.draft && st.repromptFor) return repromptView(ctx, st.repromptFor);
-  if (r.kind === "edit" && st.draft) return editView(ctx, r.isNew);
-  if (r.kind === "folders") return foldersView(ctx);
-  if (r.kind === "report") return reportView(ctx);
-  if (r.kind === "org") return orgView(ctx, r.id);
-  return listView(ctx);
+  if (st.overlay?.kind === "reprompt") return repromptView(ctx, st.overlay.id);
+  return editView(ctx, isNew);
+}
+
+function routeScreen(ctx: Ctx): HTMLElement {
+  const r = st.route;
+  switch (r.kind) {
+    case "item": return itemView(ctx, r.id);
+    case "edit": return st.draft ? editScreen(ctx, st.draft, r.isNew) : listView(ctx);
+    case "folders": return foldersView(ctx);
+    case "report": return reportView(ctx);
+    case "org": return orgView(ctx, r.id);
+    case "list": return listView(ctx);
+  }
+}
+
+export function vaultScreen(ctx: Ctx): HTMLElement {
+  setCurrentCtx(ctx);
+  closeMenu(); // a re-render invalidates any open popover menu
+  if (!st.list && !st.loading && !st.error) void loadList(ctx);
+  if (st.overlay?.kind === "large") return largeTypeView(ctx, st.overlay.text);
+  if (st.overlay?.kind === "qr") return qrView(ctx, st.overlay);
+  return routeScreen(ctx);
 }

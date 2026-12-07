@@ -3,9 +3,14 @@
 //   local   (disk):   device id, server, settings, account (encrypted keys + refresh token), 2FA remember tokens,
 //                     and encrypted blobs: vault cache, generator history, alias settings, usage data (private.ts)
 //   session (memory): unlock flag, access token, pending 2FA login. Cleared on browser restart.
-import { DEFAULT_AUTO_LOCK_MINUTES } from "../shared/constants.ts";
+import { CLEAR_CLIPBOARD_MS, DEFAULT_AUTO_LOCK_MINUTES } from "../shared/constants.ts";
 import type { HistoryEntry, KdfParams, Settings, TwoFactorChallenge } from "../shared/messages.ts";
 import type { InlineContext, PendingSave } from "./inline.ts";
+import type { PickedField } from "./picker.ts";
+
+export type PickerState =
+  | { tabId: number; panel: boolean; done?: false }
+  | { tabId: number; panel: boolean; done: true; field?: PickedField };
 
 export interface Server {
   url: string;
@@ -34,16 +39,18 @@ export interface Account {
   pinAttempts?: number;
 }
 
-interface PendingLogin {
+export type PendingOpener =
+  | { kind: "password"; handle: number }
+  | { kind: "device"; id: string; accessCode: string; key: string };
+
+export type PendingLogin = {
   email: string;
   kdf: KdfParams;
-  handle: number;
   challenge: TwoFactorChallenge;
   /** epoch ms */
   expiresAt: number;
-  /** Log in with device: the approved request (its access code stands in for the password hash, `key` opens the vault). */
-  device?: { id: string; accessCode: string; key: string };
-}
+  opener: PendingOpener;
+};
 
 interface Session {
   unlocked: boolean;
@@ -74,7 +81,7 @@ interface Session {
   /** Origin the inline menu's "Create account" wants a new login for; the popup it opens takes it. */
   newLogin?: string;
   /** "Pick from page" running in a tab (background/picker.ts); `done` once the user picked or cancelled. */
-  picker?: { tabId: number; panel: boolean; done?: boolean; field?: { name: string; fieldType: string; label?: string; autofillType?: string } };
+  picker?: PickerState;
 }
 
 /**
@@ -96,7 +103,7 @@ interface TabState {
 
 export async function getTabState<K extends keyof TabState>(kind: K, tabId: number): Promise<TabState[K] | undefined> {
   const key = `${kind}:${tabId}`;
-  return (await chrome.storage.session.get(key))[key] as TabState[K] | undefined;
+  return (await chrome.storage.session.get<Record<string, TabState[K] | undefined>>(key))[key];
 }
 
 export const setTabState = <K extends keyof TabState>(kind: K, tabId: number, value: TabState[K] | undefined) =>
@@ -138,13 +145,18 @@ export interface VaultCache {
   orgs?: { id: string; name: string }[];
 }
 
+type StoredSettings = Partial<Omit<Settings, "neverSave" | "blocked" | "clearClipboardDelay">> & {
+  passkeys?: boolean;
+  clearClipboardDelay?: Settings["clearClipboardDelay"] | "tenSeconds" | "twentySeconds";
+};
+
 interface LocalSchema {
   vault: VaultCache;
   /** When the last sync finished (epoch ms), kept apart so a sync that finds nothing new does not rewrite the vault. */
   syncedAt: number;
   deviceId: string;
   server: Server;
-  settings: Settings;
+  settings: StoredSettings;
   account: Account;
   /** SHA-256 hex of `<serverUrl>|<email>` -> TwoFactorToken returned when "remember me" was ticked. Never replayed to
    * another server: the token is only valid for the server that issued it. */
@@ -169,7 +181,7 @@ interface SessionSchema {
 }
 
 export async function getLocal<K extends keyof LocalSchema>(key: K): Promise<LocalSchema[K] | undefined> {
-  return (await chrome.storage.local.get(key))[key] as LocalSchema[K] | undefined;
+  return (await chrome.storage.local.get<Partial<LocalSchema>>(key))[key];
 }
 
 export const setLocal = <K extends keyof LocalSchema>(key: K, value: LocalSchema[K]) =>
@@ -178,7 +190,7 @@ export const setLocal = <K extends keyof LocalSchema>(key: K, value: LocalSchema
 export const removeLocal = (...keys: (keyof LocalSchema)[]) => chrome.storage.local.remove(keys);
 
 const readSession = async (): Promise<Session> =>
-  ((await chrome.storage.session.get("session")).session as SessionSchema["session"] | undefined) ?? { unlocked: false };
+  (await chrome.storage.session.get<Partial<SessionSchema>>("session")).session ?? { unlocked: false };
 
 export async function getSession(): Promise<Session> {
   const s = await readSession();
@@ -190,8 +202,9 @@ let sessionWrites: Promise<unknown> = Promise.resolve();
 
 export function updateSession(patch: Partial<Session>): Promise<Session> {
   const write = async () => {
-    const next = { ...(await readSession()), ...patch };
-    for (const k of Object.keys(patch) as (keyof Session)[]) if (patch[k] === undefined) delete next[k];
+    const next: Session = { ...(await readSession()), ...patch };
+    const entries: [string, unknown][] = Object.entries(patch);
+    for (const [k, v] of entries) if (v === undefined) Reflect.deleteProperty(next, k);
     await chrome.storage.session.set({ session: next });
     return next;
   };
@@ -200,36 +213,43 @@ export function updateSession(patch: Partial<Session>): Promise<Session> {
   return result;
 }
 
+const DEFAULT_SETTINGS: Settings = {
+  autoLockMinutes: DEFAULT_AUTO_LOCK_MINUTES,
+  timeoutAction: "lock",
+  lockOnSystemLock: true,
+  inlineMenu: true,
+  savePrompt: true,
+  defaultManager: false,
+  favicons: false,
+  autoCopyTotp: true,
+  defaultUriMatch: 0,
+  clearClipboardDelay: "oneMinute",
+  autofillOnPageLoad: false,
+  autofillOnPageLoadDefault: true,
+  autosubmit: false,
+  inlineMenuCards: true,
+  inlineMenuIdentities: true,
+  signupUsernames: "private",
+  contextMenu: true,
+  showCardsOnTab: true,
+  showIdentitiesOnTab: true,
+  quickActionMenus: false,
+  badgeCounter: true,
+  // Kept encrypted (private.ts); getState fills it in while the vault is unlocked.
+  neverSave: [],
+  blocked: [],
+};
+
 export async function getSettings(): Promise<Settings> {
   // Older builds stored a `passkeys` toggle; passkeys are always on now, so drop it.
-  const stored = ((await getLocal("settings")) ?? {}) as Settings & { passkeys?: boolean };
-  const { passkeys: _ignored, ...settings } = stored;
+  const { passkeys: _ignored, clearClipboardDelay, ...rest } = (await getLocal("settings")) ?? {};
   // Older builds offered 10 and 20 s, which chrome.alarms always rounded up to its 30 s minimum.
-  if ((settings.clearClipboardDelay as string | undefined)?.match(/^(ten|twenty)Seconds$/)) settings.clearClipboardDelay = "thirtySeconds";
+  const migrated = clearClipboardDelay === "tenSeconds" || clearClipboardDelay === "twentySeconds" ? "thirtySeconds" : clearClipboardDelay;
+  const delay = migrated && migrated in CLEAR_CLIPBOARD_MS ? migrated : undefined;
   return {
-    autoLockMinutes: DEFAULT_AUTO_LOCK_MINUTES,
-    timeoutAction: "lock",
-    lockOnSystemLock: true,
-    inlineMenu: true,
-    savePrompt: true,
-    defaultManager: false,
-    favicons: false,
-    autoCopyTotp: true,
-    defaultUriMatch: 0,
-    clearClipboardDelay: "oneMinute",
-    autofillOnPageLoad: false,
-    autofillOnPageLoadDefault: true,
-    autosubmit: false,
-    inlineMenuCards: true,
-    inlineMenuIdentities: true,
-    signupUsernames: "private",
-    contextMenu: true,
-    showCardsOnTab: true,
-    showIdentitiesOnTab: true,
-    quickActionMenus: false,
-    badgeCounter: true,
-    ...(settings as Partial<Settings>),
-    // Kept encrypted (private.ts); getState fills it in while the vault is unlocked.
+    ...DEFAULT_SETTINGS,
+    ...rest,
+    ...(delay ? { clearClipboardDelay: delay } : {}),
     neverSave: [],
     blocked: [],
   };
@@ -242,7 +262,7 @@ export function updateSettings(change: (s: Settings) => Partial<Settings>): Prom
   const write = async () => {
     const current = await getSettings();
     const { neverSave: _, blocked: _b, ...next } = { ...current, ...change(current) };
-    await setLocal("settings", next as Settings);
+    await setLocal("settings", next);
   };
   const result = settingsWrites.then(write, write);
   settingsWrites = result.catch(() => undefined);
@@ -272,9 +292,10 @@ export async function restrictStorageAccess(): Promise<void> {
  * which the popup requests in the click.
  */
 export async function setDefaultManager(enabled: boolean): Promise<void> {
-  if (enabled && !(await chrome.permissions.contains({ permissions: ["privacy"] })))
+  const hasPrivacy = await chrome.permissions.contains({ permissions: ["privacy"] });
+  if (enabled && !hasPrivacy)
     throw new Error("Permission to change Chrome's password settings was not granted");
-  if (chrome.privacy) {
+  if (hasPrivacy) {
     const prefs = [chrome.privacy.services.passwordSavingEnabled, chrome.privacy.services.autofillAddressEnabled, chrome.privacy.services.autofillCreditCardEnabled];
     // Some browsers (or policies, or another extension) own these; leave those alone.
     for (const p of prefs) if ((await p.get({})).levelOfControl.endsWith("by_this_extension")) await (enabled ? p.set({ value: false }) : p.clear({}));

@@ -1,13 +1,13 @@
 // Folders, organizations (collections, move to an org) and the security report.
 import type { BreachResults, Collection, SecurityReport, VaultItem } from "../shared/messages.ts";
-import { type Child, h, leave, rowOf, send, t, withChevron, switchOf } from "./dom.ts";
+import { checkedOf, type Child, h, inputVal, leave, rowOf, send, switchOf, t, withChevron } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { fetchRange } from "./pwned.ts";
-import { type Ctx, st, str, iconButton, errorBox, topBar, sectionTitle, progress, open } from "./vault-shared.ts";
+import { type Ctx, errorBox, iconButton, open, progress, sectionTitle, st, str, topBar } from "./vault-shared.ts";
 import { itemRow, sortItems } from "./vault-list.ts";
-import { vaultAction, twoTap } from "./vault-item.ts";
+import { twoTap, vaultAction } from "./vault-item.ts";
 
-// ---------- folders ----------
+const strList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
 // ---------- organizations ----------
 
@@ -35,7 +35,7 @@ export function collectionPicker(ctx: Ctx, orgId: string, chosen: string[], curr
             type: "checkbox",
             checked: chosen.includes(c.id),
             onchange: (e: Event) => {
-              const on = (e.target as HTMLInputElement).checked;
+              const on = checkedOf(e);
               const at = chosen.indexOf(c.id);
               if (on && at < 0) chosen.push(c.id);
               if (!on && at >= 0) chosen.splice(at, 1);
@@ -50,53 +50,63 @@ export function collectionPicker(ctx: Ctx, orgId: string, chosen: string[], curr
 
 /** Move a personal item into an organization, or change an organization item's collections. */
 export const orgDraft = { id: "", orgId: "", ids: [] as string[] };
-export function orgView(ctx: Ctx, id: string): HTMLElement {
-  const item = st.item && st.item.id === id ? st.item : undefined;
-  const back = () => open(ctx, { kind: "item", id });
+
+function orgSelect(ctx: Ctx): HTMLElement {
+  return h(
+    "div",
+    { class: "field" },
+    h(
+      "label",
+      { for: "org-owner" },
+      h("span", {}, t("organization")),
+      withChevron(
+        h(
+          "select",
+          { id: "org-owner", onchange: (e: Event) => ((orgDraft.orgId = inputVal(e)), (orgDraft.ids = []), ctx.rerender()) },
+          ...writableOrgs().map((o) => h("option", { value: o.id, selected: o.id === orgDraft.orgId }, o.name)),
+        ),
+      ),
+    ),
+  );
+}
+
+function submitOrg(ctx: Ctx, id: string, moving: boolean, back: () => void) {
+  const ids = [...new Set(orgDraft.ids)];
+  if (!ids.length) return ((st.error = t("pickCollection")), ctx.rerender());
+  const req = moving ? { type: "moveToOrg" as const, id, organizationId: orgDraft.orgId, collectionIds: ids } : { type: "setCollections" as const, id, collectionIds: ids };
+  void vaultAction(ctx, req, "saved", false).then(() => {
+    if (st.route.kind === "org" && !st.error) back();
+  });
+}
+
+function syncOrgDraft(id: string, item: Record<string, unknown> | undefined) {
   const current = str(item?.organizationId);
+  const currentIds = strList(item?.collectionIds);
   if (orgDraft.id !== id && item) {
-    const ids = Array.isArray(item?.collectionIds) ? [...(item!.collectionIds as string[])] : [];
-    Object.assign(orgDraft, { id, orgId: current || (writableOrgs()[0]?.id ?? ""), ids });
+    Object.assign(orgDraft, { id, orgId: current || (writableOrgs()[0]?.id ?? ""), ids: [...currentIds] });
   }
   const moving = !current;
   // Collections the user cannot change stay as they are (the server keeps them only if sent).
-  const fixed = moving ? [] : orgDraft.ids.filter((c) => !writableCollections(current).some((x) => x.id === c));
-  const submit = () => {
-    const ids = [...new Set([...orgDraft.ids])];
-    if (!ids.length) return ((st.error = t("pickCollection")), ctx.rerender());
-    void vaultAction(ctx, moving ? { type: "moveToOrg", id, organizationId: orgDraft.orgId, collectionIds: ids } : { type: "setCollections", id, collectionIds: ids }, "saved", false).then(() => {
-      if (st.route.kind === "org" && !st.error) back();
-    });
-  };
+  const fixed = moving ? 0 : orgDraft.ids.filter((c) => !writableCollections(current).some((x) => x.id === c)).length;
+  return { moving, currentIds, fixed };
+}
+
+export function orgView(ctx: Ctx, id: string): HTMLElement {
+  const item = st.item?.id === id ? st.item : undefined;
+  const back = () => open(ctx, { kind: "item", id });
+  const { moving, currentIds, fixed } = syncOrgDraft(id, item);
+  const body: Child[] = item ? [] : [h("p", { class: "caption" }, t("loading"))];
+  if (moving) body.push(orgSelect(ctx), h("p", { class: "caption" }, t("moveToOrgHint")));
+  if (orgDraft.orgId) body.push(collectionPicker(ctx, orgDraft.orgId, orgDraft.ids, moving ? [] : currentIds));
+  if (fixed) body.push(h("p", { class: "caption" }, t("collectionsReadOnly", String(fixed))));
   return h(
     "div",
     { class: "page" },
     topBar(iconButton("back", t("back"), back), h("h1", {}, t(moving ? "moveToOrg" : "editCollections"))),
     errorBox(),
-    item ? null : h("p", { class: "caption" }, t("loading")),
-    moving
-      ? h(
-          "div",
-          { class: "field" },
-          h(
-            "label",
-            { for: "org-owner" },
-            h("span", {}, t("organization")),
-            withChevron(
-              h(
-                "select",
-                { id: "org-owner", onchange: (e: Event) => ((orgDraft.orgId = (e.target as HTMLSelectElement).value), (orgDraft.ids = []), ctx.rerender()) },
-                ...writableOrgs().map((o) => h("option", { value: o.id, selected: o.id === orgDraft.orgId }, o.name)),
-              ),
-            ),
-          ),
-        )
-      : null,
-    moving ? h("p", { class: "caption" }, t("moveToOrgHint")) : null,
-    orgDraft.orgId ? collectionPicker(ctx, orgDraft.orgId, orgDraft.ids, moving || !Array.isArray(item?.collectionIds) ? [] : (item.collectionIds as string[])) : null,
-    fixed.length ? h("p", { class: "caption" }, t("collectionsReadOnly", String(fixed.length))) : null,
+    ...body,
     st.busy ? progress() : null,
-    h("button", { type: "button", class: "btn filled wide", disabled: st.busy || !item, onclick: submit }, icon("check"), t(moving ? "moveToOrg" : "save")),
+    h("button", { type: "button", class: "btn filled wide", disabled: st.busy || !item, onclick: () => submitOrg(ctx, id, moving, back) }, icon("check"), t(moving ? "moveToOrg" : "save")),
   );
 }
 
@@ -116,7 +126,8 @@ export async function checkExposed(ctx: Ctx) {
   const rep = st.report;
   const prefixes = [...(rep?.data?.prefixes ?? [])];
   if (!rep || rep.running) return;
-  Object.assign(rep, { running: true, failed: false, done: 0, exposed: new Map<string, number>() });
+  const exposed = new Map<string, number>();
+  Object.assign(rep, { running: true, failed: false, done: 0, exposed });
   ctx.rerender();
   const worker = async () => {
     for (let p = prefixes.pop(); p !== undefined && !rep.failed; p = prefixes.pop()) {
@@ -124,7 +135,7 @@ export async function checkExposed(ctx: Ctx) {
         const body = await fetchRange(p);
         const r = await send<{ id: string; count: number }[]>({ type: "exposedRange", prefix: p, body });
         if (!r.ok) throw new Error(r.error);
-        for (const x of r.data) rep.exposed!.set(x.id, x.count);
+        for (const x of r.data) exposed.set(x.id, x.count);
       } catch {
         rep.failed = true;
       }
@@ -152,6 +163,49 @@ export async function checkEmails(ctx: Ctx) {
   if (st.route.kind === "report") ctx.rerender();
 }
 
+type ReportState = NonNullable<typeof st.report>;
+
+function emailBreachBlock(rep: ReportState): Child[] {
+  const emails = rep.emails;
+  if (!emails) return [];
+  if (emails.unconfigured) return [h("div", { class: "notice" }, icon("error"), h("div", {}, t("reportEmailsUnconfigured")))];
+  const out: Child[] = emails.stopped ? [h("div", { class: "notice warn" }, icon("error"), h("div", {}, t("reportEmailsStopped")))] : [];
+  if (emails.results.length) {
+    out.push(
+      sectionTitle(`${t("reportEmailsFound")} (${emails.results.length})`),
+      h("div", { class: "group" }, ...emails.results.map((x) => h("div", { class: "row" }, icon("mail"), h("div", { class: "body" }, h("span", { class: "title" }, x.email), h("span", { class: "sub" }, x.names.join(", ")))))),
+    );
+  } else if (!emails.stopped) {
+    out.push(h("p", { class: "caption" }, t("reportEmailsNone")));
+  }
+  return out;
+}
+
+function reportChecks(ctx: Ctx, rep: ReportState, d: SecurityReport, block: (title: string, ids: string[]) => Child[]): Child[] {
+  const out: Child[] = [];
+  const total = d.prefixes.length;
+  if (total) {
+    out.push(
+      h("div", { class: "group" }, h("button", { type: "button", class: "row", disabled: rep.running, onclick: () => void checkExposed(ctx) }, icon("shield"), h("div", { class: "body" }, h("span", { class: "title" }, rep.running ? t("reportChecking", String(rep.done), String(total)) : t("reportCheckExposed"))))),
+      h("p", { class: "caption" }, t("reportExposedNote")),
+    );
+  }
+  if (rep.failed) out.push(h("div", { class: "notice warn" }, icon("error"), h("div", {}, t("reportFailed"))));
+  if (loginEmails().length) {
+    out.push(
+      h("div", { class: "group" }, h("button", { type: "button", class: "row", disabled: rep.emailsRunning, onclick: () => void checkEmails(ctx) }, icon("mail"), h("div", { class: "body" }, h("span", { class: "title" }, t("reportCheckEmails"))))),
+      h("p", { class: "caption" }, t("reportEmailsNote")),
+    );
+  }
+  out.push(...emailBreachBlock(rep));
+  if (rep.exposed && !rep.running) {
+    const exposedIds = [...rep.exposed.keys()];
+    if (exposedIds.length) out.push(...block(t("reportExposed"), exposedIds));
+    else if (!rep.failed) out.push(h("p", { class: "caption" }, t("reportExposedNone")));
+  }
+  return out;
+}
+
 export function reportView(ctx: Ctx): HTMLElement {
   const rep = st.report;
   const byId = new Map((st.list?.items ?? []).map((i) => [i.id, i]));
@@ -161,39 +215,13 @@ export function reportView(ctx: Ctx): HTMLElement {
     return items.length ? [sectionTitle(`${title} (${items.length})`), h("div", { class: "group", role: "list" }, ...sortItems(items).map((i) => itemRow(ctx, i)))] : [];
   };
   const d = rep?.data;
-  const total = d?.prefixes.length ?? 0;
-  const exposedIds = [...(rep?.exposed?.keys() ?? [])];
-  const clean = !!d && !rows(d.reused).length && !rows(d.weak).length && !rows(d.insecure).length && !rows(d.noTotp).length;
-  return h(
-    "div",
-    { class: "page" },
-    topBar(iconButton("back", t("back"), () => open(ctx, { kind: "list" })), h("h1", {}, t("securityReport"))),
-    errorBox(),
-    !d ? progress() : null,
-    d && clean && !exposedIds.length && !rep?.exposed ? h("div", { class: "empty" }, icon("shield"), h("p", { class: "title" }, t("reportClean")), h("p", { class: "caption" }, t("reportCleanHint"))) : null,
-    ...(d ? [...block(t("reportReused"), d.reused), ...block(t("reportWeak"), d.weak), ...block(t("reportInsecure"), d.insecure), ...block(t("reportNoTotp"), d.noTotp)] : []),
-    d && total
-      ? h(
-          "div",
-          { class: "group" },
-          h("button", { type: "button", class: "row", disabled: rep!.running, onclick: () => void checkExposed(ctx) }, icon("shield"), h("div", { class: "body" }, h("span", { class: "title" }, rep!.running ? t("reportChecking", String(rep!.done), String(total)) : t("reportCheckExposed")))),
-        )
-      : null,
-    d && total ? h("p", { class: "caption" }, t("reportExposedNote")) : null,
-    rep?.failed ? h("div", { class: "notice warn" }, icon("error"), h("div", {}, t("reportFailed"))) : null,
-    d && loginEmails().length
-      ? h("div", { class: "group" }, h("button", { type: "button", class: "row", disabled: rep!.emailsRunning, onclick: () => void checkEmails(ctx) }, icon("mail"), h("div", { class: "body" }, h("span", { class: "title" }, t("reportCheckEmails")))))
-      : null,
-    d && loginEmails().length ? h("p", { class: "caption" }, t("reportEmailsNote")) : null,
-    rep?.emails?.unconfigured ? h("div", { class: "notice" }, icon("error"), h("div", {}, t("reportEmailsUnconfigured"))) : null,
-    rep?.emails?.stopped ? h("div", { class: "notice warn" }, icon("error"), h("div", {}, t("reportEmailsStopped"))) : null,
-    ...(rep?.emails && !rep.emails.unconfigured
-      ? rep.emails.results.length
-        ? [sectionTitle(`${t("reportEmailsFound")} (${rep.emails.results.length})`), h("div", { class: "group" }, ...rep.emails.results.map((x) => h("div", { class: "row" }, icon("mail"), h("div", { class: "body" }, h("span", { class: "title" }, x.email), h("span", { class: "sub" }, x.names.join(", "))))))]
-        : rep.emails.stopped ? [] : [h("p", { class: "caption" }, t("reportEmailsNone"))]
-      : []),
-    ...(rep?.exposed && !rep.running ? (exposedIds.length ? block(t("reportExposed"), exposedIds) : rep.failed ? [] : [h("p", { class: "caption" }, t("reportExposedNone"))]) : []),
-  );
+  const sections: Child[] = [];
+  if (rep && d) {
+    const clean = !rows(d.reused).length && !rows(d.weak).length && !rows(d.insecure).length && !rows(d.noTotp).length;
+    if (clean && !rep.exposed) sections.push(h("div", { class: "empty" }, icon("shield"), h("p", { class: "title" }, t("reportClean")), h("p", { class: "caption" }, t("reportCleanHint"))));
+    sections.push(...block(t("reportReused"), d.reused), ...block(t("reportWeak"), d.weak), ...block(t("reportInsecure"), d.insecure), ...block(t("reportNoTotp"), d.noTotp), ...reportChecks(ctx, rep, d, block));
+  }
+  return h("div", { class: "page" }, topBar(iconButton("back", t("back"), () => open(ctx, { kind: "list" })), h("h1", {}, t("securityReport"))), errorBox(), d ? null : progress(), ...sections);
 }
 
 export function foldersView(ctx: Ctx): HTMLElement {
@@ -207,7 +235,7 @@ export function foldersView(ctx: Ctx): HTMLElement {
       "div",
       { class: "row" },
       icon("folder"),
-      h("input", { class: "row-input", value: nameOf(id), "aria-label": t("folderName"), spellcheck: false, oninput: (e: Event) => typed.set(id, (e.target as HTMLInputElement).value) }),
+      h("input", { class: "row-input", value: nameOf(id), "aria-label": t("folderName"), spellcheck: false, oninput: (e: Event) => typed.set(id, inputVal(e)) }),
       h(
         "span",
         { class: "field-actions" },
@@ -238,7 +266,7 @@ export function foldersView(ctx: Ctx): HTMLElement {
           },
         },
         icon("plus"),
-        h("input", { class: "row-input", value: nameOf(""), placeholder: t("newFolder"), "aria-label": t("newFolder"), oninput: (e: Event) => typed.set("", (e.target as HTMLInputElement).value) }),
+        h("input", { class: "row-input", value: nameOf(""), placeholder: t("newFolder"), "aria-label": t("newFolder"), oninput: (e: Event) => typed.set("", inputVal(e)) }),
         h("button", { type: "submit", class: "btn tonal small" }, t("add")),
       ),
     ),

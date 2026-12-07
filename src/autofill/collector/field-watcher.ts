@@ -11,6 +11,78 @@ const MAX_PENDING = 200;
 const PASSWORD = "input[type=password],input[autocomplete~=current-password],input[autocomplete~=new-password]";
 const WATCH: MutationObserverInit = { childList: true, subtree: true, attributes: true, attributeFilter: ["type", "autocomplete"] };
 
+const currentKey = () => `${location.pathname}${location.search}${location.hash}`;
+
+/** Watches hidden password inputs until CSS/display/class reveals one (two-step logins). */
+function createHiddenWatcher(onVisible: () => void) {
+  let hidden = new WeakSet<HTMLInputElement>();
+  const vis =
+    typeof IntersectionObserver === "function"
+      ? new IntersectionObserver((entries) => {
+          if (entries.some((e) => e.isIntersecting && e.target instanceof HTMLInputElement && isElementVisible(e.target))) onVisible();
+        })
+      : undefined;
+  const attr =
+    typeof MutationObserver === "function"
+      ? new MutationObserver((records) => {
+          if (records.some((r) => r.target instanceof HTMLInputElement && isElementVisible(r.target))) onVisible();
+        })
+      : undefined;
+  return {
+    check(el: HTMLInputElement): boolean {
+      if (isElementVisible(el)) return true;
+      if (!hidden.has(el)) {
+        hidden.add(el);
+        vis?.observe(el);
+        attr?.observe(el, { attributes: true, attributeFilter: ["style", "class", "hidden"] });
+      }
+      return false;
+    },
+    reset() {
+      vis?.disconnect();
+      attr?.disconnect();
+      hidden = new WeakSet<HTMLInputElement>();
+    },
+  };
+}
+
+function scanDirectPasswords(root: ParentNode, checkPassword: (el: HTMLInputElement) => boolean): boolean {
+  if (root instanceof HTMLInputElement && Element.prototype.matches.call(root, PASSWORD) && checkPassword(root)) return true;
+  const inputs = root instanceof Element ? Element.prototype.querySelectorAll.call(root, PASSWORD) : root.querySelectorAll(PASSWORD);
+  for (const el of inputs) if (el instanceof HTMLInputElement && checkPassword(el)) return true;
+  return false;
+}
+
+function scanHost(host: Element, checkPassword: (el: HTMLInputElement) => boolean, observeShadow: (s: ShadowRoot) => void): boolean {
+  if (!canHostShadow(host)) return false;
+  const s = shadowOf(host);
+  if (!s) return false;
+  observeShadow(s);
+  return scanRoot(s, checkPassword, observeShadow);
+}
+
+/** Targeted check of `root` (and any shadow roots under it) without allocating `querySelectorAll("*")`. */
+function scanRoot(root: ParentNode, checkPassword: (el: HTMLInputElement) => boolean, observeShadow: (s: ShadowRoot) => void): boolean {
+  if (scanDirectPasswords(root, checkPassword)) return true;
+  if (root instanceof Element && scanHost(root, checkPassword, observeShadow)) return true;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n instanceof Element && scanHost(n, checkPassword, observeShadow)) return true;
+  return false;
+}
+
+/** Re-arm on SPA route transitions (e.g. /home -> /login) without duplicating observers. */
+function onSpaNavigate(fn: () => void): void {
+  addEventListener("popstate", fn);
+  addEventListener("hashchange", fn);
+  const nav: unknown = Reflect.get(globalThis, "navigation");
+  if (nav instanceof EventTarget) nav.addEventListener("navigatesuccess", fn);
+}
+
+function whenDomReady(fn: () => void): void {
+  if (document.readyState === "loading") addEventListener("DOMContentLoaded", fn, { once: true });
+  else fn();
+}
+
 /**
  * Calls `found` once per page URL when a visible password field appears (including hidden two-step fields that
  * become visible later, or inputs toggled from `text` to `password`). Re-arms on SPA navigations.
@@ -22,85 +94,23 @@ export function watchForPasswordField(found: () => void): void {
   let delay = SETTLE_MS;
   let firedFor = "";
   const seenShadows = new WeakSet<ShadowRoot>();
-  let hiddenInputs = new WeakSet<HTMLInputElement>();
-
-  const currentKey = () => `${location.pathname}${location.search}${location.hash}`;
 
   const hit = () => {
     const key = currentKey();
     if (firedFor === key) return;
     firedFor = key;
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      timer = undefined;
-    }
-    visObserver?.disconnect();
-    attrObserver?.disconnect();
-    hiddenInputs = new WeakSet<HTMLInputElement>();
+    clearTimeout(timer);
+    timer = undefined;
+    hiddenWatcher.reset();
     found();
   };
-
-  // Zero-CPU watcher for two-step logins where a hidden `input[type=password]` is revealed later via CSS/display.
-  const visObserver =
-    typeof IntersectionObserver === "function"
-      ? new IntersectionObserver((entries) => {
-          for (const e of entries) {
-            if (e.isIntersecting && e.target instanceof HTMLInputElement && isElementVisible(e.target)) {
-              hit();
-              return;
-            }
-          }
-        })
-      : undefined;
-
-  // Narrow attribute watcher attached ONLY to hidden password inputs (never the whole subtree) for opacity/class reveals.
-  const attrObserver =
-    typeof MutationObserver === "function"
-      ? new MutationObserver((records) => {
-          for (const r of records) {
-            if (r.target instanceof HTMLInputElement && isElementVisible(r.target)) {
-              hit();
-              return;
-            }
-          }
-        })
-      : undefined;
-
-  const checkPassword = (el: HTMLInputElement): boolean => {
-    if (isElementVisible(el)) return true;
-    if (!hiddenInputs.has(el)) {
-      hiddenInputs.add(el);
-      visObserver?.observe(el);
-      attrObserver?.observe(el, { attributes: true, attributeFilter: ["style", "class", "hidden"] });
-    }
-    return false;
+  const hiddenWatcher = createHiddenWatcher(hit);
+  const observeShadow = (s: ShadowRoot) => {
+    if (seenShadows.has(s)) return;
+    seenShadows.add(s);
+    observer.observe(s, WATCH);
   };
-
-  /** Targeted check of `root` (and any shadow roots under it) without allocating `querySelectorAll("*")`. */
-  const scan = (root: ParentNode): boolean => {
-    // Direct C++ selector query for password inputs first (orders of magnitude faster than `*`).
-    if (root instanceof HTMLInputElement && Element.prototype.matches.call(root, PASSWORD) && checkPassword(root)) return true;
-    const inputs = root instanceof Element ? Element.prototype.querySelectorAll.call(root, PASSWORD) : root.querySelectorAll(PASSWORD);
-    for (const el of inputs) if (el instanceof HTMLInputElement && checkPassword(el)) return true;
-
-    // Only inspect shadow roots on elements that can legally host one; always scan their current contents (supports late attachShadow and SPA re-arm).
-    const observeShadow = (host: Element): boolean => {
-      if (!canHostShadow(host)) return false;
-      const s = shadowOf(host);
-      if (!s) return false;
-      if (!seenShadows.has(s)) {
-        seenShadows.add(s);
-        observer.observe(s, WATCH);
-      }
-      return scan(s);
-    };
-    if (root instanceof Element && observeShadow(root)) return true;
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
-    for (let n = walker.nextNode() as Element | null; n; n = walker.nextNode() as Element | null) {
-      if (observeShadow(n)) return true;
-    }
-    return false;
-  };
+  const scan = (root: ParentNode) => scanRoot(root, (el) => hiddenWatcher.check(el), observeShadow);
 
   const settle = () => {
     timer = undefined;
@@ -124,31 +134,20 @@ export function watchForPasswordField(found: () => void): void {
     if (firedFor === currentKey()) return;
     for (const r of records) {
       if (r.type === "attributes") {
-        if (r.target instanceof HTMLInputElement && Element.prototype.matches.call(r.target, PASSWORD)) {
-          if (checkPassword(r.target)) return hit();
-        }
+        if (r.target instanceof HTMLInputElement && Element.prototype.matches.call(r.target, PASSWORD) && hiddenWatcher.check(r.target)) return hit();
         continue;
       }
       for (const n of r.addedNodes) if (n instanceof Element) schedule(n);
     }
   });
 
-  const start = () => {
-    observer.observe(document, WATCH);
-    if (scan(document)) hit();
-  };
-
-  // Re-arm on SPA route transitions (e.g. /home -> /login) without duplicating observers.
-  const rearm = () => {
+  onSpaNavigate(() => {
     if (firedFor === currentKey()) return;
     delay = SETTLE_MS;
     if (scan(document)) hit();
-  };
-  addEventListener("popstate", rearm);
-  addEventListener("hashchange", rearm);
-  const nav = (globalThis as { navigation?: EventTarget }).navigation;
-  nav?.addEventListener("navigatesuccess", rearm);
-
-  if (document.readyState === "loading") addEventListener("DOMContentLoaded", start, { once: true });
-  else start();
+  });
+  whenDomReady(() => {
+    observer.observe(document, WATCH);
+    if (scan(document)) hit();
+  });
 }

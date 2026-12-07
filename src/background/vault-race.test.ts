@@ -177,6 +177,28 @@ test("passkeys: only our content script in a web page's top frame gets a port se
   }
 });
 
+test("passkeys: a subframe with missing or forged ancestors (or a top frame claiming ancestors) is disconnected", () => {
+  const cases = [
+    { sender: { id: "warren", tab: { id: 1, url: "https://top.test/" }, frameId: 2, origin: "https://sub.test" }, ancestors: [] },
+    { sender: { id: "warren", tab: { id: 1, url: "https://top.test/" }, frameId: 2, origin: "https://sub.test" }, ancestors: ["https://spoof.test"] },
+    { sender: { id: "warren", tab: { id: 1, url: "https://top.test/" }, frameId: 0, origin: "https://top.test" }, ancestors: ["https://top.test"] },
+  ];
+  for (const { sender, ancestors } of cases) {
+    let disconnected = false;
+    let onMsg: ((m: unknown) => void) | undefined;
+    onPasskeyPort({
+      sender,
+      onDisconnect: { addListener: () => undefined },
+      onMessage: { addListener: (l: (m: unknown) => void) => (onMsg = l) },
+      postMessage: () => undefined,
+      disconnect: () => (disconnected = true),
+    } as unknown as chrome.runtime.Port);
+    assert.ok(onMsg, "valid sender attached listener");
+    onMsg({ kind: "get", conditional: false, ancestors, options: { challenge: "Y2hhbGxlbmdl", allow: [] } });
+    assert.equal(disconnected, true, JSON.stringify({ frameId: sender.frameId, ancestors }));
+  }
+});
+
 /** Holds worker op `op` until the returned function is called. */
 function holdOp(op: string): () => void {
   let release!: () => void;

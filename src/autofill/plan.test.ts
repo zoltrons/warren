@@ -1,0 +1,344 @@
+// Unit and randomized safety-invariant tests for the pure-TS autofill engine (safe-regex, classify, plan).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { ButtonDetails, CollectedPageDetails, FieldDetails } from "../shared/messages.ts";
+import { analyzePage } from "./classify.ts";
+import { planFill } from "./plan.ts";
+import { compileSafeRegex } from "./safe-regex.ts";
+
+const field = (fieldId: number, type: string, htmlName: string, extra: Partial<FieldDetails> = {}): FieldDetails => ({
+  fieldId,
+  formId: 1,
+  type,
+  htmlName,
+  dataAttributes: {},
+  blockPath: [1],
+  ...extra,
+});
+
+const button = (fieldId: number, text: string, isSubmit: boolean, extra: Partial<ButtonDetails> = {}): ButtonDetails => ({
+  fieldId,
+  formId: 1,
+  text,
+  isSubmit,
+  blockPath: [1],
+  ...extra,
+});
+
+const page = (fields: FieldDetails[], buttons: ButtonDetails[] = [], buttonsTruncated = false): CollectedPageDetails => ({
+  origin: "https://example.test",
+  forms: [{ formId: 1 }],
+  fields,
+  buttons,
+  buttonsTruncated,
+});
+
+test("safe-regex handles standard regex features and repeated calls on the same instance", () => {
+  const re = compileSafeRegex("^(?:user|acct)_\\d{2,4}\\b");
+  assert.ok(re);
+  assert.equal(re.test("USER_42"), true);
+  assert.equal(re.test("acct_1234-extra"), true);
+  assert.equal(re.test("acct_12345"), false);
+  assert.equal(re.test("x_user_42"), false);
+
+  const cls = compileSafeRegex("(?i)^[a-z][^0-9_]+$");
+  assert.ok(cls);
+  assert.equal(cls.test("Pin-Code"), true);
+  assert.equal(cls.test("a1"), false);
+
+  const turkish = compileSafeRegex("^İsim$");
+  assert.ok(turkish);
+  assert.equal(turkish.test("İsim"), true);
+  assert.equal(turkish.test("isim"), true);
+  assert.equal(compileSafeRegex("^isim$")?.test("İsim"), true);
+  assert.equal(compileSafeRegex("[İa]")?.test("İ"), true);
+});
+
+test("safe-regex rejects unsupported or malformed syntax and finishes ReDoS patterns in linear time", () => {
+  assert.equal(compileSafeRegex("(unclosed"), null);
+  assert.equal(compileSafeRegex("[unclosed"), null);
+  assert.equal(compileSafeRegex("(?=lookahead)a"), null);
+  assert.equal(compileSafeRegex("(a)\\1"), null);
+  assert.equal(compileSafeRegex("a{999}"), null);
+  assert.equal(compileSafeRegex("(a{20}){20}"), null);
+
+  const hostile = compileSafeRegex("(a+)+$");
+  assert.ok(hostile);
+  const start = performance.now();
+  assert.equal(hostile.test(`${"a".repeat(300)}!`), false);
+  assert.equal(hostile.test("a".repeat(300)), true);
+  assert.ok(performance.now() - start < 2000, "linear-time matcher should finish well under 2 s");
+});
+
+test("custom fields support prefixes, csv, regex, replacement priority, and page-load scope limits", () => {
+  const p = page([
+    field(1, "text", "username"),
+    field(2, "password", "password"),
+    field(3, "text", "member_code", { htmlId: "mc-1", placeholder: "Member #" }),
+    field(4, "text", "search_query", { placeholder: "Search" }),
+  ]);
+  const plan = planFill(p, {
+    kind: "login",
+    customFields: ["id=regex=^mc-\\d+$", "name=csv=foo,username", "search_query"],
+  });
+  assert.deepEqual(
+    plan.ops.map((o) => [o.fieldId, o.source]),
+    [[1, "custom:1"], [3, "custom:0"], [2, "password"]],
+  );
+
+  // Page-load fill skips new-password fields even when custom field name matches.
+  const changeForm = page([
+    field(1, "text", "username"),
+    field(2, "password", "current", { autocompleteType: "current-password" }),
+    field(3, "password", "secret", { autocompleteType: "new-password" }),
+  ]);
+  const loadOps = planFill(changeForm, { kind: "login", onlyEmpty: true, customFields: ["secret"] }).ops;
+  assert.equal(loadOps.some((o) => o.fieldId === 3), false);
+
+  // Hostile regex custom field never hangs the planner.
+  const evil = page([field(1, "text", `${"a".repeat(250)}!`)]);
+  const t0 = performance.now();
+  assert.deepEqual(planFill(evil, { kind: "form", keys: [], customFields: ["regex=(a+)+$"] }).ops, []);
+  assert.ok(performance.now() - t0 < 2000);
+});
+
+test("card formats and textarea address rules match field constraints", () => {
+  const p = page([
+    field(1, "text", "cardnumber", { autocompleteType: "cc-number", maxLength: 16 }),
+    field(2, "text", "exp", { autocompleteType: "cc-exp", maxLength: 4 }),
+    field(3, "text", "exp2", { autocompleteType: "cc-exp", placeholder: "MM/YYYY" }),
+    field(4, "text", "year", { autocompleteType: "cc-exp-year", maxLength: 2 }),
+    field(5, "textarea", "address1", { autocompleteType: "address-line1" }),
+    field(6, "textarea", "email", { autocompleteType: "email" }),
+  ]);
+  const plan = planFill(p, {
+    kind: "form",
+    keys: ["cc-number", "cc-exp", "cc-exp-year", "street-address", "address-line1", "email"],
+  });
+  assert.deepEqual(plan.ops, [
+    { fieldId: 1, source: "cc-number", format: "digits" },
+    { fieldId: 2, source: "cc-exp", format: "expCompact" },
+    { fieldId: 3, source: "cc-exp", format: "expLong" },
+    { fieldId: 4, source: "cc-exp-year", format: "yearShort" },
+    { fieldId: 5, source: "street-address" },
+  ]);
+});
+
+test("autosubmit picks login buttons, refuses destructive submits, and respects truncation", () => {
+  const loginFields = [field(1, "text", "username"), field(2, "password", "password")];
+  const preferred = planFill(
+    page(loginFields, [button(10, "Show password", false), button(11, "", true), button(12, "Sign in", true)]),
+    { kind: "login", autosubmit: true },
+  );
+  assert.deepEqual(preferred.submit, { kind: "click", fieldId: 12, passwordFieldId: 2 });
+
+  const destructive = planFill(
+    page(loginFields, [button(10, "Delete account", true)]),
+    { kind: "login", autosubmit: true },
+  );
+  assert.equal(destructive.submit, undefined);
+
+  const forgotLink = planFill(
+    page(loginFields, [button(10, "Forgot password?", false)]),
+    { kind: "login", autosubmit: true },
+  );
+  assert.deepEqual(forgotLink.submit, { kind: "enter", fieldId: 2 });
+
+  const truncated = planFill(page(loginFields, [], true), { kind: "login", autosubmit: true });
+  assert.equal(truncated.submit, undefined);
+
+  const pageLoad = planFill(
+    page(loginFields, [button(12, "Sign in", true)]),
+    { kind: "login", onlyEmpty: true, autosubmit: true },
+  );
+  assert.equal(pageLoad.submit, undefined);
+});
+
+// Deterministic PRNG for property-style safety invariant checks across random DOM shapes.
+function makeRng(seed: number) {
+  let s = seed >>> 0;
+  const next = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 0x1_0000_0000);
+  const pick = <T>(arr: readonly T[]): T => arr[Math.floor(next() * arr.length)] as T;
+  const bool = () => next() < 0.5;
+  return { next, pick, bool };
+}
+
+function randomPage(rng: ReturnType<typeof makeRng>): CollectedPageDetails {
+  const types = ["text", "email", "password", "tel", "number", "search", "hidden", "checkbox"] as const;
+  const names = ["username", "email", "password", "new_password", "otp", "totp", "cvv", "search", "custom_note", ""] as const;
+  const acs = [undefined, "username", "email", "current-password", "new-password", "one-time-code", "cc-csc", "off"] as const;
+  const maxLens = [undefined, 1, 6, 32] as const;
+  const btnTexts = ["Sign in", "Log in", "Delete account", "Sign in with Google", "Cancel", ""] as const;
+  const nFields = Math.floor(rng.next() * 10);
+  const nBtns = Math.floor(rng.next() * 4);
+  const fields: FieldDetails[] = Array.from({ length: nFields }, (_, i) => {
+    const formId = rng.pick([undefined, 1, 2, 3]);
+    return {
+      fieldId: i + 1,
+      ...(formId !== undefined ? { formId } : {}),
+      type: rng.pick(types),
+      htmlName: rng.pick(names),
+      autocompleteType: rng.pick(acs),
+      maxLength: rng.pick(maxLens),
+      isHidden: rng.bool(),
+      isReadOnly: rng.bool(),
+      isDisabled: rng.bool(),
+      isActive: rng.bool(),
+      dataAttributes: {},
+      blockPath: [formId ?? 99],
+    };
+  });
+  const buttons: ButtonDetails[] = Array.from({ length: nBtns }, (_, i) => {
+    const formId = rng.pick([undefined, 1, 2, 3]);
+    return {
+      fieldId: 100 + i,
+      ...(formId !== undefined ? { formId } : {}),
+      text: rng.pick(btnTexts),
+      isSubmit: rng.bool(),
+      isHidden: rng.bool(),
+      blockPath: [formId ?? 99],
+    };
+  });
+  return {
+    origin: "https://example.test",
+    forms: [{ formId: 1 }, { formId: 2 }, { formId: 3 }],
+    fields,
+    buttons,
+    buttonsTruncated: rng.bool(),
+  };
+}
+
+function checkPlanInvariants(p: CollectedPageDetails, onlyEmpty: boolean, passwordOnly: boolean, hasTotp: boolean, autosubmit: boolean): void {
+  const plan = planFill(p, { kind: "login", onlyEmpty, passwordOnly, hasTotp, autosubmit, customFields: ["custom_note"] });
+  const byId = new Map(p.fields.map((f) => [f.fieldId, f]));
+  const seen = new Set<number>();
+  for (const op of plan.ops) {
+    assert.equal(seen.has(op.fieldId), false, `duplicate op for field ${op.fieldId}`);
+    seen.add(op.fieldId);
+    const f = byId.get(op.fieldId);
+    assert.ok(f, "op targets existing field");
+    assert.equal(Boolean(f.isHidden || f.isReadOnly || f.isDisabled), false, "never fills non-fillable field");
+    if (f.autocompleteType === "one-time-code" || f.autocompleteType === "cc-csc") {
+      assert.notEqual(op.source, "password", "never fills password into OTP or CVV");
+    }
+    if (f.maxLength === 1 && f.autocompleteType !== "current-password" && f.autocompleteType !== "new-password") {
+      assert.notEqual(op.source, "password", "never fills password into 1-char segmented box");
+    }
+    if (onlyEmpty) assert.notEqual(f.autocompleteType, "new-password", "page load never fills new-password");
+  }
+  if (passwordOnly && plan.ops.some((o) => o.source === "username")) {
+    assert.ok(plan.ops.some((o) => o.source === "password" || o.source.startsWith("custom:")));
+  }
+  if (onlyEmpty) assert.equal(plan.submit, undefined, "page load never emits submit");
+  if (p.buttonsTruncated) assert.notEqual(plan.submit?.kind, "enter", "truncated buttons never emit enter");
+  if (plan.submit?.kind === "click") {
+    const btn = p.buttons.find((b) => b.fieldId === plan.submit?.fieldId);
+    assert.ok(btn && !btn.isHidden, "click submit targets visible button");
+  }
+}
+
+test("fill plans preserve all safety invariants across 256 generated DOMs", () => {
+  const rng = makeRng(0x5eed1234);
+  for (let i = 0; i < 256; i++) {
+    checkPlanInvariants(randomPage(rng), rng.bool(), rng.bool(), rng.bool(), rng.bool());
+  }
+});
+
+test("analyzePage classifies menu kinds, autocomplete=off, login first step, and masked CVV", () => {
+  // Menu kinds + autocomplete=off override in login form.
+  const loginRes = analyzePage(page([
+    field(1, "text", "username", { autocompleteType: "off" }),
+    field(2, "password", "password", { autocompleteType: "off" }),
+    field(3, "text", "cardnumber", { autocompleteType: "cc-number" }),
+    field(4, "text", "postal", { autocompleteType: "postal-code" }),
+    field(5, "search", "q"),
+  ]));
+  assert.equal(loginRes.fields.find((f) => f.fieldId === 1)?.correctAutocompleteOff, true);
+  assert.equal(loginRes.fields.find((f) => f.fieldId === 1)?.menu, "login");
+  assert.equal(loginRes.fields.find((f) => f.fieldId === 2)?.menu, "login");
+  assert.equal(loginRes.fields.find((f) => f.fieldId === 3)?.menu, "card");
+  assert.equal(loginRes.fields.find((f) => f.fieldId === 4)?.menu, "identity");
+  assert.equal(loginRes.fields.find((f) => f.fieldId === 5)?.menu, undefined);
+
+  // Lone email box with Continue button is a login first step.
+  const step1 = analyzePage(page([field(1, "email", "email")], [button(10, "Continue", true)]));
+  assert.equal(step1.fields[0]?.menu, "login");
+
+  // Masked CVV by placeholder designates Payment, not Login.
+  const payment = analyzePage(page([field(1, "text", "code", { isMasked: true, placeholder: "CVV" })]));
+  assert.equal(payment.forms.find((f) => f.formId === 1)?.designation, "Payment");
+  assert.equal(payment.fields[0]?.menu, "card");
+});
+
+test("classify and plan handle active form, numeric username, hidden password, and Turkish buttons", () => {
+  // Active form wins on user fill, ignored on page load.
+  const twoForms: CollectedPageDetails = {
+    origin: "https://example.test",
+    forms: [{ formId: 1 }, { formId: 2 }],
+    fields: [
+      field(1, "text", "user", { formId: 1, blockPath: [1] }),
+      field(2, "password", "pass", { formId: 1, blockPath: [1] }),
+      field(3, "text", "user2", { formId: 2, blockPath: [2] }),
+      field(4, "password", "pass2", { formId: 2, blockPath: [2], isActive: true }),
+    ],
+    buttons: [],
+  };
+  assert.equal(planFill(twoForms, { kind: "login" }).ops.some((o) => o.fieldId === 4), true);
+  assert.equal(planFill(twoForms, { kind: "login", onlyEmpty: true }).ops.some((o) => o.fieldId === 2), true);
+
+  // Numeric input is chosen as username only right before password.
+  const numLogin = planFill(page([field(1, "number", "acct"), field(2, "password", "pass")]), { kind: "login" });
+  assert.deepEqual(numLogin.ops.map((o) => [o.fieldId, o.source]), [[1, "username"], [2, "password"]]);
+  const numAlone = planFill(page([field(1, "number", "qty")]), { kind: "login" });
+  assert.deepEqual(numAlone.ops, []);
+
+  // Hidden password connects the username in a two-step form without filling the hidden box.
+  const twoStep = page([field(1, "text", "username"), field(2, "password", "password", { isHidden: true })]);
+  assert.equal(analyzePage(twoStep).fields.find((f) => f.fieldId === 1)?.connected, true);
+  assert.deepEqual(planFill(twoStep, { kind: "login" }).ops.map((o) => o.fieldId), [1]);
+  assert.deepEqual(planFill(twoStep, { kind: "login", onlyEmpty: true }).ops, []);
+
+  // Turkish uppercase submit and destructive buttons.
+  const trFields = [field(1, "text", "email"), field(2, "password", "parola")];
+  assert.deepEqual(
+    planFill(page(trFields, [button(10, "GİRİŞ YAP", true)]), { kind: "login", autosubmit: true }).submit,
+    { kind: "click", fieldId: 10, passwordFieldId: 2 },
+  );
+  assert.equal(
+    planFill(page(trFields, [button(10, "HESABI SİL", true)]), { kind: "login", autosubmit: true }).submit,
+    undefined,
+  );
+});
+
+test("worst-case regex custom fields and 256 formless fields stay bounded in time", () => {
+  const bigFields = Array.from({ length: 256 }, (_, i) =>
+    field(i + 1, "text", "b".repeat(300), {
+      htmlId: "a".repeat(300),
+      placeholder: "c".repeat(300),
+      label: "d".repeat(300),
+      labelAria: "e".repeat(300),
+      labelBefore: "f".repeat(300),
+      labelAfter: "g".repeat(300),
+    }),
+  );
+  const rules = Array.from({ length: 50 }, () => `regex=${"(a|b|c|d)*".repeat(4)}`);
+  const t0 = performance.now();
+  planFill(page(bigFields), { kind: "form", keys: [], customFields: rules });
+  assert.ok(performance.now() - t0 < 2000, "custom field regex budget must prevent SW stalls");
+
+  const formless: CollectedPageDetails = {
+    origin: "https://example.test",
+    forms: [],
+    fields: Array.from({ length: 256 }, (_, i) => ({
+      fieldId: i + 1,
+      type: "email",
+      htmlName: "email",
+      dataAttributes: {},
+      blockPath: Array.from({ length: 32 }, (_, j) => i * 32 + j + 1),
+    })),
+    buttons: [],
+  };
+  const t1 = performance.now();
+  analyzePage(formless);
+  assert.ok(performance.now() - t1 < 2000, "256 formless fields analyzePage must stay fast");
+});

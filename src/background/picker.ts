@@ -7,6 +7,7 @@ import { coreCall } from "./core.ts";
 import { analyzeFocus } from "./engine.ts";
 import { assertEpoch, lockEpoch } from "./lock.ts";
 import { repromptPending } from "./reprompt.ts";
+import { asObject } from "../shared/validate.ts";
 import type { CollectedPageDetails } from "../shared/messages.ts";
 import { getSession, updateSession } from "./store.ts";
 
@@ -73,6 +74,7 @@ export async function takeFieldPick(): Promise<FieldPick | null> {
   if (!draft) return null;
   // A flagged item's secrets come back only within its re-prompt grant: an editor closed long ago, or a clone of a
   // flagged item (no id, so never granted), is dropped rather than shown without asking.
-  if (repromptPending((JSON.parse(draft) as { draft?: { base?: Record<string, unknown> } }).draft?.base)) return { dropped: true };
-  return { draft, field: picker?.field };
+  const base = asObject(asObject(JSON.parse(draft))?.draft)?.base;
+  if (repromptPending(asObject(base))) return { dropped: true };
+  return { draft, field: picker?.done ? picker.field : undefined };
 }

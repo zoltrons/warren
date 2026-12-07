@@ -18,7 +18,7 @@ export function parseInline(line: string): Inline[] {
     if (m[1] !== undefined) out.push({ kind: "bold", text: m[1] });
     else if (m[2] !== undefined) out.push({ kind: "italic", text: m[2] });
     else if (m[3] !== undefined) out.push({ kind: "code", text: m[3] });
-    else out.push({ kind: "link", text: m[4]!, href: m[5]! });
+    else if (m[4] !== undefined && m[5] !== undefined) out.push({ kind: "link", text: m[4], href: m[5] });
     at = m.index + m[0].length;
   }
   if (at < line.length) out.push({ kind: "text", text: line.slice(at) });

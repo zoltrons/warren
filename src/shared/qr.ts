@@ -17,7 +17,7 @@ function rawCodewords(ver: number): number {
   return Math.floor(n / 8);
 }
 
-const dataCodewords = (ver: number): number => rawCodewords(ver) - ECC_PER_BLOCK[ver]! * BLOCKS[ver]!;
+const dataCodewords = (ver: number): number => rawCodewords(ver) - (ECC_PER_BLOCK[ver] ?? 0) * (BLOCKS[ver] ?? 0);
 
 function gfMul(x: number, y: number): number {
   let z = 0;
@@ -26,21 +26,21 @@ function gfMul(x: number, y: number): number {
 }
 
 export function reedSolomon(data: number[], degree: number): number[] {
-  const divisor = new Array<number>(degree).fill(0);
+  const divisor = Array.from({ length: degree }, () => 0);
   divisor[degree - 1] = 1;
   let root = 1;
   for (let i = 0; i < degree; i++) {
     for (let j = 0; j < degree; j++) {
-      divisor[j] = gfMul(divisor[j]!, root);
-      if (j + 1 < degree) divisor[j]! ^= divisor[j + 1]!;
+      const scaled = gfMul(divisor[j] ?? 0, root);
+      divisor[j] = j + 1 < degree ? scaled ^ (divisor[j + 1] ?? 0) : scaled;
     }
     root = gfMul(root, 2);
   }
-  const rem = new Array<number>(degree).fill(0);
+  const rem = Array.from({ length: degree }, () => 0);
   for (const b of data) {
-    const factor = b ^ rem.shift()!;
+    const factor = b ^ (rem.shift() ?? 0);
     rem.push(0);
-    divisor.forEach((c, i) => (rem[i]! ^= gfMul(c, factor)));
+    for (let i = 0; i < degree; i++) rem[i] = (rem[i] ?? 0) ^ gfMul(divisor[i] ?? 0, factor);
   }
   return rem;
 }
@@ -63,24 +63,33 @@ function encodeData(bytes: Uint8Array, ver: number): number[] {
   return out;
 }
 
+function interleave(blocks: number[][], short: number, shortDataLen: number): number[] {
+  const maxLen = blocks[0]?.length ?? 0;
+  const out: number[] = [];
+  for (let i = 0; i < maxLen; i++) {
+    for (let j = 0; j < blocks.length; j++) {
+      if (i !== shortDataLen || j >= short) out.push(blocks[j]?.[i] ?? 0);
+    }
+  }
+  return out;
+}
+
 /** Splits into blocks, appends each block's error correction and interleaves them. */
 function addEcc(data: number[], ver: number): number[] {
-  const n = BLOCKS[ver]!;
-  const ecc = ECC_PER_BLOCK[ver]!;
+  const n = BLOCKS[ver] ?? 0;
+  const ecc = ECC_PER_BLOCK[ver] ?? 0;
   const raw = rawCodewords(ver);
   const short = n - (raw % n);
-  const shortLen = Math.floor(raw / n);
+  const shortDataLen = Math.floor(raw / n) - ecc;
   const blocks: number[][] = [];
   for (let i = 0, k = 0; i < n; i++) {
-    const dat = data.slice(k, k + shortLen - ecc + (i < short ? 0 : 1));
+    const dat = data.slice(k, k + shortDataLen + (i < short ? 0 : 1));
     k += dat.length;
     const e = reedSolomon(dat, ecc);
     if (i < short) dat.push(0); // placeholder so that all blocks line up
     blocks.push(dat.concat(e));
   }
-  const out: number[] = [];
-  for (let i = 0; i < blocks[0]!.length; i++) blocks.forEach((b, j) => i !== shortLen - ecc || j >= short ? out.push(b[i]!) : undefined);
-  return out;
+  return interleave(blocks, short, shortDataLen);
 }
 
 function alignPositions(ver: number): number[] {
@@ -99,7 +108,7 @@ function formatBits(mask: number): number {
   return ((data << 10) | rem) ^ 0x5412;
 }
 
-const MASKS: ((x: number, y: number) => boolean)[] = [
+const MASKS: readonly ((x: number, y: number) => boolean)[] = [
   (x, y) => (x + y) % 2 === 0,
   (_, y) => y % 2 === 0,
   (x) => x % 3 === 0,
@@ -110,35 +119,138 @@ const MASKS: ((x: number, y: number) => boolean)[] = [
   (x, y) => (((x + y) % 2) + ((x * y) % 3)) % 2 === 0,
 ];
 
-function penalty(m: boolean[][]): number {
-  const size = m.length;
+const FINDER_PAT = [true, false, true, true, true, false, true];
+const cell = (m: readonly boolean[][], x: number, y: number): boolean => m[y]?.[x] ?? false;
+
+function linePenalty(size: number, get: (i: number) => boolean): number {
   let score = 0;
-  // runs of 5+ in rows and columns (3 + extra), and 2x2 blocks (3 each)
-  for (const horizontal of [true, false]) {
-    for (let a = 0; a < size; a++) {
-      let run = 1;
-      for (let b = 1; b <= size; b++) {
-        const same = b < size && (horizontal ? m[a]![b] === m[a]![b - 1] : m[b]![a] === m[b - 1]![a]);
-        if (same) run++;
-        else {
-          if (run >= 5) score += run - 2;
-          run = 1;
-        }
-      }
+  let run = 1;
+  for (let i = 1; i <= size; i++) {
+    if (i < size && get(i) === get(i - 1)) {
+      run++;
+    } else {
+      if (run >= 5) score += run - 2;
+      run = 1;
     }
   }
-  for (let y = 0; y < size - 1; y++) for (let x = 0; x < size - 1; x++) if (m[y]![x] === m[y]![x + 1] && m[y]![x] === m[y + 1]![x] && m[y]![x] === m[y + 1]![x + 1]) score += 3;
-  // finder-like 1:1:3:1:1 patterns (40 each)
-  const pat = [true, false, true, true, true, false, true];
-  const at = (get: (i: number) => boolean) => pat.every((v, i) => get(i) === v);
-  for (let a = 0; a < size; a++)
-    for (let b = 0; b <= size - 7; b++) {
-      if (at((i) => m[a]![b + i]!)) score += 40;
-      if (at((i) => m[b + i]![a]!)) score += 40;
-    }
-  const dark = m.flat().filter(Boolean).length;
-  score += Math.floor(Math.abs(dark * 20 - size * size * 10) / (size * size)) * 10;
+  for (let i = 0; i <= size - 7; i++) {
+    if (FINDER_PAT.every((v, k) => get(i + k) === v)) score += 40;
+  }
   return score;
+}
+
+function boxPenalty(m: boolean[][]): number {
+  let score = 0;
+  for (let y = 0; y < m.length - 1; y++) {
+    for (let x = 0; x < m.length - 1; x++) {
+      const c = cell(m, x, y);
+      if (c === cell(m, x + 1, y) && c === cell(m, x, y + 1) && c === cell(m, x + 1, y + 1)) score += 3;
+    }
+  }
+  return score;
+}
+
+function penalty(m: boolean[][]): number {
+  const size = m.length;
+  let score = boxPenalty(m);
+  for (let a = 0; a < size; a++) {
+    score += linePenalty(size, (b) => cell(m, b, a));
+    score += linePenalty(size, (b) => cell(m, a, b));
+  }
+  const dark = m.flat().filter(Boolean).length;
+  return score + Math.floor(Math.abs(dark * 20 - size * size * 10) / (size * size)) * 10;
+}
+
+interface QrGrid {
+  size: number;
+  mods: boolean[][];
+  fn: boolean[][];
+  set: (x: number, y: number, dark: boolean) => void;
+}
+
+function createGrid(size: number): QrGrid {
+  const mods = Array.from({ length: size }, () => Array.from({ length: size }, () => false));
+  const fn = Array.from({ length: size }, () => Array.from({ length: size }, () => false));
+  const set = (x: number, y: number, dark: boolean) => {
+    const modRow = mods[y];
+    const fnRow = fn[y];
+    if (!modRow || !fnRow || x < 0 || x >= size) return;
+    modRow[x] = dark;
+    fnRow[x] = true;
+  };
+  return { size, mods, fn, set };
+}
+
+function drawFormat(g: QrGrid, mask: number): void {
+  const bits = formatBits(mask);
+  for (let i = 0; i <= 5; i++) g.set(8, i, bit(bits, i));
+  g.set(8, 7, bit(bits, 6));
+  g.set(8, 8, bit(bits, 7));
+  g.set(7, 8, bit(bits, 8));
+  for (let i = 9; i < 15; i++) g.set(14 - i, 8, bit(bits, i));
+  for (let i = 0; i < 8; i++) g.set(g.size - 1 - i, 8, bit(bits, i));
+  for (let i = 8; i < 15; i++) g.set(8, g.size - 15 + i, bit(bits, i));
+  g.set(8, g.size - 8, true);
+}
+
+function drawFinder(g: QrGrid, cx: number, cy: number): void {
+  for (let dy = -4; dy <= 4; dy++) {
+    for (let dx = -4; dx <= 4; dx++) {
+      const d = Math.max(Math.abs(dx), Math.abs(dy));
+      g.set(cx + dx, cy + dy, d !== 2 && d !== 4);
+    }
+  }
+}
+
+function drawAlignment(g: QrGrid, ver: number): void {
+  const pos = alignPositions(ver);
+  const last = pos.length - 1;
+  pos.forEach((px, i) =>
+    pos.forEach((py, j) => {
+      if ((i === 0 && (j === 0 || j === last)) || (i === last && j === 0)) return;
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) g.set(px + dx, py + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+      }
+    }),
+  );
+}
+
+function drawVersion(g: QrGrid, ver: number): void {
+  if (ver < 7) return;
+  let rem = ver;
+  for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
+  const bits = (ver << 12) | rem;
+  for (let i = 0; i < 18; i++) {
+    const a = g.size - 11 + (i % 3);
+    const b = Math.floor(i / 3);
+    g.set(a, b, bit(bits, i));
+    g.set(b, a, bit(bits, i));
+  }
+}
+
+function placeData(g: QrGrid, codewords: number[]): void {
+  let k = 0;
+  const totalBits = codewords.length * 8;
+  const place = (x: number, y: number) => {
+    const row = g.mods[y];
+    if (!row || cell(g.fn, x, y) || k >= totalBits) return;
+    row[x] = bit(codewords[k >>> 3] ?? 0, 7 - (k & 7));
+    k++;
+  };
+  for (let right = g.size - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    const upward = ((right + 1) & 2) === 0;
+    for (let vert = 0; vert < g.size; vert++) {
+      const y = upward ? g.size - 1 - vert : vert;
+      place(right, y);
+      place(right - 1, y);
+    }
+  }
+}
+
+function applyMask(g: QrGrid, mask: number): boolean[][] {
+  const fn = MASKS[mask];
+  return g.mods.map((row, y) => row.map((v, x) => (cell(g.fn, x, y) || !fn ? v : v !== fn(x, y))));
 }
 
 /** The QR matrix for `text` (true = dark). Throws when it does not fit version 10-M. */
@@ -147,80 +259,24 @@ export function qrMatrix(text: string): boolean[][] {
   let ver = 1;
   while (ver <= 10 && 4 + (ver < 10 ? 8 : 16) + bytes.length * 8 > dataCodewords(ver) * 8) ver++;
   if (ver > 10) throw new Error("too long for a QR code");
-  const size = ver * 4 + 17;
-  const codewords = addEcc(encodeData(bytes, ver), ver);
-
-  const mods = Array.from({ length: size }, () => new Array<boolean>(size).fill(false));
-  const fn = Array.from({ length: size }, () => new Array<boolean>(size).fill(false));
-  const set = (x: number, y: number, dark: boolean) => {
-    mods[y]![x] = dark;
-    fn[y]![x] = true;
-  };
-  for (let i = 0; i < size; i++) {
-    set(6, i, i % 2 === 0);
-    set(i, 6, i % 2 === 0);
+  const g = createGrid(ver * 4 + 17);
+  for (let i = 0; i < g.size; i++) {
+    g.set(6, i, i % 2 === 0);
+    g.set(i, 6, i % 2 === 0);
   }
-  for (const [cx, cy] of [[3, 3], [size - 4, 3], [3, size - 4]] as const)
-    for (let dy = -4; dy <= 4; dy++)
-      for (let dx = -4; dx <= 4; dx++) {
-        const d = Math.max(Math.abs(dx), Math.abs(dy));
-        const x = cx + dx;
-        const y = cy + dy;
-        if (x >= 0 && x < size && y >= 0 && y < size) set(x, y, d !== 2 && d !== 4);
-      }
-  const pos = alignPositions(ver);
-  pos.forEach((px, i) =>
-    pos.forEach((py, j) => {
-      if ((i === 0 && j === 0) || (i === 0 && j === pos.length - 1) || (i === pos.length - 1 && j === 0)) return;
-      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(px + dx, py + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
-    }),
-  );
-  const drawFormat = (mask: number) => {
-    const bits = formatBits(mask);
-    for (let i = 0; i <= 5; i++) set(8, i, bit(bits, i));
-    set(8, 7, bit(bits, 6));
-    set(8, 8, bit(bits, 7));
-    set(7, 8, bit(bits, 8));
-    for (let i = 9; i < 15; i++) set(14 - i, 8, bit(bits, i));
-    for (let i = 0; i < 8; i++) set(size - 1 - i, 8, bit(bits, i));
-    for (let i = 8; i < 15; i++) set(8, size - 15 + i, bit(bits, i));
-    set(8, size - 8, true);
-  };
-  drawFormat(0); // reserve the area before placing data
-  if (ver >= 7) {
-    let rem = ver;
-    for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
-    const bits = (ver << 12) | rem;
-    for (let i = 0; i < 18; i++) {
-      const a = size - 11 + (i % 3);
-      const b = Math.floor(i / 3);
-      set(a, b, bit(bits, i));
-      set(b, a, bit(bits, i));
-    }
-  }
-  // zigzag placement of the codeword bits
-  let k = 0;
-  for (let right = size - 1; right >= 1; right -= 2) {
-    if (right === 6) right = 5;
-    for (let vert = 0; vert < size; vert++)
-      for (let j = 0; j < 2; j++) {
-        const x = right - j;
-        const y = ((right + 1) & 2) === 0 ? size - 1 - vert : vert;
-        if (!fn[y]![x] && k < codewords.length * 8) {
-          mods[y]![x] = bit(codewords[k >>> 3]!, 7 - (k & 7));
-          k++;
-        }
-      }
-  }
+  for (const [cx, cy] of [[3, 3], [g.size - 4, 3], [3, g.size - 4]] as const) drawFinder(g, cx, cy);
+  drawAlignment(g, ver);
+  drawFormat(g, 0); // reserve the area before placing data
+  drawVersion(g, ver);
+  placeData(g, addEcc(encodeData(bytes, ver), ver));
   // choose the mask with the lowest penalty
   let best = 0;
   let bestScore = Infinity;
-  const masked = (mask: number) => mods.map((row, y) => row.map((v, x) => (fn[y]![x] ? v : v !== MASKS[mask]!(x, y))));
   for (let mask = 0; mask < 8; mask++) {
-    const p = penalty(masked(mask));
+    const p = penalty(applyMask(g, mask));
     if (p < bestScore) [best, bestScore] = [mask, p];
   }
-  masked(best).forEach((row, y) => (mods[y] = row)); // function modules are untouched by the mask
-  drawFormat(best);
-  return mods;
+  applyMask(g, best).forEach((row, y) => (g.mods[y] = row)); // function modules are untouched by the mask
+  drawFormat(g, best);
+  return g.mods;
 }

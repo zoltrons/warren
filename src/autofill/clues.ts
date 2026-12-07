@@ -1,0 +1,133 @@
+// Field text normalization, regex clues, autocomplete token map, and predicate helpers.
+import type { FieldDetails } from "../shared/messages.ts";
+
+export type AutofillType =
+  | "None" | "Name" | "HonorificPrefix" | "GivenName" | "AdditionalName" | "FamilyName" | "HonorificSuffix"
+  | "Nickname" | "OrganizationTitle" | "Organization" | "Username" | "CurrentPassword" | "NewPassword"
+  | "OneTimeCode" | "StreetAddress" | "AddressLine1" | "AddressLine2" | "AddressLine3" | "AddressLevel1"
+  | "AddressLevel2" | "AddressLevel3" | "AddressLevel4" | "Country" | "CountryName" | "PostalCode"
+  | "CcName" | "CcGivenName" | "CcAdditionalName" | "CcFamilyName" | "CcNumber" | "CcExp" | "CcExpMonth"
+  | "CcExpYear" | "CcCsc" | "CcType" | "TransactionCurrency" | "TransactionAmount" | "Language"
+  | "Bday" | "BdayDay" | "BdayMonth" | "BdayYear" | "Sex" | "Url" | "Photo"
+  | "Tel" | "TelCountryCode" | "TelNational" | "TelAreaCode" | "TelLocal" | "TelLocalPrefix" | "TelLocalSuffix" | "TelExtension"
+  | "Email" | "Impp";
+
+export const AC_TOKENS: ReadonlyMap<string, AutofillType> = new Map([
+  ["name", "Name"], ["honorific-prefix", "HonorificPrefix"], ["given-name", "GivenName"], ["additional-name", "AdditionalName"],
+  ["family-name", "FamilyName"], ["honorific-suffix", "HonorificSuffix"], ["nickname", "Nickname"], ["organization-title", "OrganizationTitle"],
+  ["organization", "Organization"], ["username", "Username"], ["current-password", "CurrentPassword"], ["new-password", "NewPassword"],
+  ["one-time-code", "OneTimeCode"], ["street-address", "StreetAddress"], ["address-line1", "AddressLine1"], ["address-line2", "AddressLine2"],
+  ["address-line3", "AddressLine3"], ["address-level1", "AddressLevel1"], ["address-level2", "AddressLevel2"], ["address-level3", "AddressLevel3"],
+  ["address-level4", "AddressLevel4"], ["country", "Country"], ["country-name", "CountryName"], ["postal-code", "PostalCode"],
+  ["cc-name", "CcName"], ["cc-given-name", "CcGivenName"], ["cc-additional-name", "CcAdditionalName"], ["cc-family-name", "CcFamilyName"],
+  ["cc-number", "CcNumber"], ["cc-exp", "CcExp"], ["cc-exp-month", "CcExpMonth"], ["cc-exp-year", "CcExpYear"], ["cc-csc", "CcCsc"],
+  ["cc-type", "CcType"], ["transaction-currency", "TransactionCurrency"], ["transaction-amount", "TransactionAmount"], ["language", "Language"],
+  ["bday", "Bday"], ["bday-day", "BdayDay"], ["bday-month", "BdayMonth"], ["bday-year", "BdayYear"], ["sex", "Sex"], ["url", "Url"],
+  ["photo", "Photo"], ["tel", "Tel"], ["tel-country-code", "TelCountryCode"], ["tel-national", "TelNational"], ["tel-area-code", "TelAreaCode"],
+  ["tel-local", "TelLocal"], ["tel-local-prefix", "TelLocalPrefix"], ["tel-local-suffix", "TelLocalSuffix"], ["tel-extension", "TelExtension"],
+  ["email", "Email"], ["impp", "Impp"],
+]);
+
+export const W = {
+  acUsername: 8, acEmail: 6, typeEmail: 4, userDisplay: 3, userCode: 2, userWeak: 1, typeTel: 1,
+  passNotNew: 10, acCurrentPass: 20, passNamed: 2, formHasPass: 2, signupPenalty: 12,
+  userBeforePass: 6, activeForm: 1, preferActive: 100, neighbour: 1,
+} as const;
+
+export const RE = {
+  otp: /one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification|confirmation.?code|security.?code|captcha|do[gğ]rulama.?kodu|sicherheitscode/,
+  passOtp: /one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification.?code|confirmation.?code|security.?code|captcha|do[gğ]rulama.?kodu|sicherheitscode/,
+  standaloneOtp: /one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification.?code|authenticator|do[gğ]rulama.?kodu|sicherheitscode|code.?de.?v[eé]rification/,
+  captcha: /captcha/,
+  skip: /search|(^|\s)q(\s|$)|query|newsletter|subscribe|promo|coupon|discount|voucher|gift.?card|quantity/,
+  honeypot: /honeypot|(^|\W)hp_|leave.?(this.?)?(field.?)?(blank|empty)|do.?not.?fill/,
+  user: /user|logon|login|sign.?in|e-?mail|mail|account|acct|identifier|customer|member|client|usr|uname|handle|nick|correo|benutzer|usuario|utilisateur|utente|gebruiker|kullan[iı]c[iı]|e-?posta|kimlik|tckn|tc.?no/,
+  pass: /passw|passwd|password|pwd|parola|[sş]ifre|passwort|kennwort|mot.?de.?passe|contrase[nñ]a|senha|wachtwoord|has[lł]o|\bpass\b|\bpin\b|парол|密码|密碼|パスワード|비밀번호/,
+  fresh: /\bnew\b|new.?pass|new.?pwd|new.?parola|confirm|repeat|retype|regis|sign.?up|create|join|yeni|tekrar|neu(?:es)?|nouveau|nuevo|nova|нов/,
+  confirm: /confirm|repeat|retype|again|verify|tekrar|wiederhol|confirmer|confirmar|повтор|确认|確認/,
+  signupText: /sign.?up|register|create.?account|new.?account|join now|kay[iı]t|üye ol|hesap olu[sş]tur/,
+  signupAttrs: /sign.?up|regist|create.?(an.?|your.?)?account|new.?account|join|kay[iı]t|kaydol|üye ol|hesap olu[sş]tur|s'inscrire|cr[eé]er.?un.?compte|crear.?cuenta|cadastrar|зарегистр|注册|新規登録/,
+  newsletter: /newsletter|subscribe|bülten/,
+  loginStep: /log.?in|log.?on|sign.?in|continue|next|giri[sş]|devam|ileri|anmeld|einlogg|weiter|connexion|suivant|iniciar|siguiente|entrar|войти|далее|登录|ログイン/,
+  changeEmail: /change.?e-?mail|new.?e-?mail|update.?e-?mail/,
+  sshKey: /ssh.?key|public.?key/,
+  menuCard: /card.?num|cc.?num|cvc|cvv|csc|card.?holder|expir/,
+  menuLogin: /user|login|e-?mail|account|kullan[iı]c[iı]|e-?posta|kimlik|tckn|tc.?no/,
+} as const;
+
+export const FORM_RULES: readonly (readonly [string, RegExp])[] = [
+  ["cc-number", /card.?(num|number)|cc.?(num|number)|cardnumber/],
+  ["cc-csc", /cvc|cvv|csc|security.?code/],
+  ["cc-name", /card.?holder|name.?(on|of).?card|cc.?name/],
+  ["cc-exp-month", /exp.*(month|\bmm\b)|(^|\W)month/],
+  ["cc-exp-year", /exp.*(year|\byy|yyyy)|(^|\W)year/],
+  ["cc-exp", /expir|exp.?(date|iration)|valid.?thru|\bmm.?(yy|yyyy)\b/],
+  ["cc-type", /card.?type|brand/],
+  ["given-name", /first.?name|fname|given/],
+  ["additional-name", /middle.?name|mname/],
+  ["family-name", /last.?name|lname|surname|family/],
+  ["name", /full.?name|(^|\W)name($|\W)|your.?name/],
+  ["email", /e-?mail/],
+  ["tel", /phone|mobile|tel\b/],
+  ["organization", /company|organi[sz]ation/],
+  ["address-line1", /address.?(1|line.?1)|street/],
+  ["street-address", /street|address/],
+  ["address-level2", /city|town/],
+  ["address-level1", /state|province|region|county/],
+  ["postal-code", /zip|postal|postcode/],
+  ["country", /country/],
+];
+
+export const WEAK_USER = new Set(["username", "email", "userid", "login"]);
+const WEAK_AVOID = new Set(["search", "coupon", "promo", "voucher", "discount", "captcha", "honeypot"]);
+
+/** Lower-cases and strips U+0307 (Turkish İ -> i̇ -> i). */
+export const normalizeText = (s: string): string => s.toLowerCase().replaceAll("\u0307", "");
+const nonblank = (s?: string): string | undefined => (s !== undefined && s.trim() !== "" ? s : undefined);
+export const sharesBlock = (a: readonly number[], b: readonly number[]): boolean => a.some((id) => b.includes(id));
+
+export const autocompleteTokens = (f: FieldDetails): string[] =>
+  (f.autocompleteType ?? "").trim().split(/\s+/).filter(Boolean).map((t) => t.toLowerCase());
+
+export const effectiveAutocompleteToken = (f: FieldDetails): string | undefined => {
+  const tokens = autocompleteTokens(f);
+  if (tokens.at(-1) === "webauthn") tokens.pop();
+  return tokens.at(-1);
+};
+
+export const hasAutocomplete = (f: FieldDetails, token: string): boolean => autocompleteTokens(f).includes(token);
+
+export const isPassword = (f: FieldDetails): boolean =>
+  !hasAutocomplete(f, "one-time-code") && !hasAutocomplete(f, "cc-csc") &&
+  (f.type === "password" || hasAutocomplete(f, "current-password") || hasAutocomplete(f, "new-password") || f.isMasked === true);
+
+export const isFillable = (f: FieldDetails): boolean => !f.isHidden && !f.isReadOnly && !f.isDisabled;
+
+export function displayText(f: FieldDetails): string {
+  const own = [f.placeholder, f.labelAria, f.labelData, f.label, f.title].flatMap((v) => {
+    const s = nonblank(v);
+    return s !== undefined ? [s] : [];
+  });
+  if (own.some((s) => /\p{L}/u.test(s))) return normalizeText(own.join(" "));
+  return normalizeText(nonblank(f.labelBefore) ?? nonblank(f.labelAfter) ?? "");
+}
+
+export const codeText = (f: FieldDetails): string => normalizeText(`${f.htmlName ?? ""} ${f.htmlId ?? ""}`);
+export const weakCodeText = (f: FieldDetails): string => normalizeText([f.htmlClass ?? "", ...Object.values(f.dataAttributes)].join(" "));
+export const fieldHint = (f: FieldDetails): string => `${codeText(f)} ${displayText(f)}`;
+
+export const hasWeakWord = (f: FieldDetails, words: ReadonlySet<string>): boolean =>
+  weakCodeText(f).split(/[^\p{L}\p{N}]+/u).some((w) => words.has(w));
+
+export const isAvoided = (f: FieldDetails): boolean => {
+  const h = fieldHint(f);
+  return f.type === "search" || RE.skip.test(h) || RE.otp.test(h) || RE.honeypot.test(h) || hasWeakWord(f, WEAK_AVOID);
+};
+
+export function isRealPassword(f: FieldDetails): boolean {
+  if (!isPassword(f)) return false;
+  if (hasAutocomplete(f, "current-password") || hasAutocomplete(f, "new-password")) return true;
+  const code = codeText(f);
+  if (f.maxLength === 1 || RE.menuCard.test(code) || RE.passOtp.test(code)) return false;
+  return !(f.isMasked === true && f.type !== "password" && (isAvoided(f) || RE.menuCard.test(fieldHint(f))));
+}

@@ -42,7 +42,7 @@ export const linkedKey = (type: number, id: unknown): string | undefined => LINK
 /** The value a linked field stands for. `data` is the item's login, card or identity. */
 export function linkedValue(type: number, id: unknown, data: Record<string, unknown> | undefined): string {
   const key = linkedKey(type, id);
-  const read = (k: string) => (typeof data?.[k] === "string" ? (data[k] as string) : "");
+  const read = (k: string) => (typeof data?.[k] === "string" ? data[k] : "");
   if (key === "fullName") return ["title", "firstName", "middleName", "lastName"].map(read).filter(Boolean).join(" ");
   return key ? read(key) : "";
 }

@@ -115,7 +115,7 @@ fn walk(v: &mut Value, f: &mut Leaf) -> Result<()> {
                 }
             }
         }
-        _ => {}
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
     }
     Ok(())
 }
@@ -164,7 +164,7 @@ pub(crate) fn unique_keys(v: &Value) -> Result<()> {
             })
         }
         Value::Array(a) => a.iter().try_for_each(unique_keys),
-        _ => Ok(()),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => Ok(()),
     }
 }
 

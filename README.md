@@ -101,10 +101,10 @@ Needs Node 24, rustup, `wasm-bindgen-cli` at the version in `upstream.lock` and 
 
 ```sh
 npm ci
-npm run build:wasm          # Rust crypto + autofill engine → dist/wasm
+npm run build:wasm          # Rust crypto core → dist/wasm
 node tools/fetch-psl.mjs    # public suffix list, once
 npm run build               # → dist/ext, load it unpacked
-npm run check               # types + unit tests + contrast
+npm run check               # types + oxlint + unit tests + contrast
 node tools/verify.mjs push  # what CI checks for this change, before a push
 ```
 

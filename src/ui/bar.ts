@@ -4,7 +4,7 @@ import type { BarInfo } from "../shared/messages.ts";
 import { guardClicks, h, send as ask, t } from "./dom.ts";
 import { icon } from "./icons.ts";
 
-const app = document.getElementById("app")!;
+const app = document.getElementById("app") ?? document.body;
 /** The secret of the save prompt that opened this bar (see showBar); the worker checks it. */
 const token = location.hash.slice(1);
 guardClicks();
@@ -33,23 +33,51 @@ addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !app.querySelector("button:disabled")) void act("close");
 });
 
+const barHeader = (title: string, host: string) =>
+  h(
+    "div",
+    { class: "top" },
+    // Warren's logo leads: the bar sits inside someone else's page, so who is asking shows at a glance.
+    h("img", { class: "bar-mark", src: "icons/warren-128.png", alt: "" }),
+    h("div", { class: "body" }, h("strong", {}, title), h("span", { class: "sub" }, host)),
+    h("button", { type: "button", class: "icon-btn sm", "aria-label": t("close"), onclick: () => void act("close") }, icon("close")),
+  );
+
+type UnlockedBar = Exclude<BarInfo, { kind: "locked" }>;
+
+function barTitle(d: UnlockedBar): string {
+  if (d.addUsername) return t("barAddUsernameTitle");
+  if (d.kind === "update") return t("barUpdateTitle");
+  return t(d.generated ? "barSaveGeneratedTitle" : "barSaveTitle");
+}
+
+function accountRow(d: UnlockedBar): HTMLElement | null {
+  if (d.choices) {
+    choiceSelect = h("select", { class: "value" }, ...d.choices.map((c) => h("option", { value: c.id }, c.sub ? `${c.name} (${c.sub})` : c.name)));
+    return h("label", { class: "row" }, h("span", { class: "label" }, t("barWhichLogin")), choiceSelect);
+  }
+  if (d.kind === "add" || d.addUsername) {
+    // The form's other values and the user's usual account names drop down from the box, as in Chrome's bubble.
+    usernameInput = h("input", { class: "value", type: "text", value: d.username, autocomplete: "off", spellcheck: false });
+    // `list` is an attribute only (the property is read-only), so h() cannot set it.
+    if (d.usernames?.length) usernameInput.setAttribute("list", "usernames");
+    return h(
+      "label",
+      { class: "row" },
+      h("span", { class: "label" }, t("username")),
+      usernameInput,
+      d.usernames?.length ? h("datalist", { id: "usernames" }, ...d.usernames.map((u) => h("option", { value: u }))) : null,
+    );
+  }
+  return d.username ? h("div", { class: "row" }, h("span", { class: "label" }, t("username")), h("span", { class: "value ellipsis" }, d.username)) : null;
+}
+
 void ask<BarInfo | null>({ type: "barInfo", token }).then((r) => {
   if (!r.ok || !r.data) return;
   const d = r.data;
   if (d.kind === "locked") {
     app.replaceChildren(
-      h(
-        "div",
-        { class: "bar" },
-        h(
-          "div",
-          { class: "top" },
-          h("img", { class: "bar-mark", src: "icons/warren-128.png", alt: "" }),
-          h("div", { class: "body" }, h("strong", {}, t("barLockedTitle")), h("span", { class: "sub" }, d.host)),
-          h("button", { type: "button", class: "icon-btn sm", "aria-label": t("close"), onclick: () => void act("close") }, icon("close")),
-        ),
-        h("div", { class: "actions row-actions" }, h("button", { type: "button", class: "btn filled", onclick: () => void act("unlock") }, t("unlock"))),
-      ),
+      h("div", { class: "bar" }, barHeader(t("barLockedTitle"), d.host), h("div", { class: "actions row-actions" }, h("button", { type: "button", class: "btn filled", onclick: () => void act("unlock") }, t("unlock")))),
     );
     return fit();
   }
@@ -57,39 +85,9 @@ void ask<BarInfo | null>({ type: "barInfo", token }).then((r) => {
     h(
       "div",
       { class: "bar" },
-      h(
-        "div",
-        { class: "top" },
-        // Warren's logo leads: the bar sits inside someone else's page, so who is asking shows at a glance.
-        h("img", { class: "bar-mark", src: "icons/warren-128.png", alt: "" }),
-        h("div", { class: "body" }, h("strong", {}, t(d.addUsername ? "barAddUsernameTitle" : d.kind === "update" ? "barUpdateTitle" : d.generated ? "barSaveGeneratedTitle" : "barSaveTitle")), h("span", { class: "sub" }, d.host)),
-        h("button", { type: "button", class: "icon-btn sm", "aria-label": t("close"), onclick: () => void act("close") }, icon("close")),
-      ),
+      barHeader(barTitle(d), d.host),
       // What is saved, as in Chrome's bubble: the username and a masked password (its value stays in the worker).
-      h(
-        "div",
-        { class: "group" },
-        d.choices
-          ? h(
-              "label",
-              { class: "row" },
-              h("span", { class: "label" }, t("barWhichLogin")),
-              (choiceSelect = h("select", { class: "value" }, ...d.choices.map((c) => h("option", { value: c.id }, c.sub ? `${c.name} (${c.sub})` : c.name))) as HTMLSelectElement),
-            )
-          : d.kind === "add" || d.addUsername
-          ? h(
-              "label",
-              { class: "row" },
-              h("span", { class: "label" }, t("username")),
-              // The form's other values and the user's usual account names drop down from the box, as in Chrome's bubble.
-              (usernameInput = h("input", { class: "value", type: "text", value: d.username, autocomplete: "off", spellcheck: false }) as HTMLInputElement),
-              d.usernames?.length ? h("datalist", { id: "usernames" }, ...d.usernames.map((u) => h("option", { value: u }))) : null,
-            )
-          : d.username
-            ? h("div", { class: "row" }, h("span", { class: "label" }, t("username")), h("span", { class: "value ellipsis" }, d.username))
-            : null,
-        h("div", { class: "row" }, h("span", { class: "label" }, t("password")), h("span", { class: "value", "aria-hidden": "true" }, "••••••••")),
-      ),
+      h("div", { class: "group" }, accountRow(d), h("div", { class: "row" }, h("span", { class: "label" }, t("password")), h("span", { class: "value", "aria-hidden": "true" }, "••••••••"))),
       h(
         "div",
         { class: "actions row-actions" },
@@ -98,7 +96,5 @@ void ask<BarInfo | null>({ type: "barInfo", token }).then((r) => {
       ),
     ),
   );
-  // `list` is an attribute only (the property is read-only), so h() cannot set it.
-  if (d.usernames?.length) usernameInput?.setAttribute("list", "usernames");
   fit();
 });

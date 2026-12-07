@@ -2,12 +2,13 @@
 // with a read-only view of a grantor's vault and a takeover. The worker does every key operation (background/emergency.ts).
 import type { VaultItem } from "../shared/messages.ts";
 import type { Grant } from "../transport/emergency.ts";
-import { type Child, day, h, plural, send, t } from "./dom.ts";
+import { type Child, day, errMsg, h, inputVal, isRecord, plural, send, t } from "./dom.ts";
 import { icon } from "./icons.ts";
-import { copyButton, type Ctx, iconButton, section, spacer, topBar } from "./vault-shared.ts";
+import { copyButton, type Ctx, iconButton, section, spacer, str, topBar } from "./vault-shared.ts";
 
 type Json = Record<string, unknown>;
 const WAIT_DAYS = [1, 2, 3, 4, 5, 6, 7, 14, 30, 90];
+const ITEM_SECTIONS = ["login", "card", "identity", "sshKey", "bankAccount", "driversLicense", "passport"];
 
 interface State {
   list?: { trusted: Grant[]; granted: Grant[] };
@@ -24,11 +25,15 @@ interface State {
 
 let em: State | undefined;
 export const emergencyOpen = (): boolean => !!em;
-export const closeEmergency = () => void (em = undefined);
+export function closeEmergency(): void {
+  em = undefined;
+}
 
 export function openEmergency(ctx: Pick<Ctx, "rerender">) {
   em = { email: "", kind: 0, wait: 7 };
-  void run(ctx, async () => void (em!.list = await call<{ trusted: Grant[]; granted: Grant[] }>({ type: "emergencyList" })));
+  void run(ctx, async (s) => {
+    s.list = await call<{ trusted: Grant[]; granted: Grant[] }>({ type: "emergencyList" });
+  });
 }
 
 async function call<T>(req: Parameters<typeof send>[0]): Promise<T> {
@@ -38,24 +43,27 @@ async function call<T>(req: Parameters<typeof send>[0]): Promise<T> {
 }
 
 /** One action at a time; the list reloads after any change. */
-async function run(ctx: Pick<Ctx, "rerender">, fn: () => Promise<void>, reload = false) {
-  if (!em || em.busy) return;
-  Object.assign(em, { busy: true, error: undefined });
+async function run(ctx: Pick<Ctx, "rerender">, fn: (s: State) => Promise<void>, reload = false) {
+  const s = em;
+  if (!s || s.busy) return;
+  Object.assign(s, { busy: true, error: undefined });
   ctx.rerender();
   try {
-    await fn();
-    if (reload && em) em.list = await call({ type: "emergencyList" });
+    await fn(s);
+    if (reload && em === s) s.list = await call({ type: "emergencyList" });
   } catch (e) {
-    if (em) em.error = (e as Error).message;
+    if (em === s) s.error = errMsg(e);
   }
-  if (em) em.busy = false;
+  if (em === s) s.busy = false;
   ctx.rerender();
 }
 
 const statusLabel = (g: Grant) => t(`emStatus${g.status}`);
 const kindLabel = (k: number) => t(k === 1 ? "emKindTakeover" : "emKindView");
-const action = (ctx: Ctx, id: string, a: "reinvite" | "initiate" | "approve" | "reject" | "delete") => () => void run(ctx, () => call({ type: "emergencyAction", id, action: a }), true);
+const action = (ctx: Ctx, id: string, a: "reinvite" | "initiate" | "approve" | "reject" | "delete") => () =>
+  void run(ctx, async () => { await call({ type: "emergencyAction", id, action: a }); }, true);
 const btn = (label: string, onclick: () => void, cls = "btn text small") => h("button", { type: "button", class: cls, disabled: em?.busy, onclick }, label);
+const errAlert = (s: State) => (s.error ? h("div", { class: "error", role: "alert" }, icon("error"), h("div", {}, s.error)) : null);
 
 function trustedRow(ctx: Ctx, g: Grant): HTMLElement {
   const actions: Child[] = [];
@@ -63,7 +71,9 @@ function trustedRow(ctx: Ctx, g: Grant): HTMLElement {
   if (g.status === 1)
     actions.push(
       btn(t("emConfirm"), () =>
-        void run(ctx, async () => void (em!.confirm = { id: g.id, email: g.email ?? "", phrase: await call<string>({ type: "emergencyFingerprint", id: g.id }) })),
+        void run(ctx, async (s) => {
+          s.confirm = { id: g.id, email: g.email ?? "", phrase: await call<string>({ type: "emergencyFingerprint", id: g.id }) };
+        }),
       ),
     );
   if (g.status === 3) actions.push(btn(t("emApprove"), action(ctx, g.id, "approve")), btn(t("emReject"), action(ctx, g.id, "reject")));
@@ -78,12 +88,19 @@ function trustedRow(ctx: Ctx, g: Grant): HTMLElement {
   );
 }
 
-function grantedRow(ctx: Ctx, g: Grant): HTMLElement {
+function grantedRow(ctx: Ctx, s: State, g: Grant): HTMLElement {
   const actions: Child[] = [];
   if (g.status === 2) actions.push(btn(t("emRequest"), action(ctx, g.id, "initiate")));
   if (g.status === 4 && g.type === 0)
-    actions.push(btn(t("emView"), () => void run(ctx, async () => void (em!.view = { id: g.id, email: g.email ?? "", items: await call<VaultItem[]>({ type: "emergencyView", id: g.id }) }))));
-  if (g.status === 4 && g.type === 1) actions.push(btn(t("emTakeover"), () => ((em!.takeover = { id: g.id, email: g.email ?? "", password: "" }), ctx.rerender())));
+    actions.push(
+      btn(t("emView"), () =>
+        void run(ctx, async (cur) => {
+          cur.view = { id: g.id, email: g.email ?? "", items: await call<VaultItem[]>({ type: "emergencyView", id: g.id }) };
+        }),
+      ),
+    );
+  if (g.status === 4 && g.type === 1)
+    actions.push(btn(t("emTakeover"), () => ((s.takeover = { id: g.id, email: g.email ?? "", password: "" }), ctx.rerender())));
   const waiting = g.status === 3 && g.recoveryInitiatedDate ? ` · ${t("emWaitsUntil", day(Date.parse(g.recoveryInitiatedDate) + g.waitTimeDays * 86_400_000))}` : "";
   return h(
     "div",
@@ -94,29 +111,28 @@ function grantedRow(ctx: Ctx, g: Grant): HTMLElement {
   );
 }
 
-function inviteForm(ctx: Ctx): HTMLElement {
-  const s = em!;
+function inviteForm(ctx: Ctx, s: State): HTMLElement {
   return h(
     "form",
     {
       class: "row stack",
       onsubmit: (e: Event) => {
         e.preventDefault();
-        void run(ctx, async () => {
-          await call({ type: "emergencyInvite", email: s.email, kind: s.kind, waitDays: s.wait });
-          Object.assign(s, { inviting: false, email: "" });
+        void run(ctx, async (cur) => {
+          await call({ type: "emergencyInvite", email: cur.email, kind: cur.kind, waitDays: cur.wait });
+          Object.assign(cur, { inviting: false, email: "" });
         }, true);
       },
     },
-    h("input", { type: "email", required: true, "data-autofocus": "1", "aria-label": t("email"), placeholder: t("email"), value: s.email, oninput: (e: Event) => (s.email = (e.target as HTMLInputElement).value) }),
+    h("input", { type: "email", required: true, "data-autofocus": "1", "aria-label": t("email"), placeholder: t("email"), value: s.email, oninput: (e: Event) => (s.email = inputVal(e)) }),
     h(
       "select",
-      { "aria-label": t("emAccess"), onchange: (e: Event) => (s.kind = Number((e.target as HTMLSelectElement).value) as 0 | 1) },
+      { "aria-label": t("emAccess"), onchange: (e: Event) => (s.kind = inputVal(e) === "1" ? 1 : 0) },
       ...[0, 1].map((k) => h("option", { value: String(k), selected: s.kind === k }, kindLabel(k))),
     ),
     h(
       "select",
-      { "aria-label": t("emWait"), onchange: (e: Event) => (s.wait = Number((e.target as HTMLSelectElement).value)) },
+      { "aria-label": t("emWait"), onchange: (e: Event) => (s.wait = Number(inputVal(e))) },
       ...WAIT_DAYS.map((d) => h("option", { value: String(d), selected: s.wait === d }, plural("days", d))),
     ),
     h("p", { class: "caption" }, t(s.kind === 1 ? "emKindTakeoverHint" : "emKindViewHint")),
@@ -124,25 +140,25 @@ function inviteForm(ctx: Ctx): HTMLElement {
   );
 }
 
-function confirmView(ctx: Ctx): HTMLElement {
-  const c = em!.confirm!;
+function confirmView(ctx: Ctx, s: State, c: NonNullable<State["confirm"]>): HTMLElement {
+  const close = () => ((s.confirm = undefined), ctx.rerender());
   return h(
     "div",
     { class: "page" },
-    topBar(iconButton("back", t("back"), () => ((em!.confirm = undefined), ctx.rerender())), h("h1", { class: "grow" }, t("emConfirm"))),
-    em!.error ? h("div", { class: "error", role: "alert" }, icon("error"), h("div", {}, em!.error)) : null,
+    topBar(iconButton("back", t("back"), close), h("h1", { class: "grow" }, t("emConfirm"))),
+    errAlert(s),
     h("p", {}, t("emConfirmHint", c.email)),
     h("div", { class: "field" }, h("label", {}, h("span", {}, t("fingerprintPhrase")), h("output", { class: "phrase" }, c.phrase))),
     h(
       "div",
       { class: "actions" },
-      btn(t("cancel"), () => ((em!.confirm = undefined), ctx.rerender())),
+      btn(t("cancel"), close),
       btn(
         t("emConfirm"),
         () =>
-          void run(ctx, async () => {
+          void run(ctx, async (cur) => {
             await call({ type: "emergencyConfirm", id: c.id, fingerprint: c.phrase });
-            em!.confirm = undefined;
+            cur.confirm = undefined;
           }, true),
         "btn tonal small",
       ),
@@ -150,34 +166,56 @@ function confirmView(ctx: Ctx): HTMLElement {
   );
 }
 
-/** A grantor's item, read only: its name, the login, card or note fields that hold text, and notes. */
-function itemView(ctx: Ctx, item: Json): HTMLElement {
-  const back = () => ((em!.view!.item = undefined), ctx.rerender());
-  const obj = (k: string) => (item[k] && typeof item[k] === "object" ? (item[k] as Json) : {});
+const fieldRow = (ctx: Ctx, copyId: string, label: string, value: string) =>
+  h("div", { class: "row field-row" }, h("div", { class: "body" }, h("span", { class: "label" }, label), h("span", { class: "value" }, value)), copyButton(ctx, copyId, value, t("copyField", label)));
+
+const recOf = (item: Json, k: string): Json => (isRecord(item[k]) ? item[k] : {});
+
+function sectionRows(ctx: Ctx, item: Json): Child[] {
   const rows: Child[] = [];
-  for (const k of ["login", "card", "identity", "sshKey", "bankAccount", "driversLicense", "passport"])
-    for (const [key, v] of Object.entries(obj(k)))
+  for (const k of ITEM_SECTIONS) {
+    for (const [key, v] of Object.entries(recOf(item, k))) {
       // Only fields with a label: internal values (passwordRevisionDate, ...) stay out.
-      if (typeof v === "string" && v && t(`field_${key}`) !== `field_${key}`) rows.push(h("div", { class: "row field-row" }, h("div", { class: "body" }, h("span", { class: "label" }, t(`field_${key}`)), h("span", { class: "value" }, v)), copyButton(ctx, `em.${key}`, v, t("copyField", t(`field_${key}`)))));
-  for (const u of Array.isArray(obj("login").uris) ? (obj("login").uris as Json[]) : []) if (typeof u.uri === "string") rows.push(h("div", { class: "row" }, icon("globe"), h("div", { class: "body" }, h("span", { class: "value" }, u.uri))));
-  for (const f of Array.isArray(item.fields) ? (item.fields as Json[]) : []) if (typeof f.value === "string" && f.value) rows.push(h("div", { class: "row field-row" }, h("div", { class: "body" }, h("span", { class: "label" }, String(f.name ?? "")), h("span", { class: "value" }, f.value)), copyButton(ctx, `em.f.${String(f.name)}`, f.value, t("copyField", String(f.name ?? "")))));
+      const label = t(`field_${key}`);
+      if (typeof v === "string" && v && label !== `field_${key}`) rows.push(fieldRow(ctx, `em.${key}`, label, v));
+    }
+  }
+  return rows;
+}
+
+function itemRows(ctx: Ctx, item: Json): Child[] {
+  const rows = sectionRows(ctx, item);
+  const uris = recOf(item, "login").uris;
+  if (Array.isArray(uris)) {
+    for (const u of uris) if (isRecord(u) && typeof u.uri === "string") rows.push(h("div", { class: "row" }, icon("globe"), h("div", { class: "body" }, h("span", { class: "value" }, u.uri))));
+  }
+  if (Array.isArray(item.fields)) {
+    for (const f of item.fields) {
+      if (isRecord(f) && typeof f.value === "string" && f.value) rows.push(fieldRow(ctx, `em.f.${str(f.name)}`, str(f.name), f.value));
+    }
+  }
+  return rows;
+}
+
+/** A grantor's item, read only: its name, the login, card or note fields that hold text, and notes. */
+function itemView(ctx: Ctx, v: NonNullable<State["view"]>, item: Json): HTMLElement {
+  const rows = itemRows(ctx, item);
   return h(
     "div",
     { class: "page" },
-    topBar(iconButton("back", t("back"), back), h("h1", { class: "grow ellipsis" }, String(item.name ?? "")), spacer()),
+    topBar(iconButton("back", t("back"), () => ((v.item = undefined), ctx.rerender())), h("h1", { class: "grow ellipsis" }, str(item.name)), spacer()),
     rows.length ? h("div", { class: "group" }, ...rows) : null,
     typeof item.notes === "string" && item.notes ? h("div", { class: "notes" }, item.notes) : null,
   );
 }
 
-function vaultView(ctx: Ctx): HTMLElement {
-  const v = em!.view!;
-  if (v.item) return itemView(ctx, v.item);
+function vaultView(ctx: Ctx, s: State, v: NonNullable<State["view"]>): HTMLElement {
+  if (v.item) return itemView(ctx, v, v.item);
   return h(
     "div",
     { class: "page" },
-    topBar(iconButton("back", t("back"), () => ((em!.view = undefined), ctx.rerender())), h("h1", { class: "grow ellipsis" }, t("emVaultOf", v.email))),
-    em!.error ? h("div", { class: "error", role: "alert" }, icon("error"), h("div", {}, em!.error)) : null,
+    topBar(iconButton("back", t("back"), () => ((s.view = undefined), ctx.rerender())), h("h1", { class: "grow ellipsis" }, t("emVaultOf", v.email))),
+    errAlert(s),
     h("p", { class: "caption" }, t("emViewHint")),
     h(
       "div",
@@ -185,7 +223,11 @@ function vaultView(ctx: Ctx): HTMLElement {
       ...v.items.map((i) =>
         h(
           "button",
-          { type: "button", class: "row", onclick: () => void run(ctx, async () => void (v.item = await call<Json>({ type: "emergencyItem", id: v.id, itemId: i.id }))) },
+          {
+            type: "button",
+            class: "row",
+            onclick: () => void run(ctx, async () => { v.item = await call<Json>({ type: "emergencyItem", id: v.id, itemId: i.id }); }),
+          },
           h("div", { class: "body" }, h("span", { class: "title ellipsis" }, i.name || t("untitled")), h("span", { class: "sub" }, i.sub)),
         ),
       ),
@@ -193,13 +235,12 @@ function vaultView(ctx: Ctx): HTMLElement {
   );
 }
 
-function takeoverView(ctx: Ctx): HTMLElement {
-  const o = em!.takeover!;
+function takeoverView(ctx: Ctx, s: State, o: NonNullable<State["takeover"]>): HTMLElement {
   return h(
     "div",
     { class: "page" },
-    topBar(iconButton("back", t("back"), () => ((em!.takeover = undefined), ctx.rerender())), h("h1", { class: "grow" }, t("emTakeover"))),
-    em!.error ? h("div", { class: "error", role: "alert" }, icon("error"), h("div", {}, em!.error)) : null,
+    topBar(iconButton("back", t("back"), () => ((s.takeover = undefined), ctx.rerender())), h("h1", { class: "grow" }, t("emTakeover"))),
+    errAlert(s),
     o.done
       ? h("div", { class: "notice", role: "status" }, icon("check"), h("div", {}, t("emTakeoverDone", o.email)))
       : h(
@@ -217,29 +258,30 @@ function takeoverView(ctx: Ctx): HTMLElement {
             },
           },
           h("p", {}, t("emTakeoverHint", o.email)),
-          h("input", { type: "password", autocomplete: "new-password", required: true, minlength: 12, "data-autofocus": "1", "aria-label": t("emNewPassword"), placeholder: t("emNewPassword"), oninput: (e: Event) => (o.password = (e.target as HTMLInputElement).value) }),
-          h("button", { type: "submit", class: "btn tonal small", disabled: em!.busy }, t("emTakeover")),
+          h("input", { type: "password", autocomplete: "new-password", required: true, minlength: 12, "data-autofocus": "1", "aria-label": t("emNewPassword"), placeholder: t("emNewPassword"), oninput: (e: Event) => (o.password = inputVal(e)) }),
+          h("button", { type: "submit", class: "btn tonal small", disabled: s.busy }, t("emTakeover")),
         ),
   );
 }
 
 export function emergencyScreen(ctx: Ctx): HTMLElement {
-  const s = em!;
-  if (s.confirm) return confirmView(ctx);
-  if (s.view) return vaultView(ctx);
-  if (s.takeover) return takeoverView(ctx);
+  const s = em;
+  if (!s) return h("div", { class: "page" });
+  if (s.confirm) return confirmView(ctx, s, s.confirm);
+  if (s.view) return vaultView(ctx, s, s.view);
+  if (s.takeover) return takeoverView(ctx, s, s.takeover);
   return h(
     "div",
     { class: "page" },
     topBar(iconButton("back", t("back"), () => ((em = undefined), ctx.rerender())), h("h1", { class: "grow" }, t("emergencyAccess"))),
-    s.error ? h("div", { class: "error", role: "alert" }, icon("error"), h("div", {}, s.error)) : null,
+    errAlert(s),
     h("p", { class: "caption" }, t("emergencyAccessHint")),
     ...section(
       t("emTrusted"),
       ...(s.list?.trusted ?? []).map((g) => trustedRow(ctx, g)),
-      s.inviting ? inviteForm(ctx) : h("button", { type: "button", class: "row", onclick: () => ((s.inviting = true), ctx.rerender()) }, icon("plus"), h("div", { class: "body" }, h("span", { class: "title" }, t("emAdd")))),
+      s.inviting ? inviteForm(ctx, s) : h("button", { type: "button", class: "row", onclick: () => ((s.inviting = true), ctx.rerender()) }, icon("plus"), h("div", { class: "body" }, h("span", { class: "title" }, t("emAdd")))),
     ),
-    ...section(t("emGranted"), ...(s.list?.granted ?? []).map((g) => grantedRow(ctx, g))),
+    ...section(t("emGranted"), ...(s.list?.granted ?? []).map((g) => grantedRow(ctx, s, g))),
     s.list && !s.list.granted.length ? h("p", { class: "caption" }, t("emGrantedNone")) : null,
   );
 }

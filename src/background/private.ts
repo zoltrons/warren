@@ -1,6 +1,7 @@
 // Device data that tells what the user does: sites they never save on, which items they fill and open, and the
 // generator's address. It is stored like the vault, encrypted with the user key (one EncString in
 // storage.local "private"), so only an unlocked vault can read it. Every read and write needs the vault unlocked.
+import { asObject, asString } from "../shared/validate.ts";
 import { lockEpoch, onLock } from "./lock.ts";
 import { getLocal, removeLocal, setLocal, updateSettings } from "./store.ts";
 import { BLOCK, seal, unseal } from "./seal.ts";
@@ -32,39 +33,63 @@ const empty = (): PrivateData => ({ neverSave: [], blocked: [], lastUsed: {}, op
 /** Generator options are flat: short names, short values, a bounded count. */
 function options(v: unknown): Record<string, string | number | boolean> {
   const out: Record<string, string | number | boolean> = {};
-  if (!isObj(v)) return out;
-  for (const [k, x] of Object.entries(v).slice(0, 40)) {
+  const rec = asObject(v);
+  if (!rec) return out;
+  for (const [k, x] of Object.entries(rec).slice(0, 40)) {
     if (!/^[A-Za-z]{1,32}$/.test(k) || k === "email" || k === "domain" || k === "wordlist") continue;
     if (typeof x === "boolean" || (typeof x === "number" && Number.isFinite(x)) || (typeof x === "string" && x.length <= 64)) out[k] = x;
   }
   return out;
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const str = (v: unknown) => (typeof v === "string" ? v : "");
+// Without a trailing dot, as hostOf gives them: older builds stored "example.com." as typed, and could not remove it.
+const sanitizeHosts = (l: unknown, stripPort = false): string[] => {
+  if (!Array.isArray(l)) return [];
+  const cleaned = l.flatMap((h: unknown) => {
+    if (typeof h !== "string") return [];
+    const s = (stripPort ? h.replace(/:\d+$/, "") : h).replace(/\.$/, "");
+    return s ? [s] : [];
+  });
+  return [...new Set(cleaned)].slice(-MAX_NEVER_SAVE);
+};
+
+const newestEntries = <T>(m: Record<string, T>, at: (x: T) => number): Record<string, T> =>
+  Object.fromEntries(Object.entries(m).toSorted((a, b) => at(b[1]) - at(a[1])).slice(0, MAX_IDS));
+
+function sanitizeLastUsed(v: unknown): Record<string, number> {
+  const rec = asObject(v);
+  if (!rec) return {};
+  const out: Record<string, number> = {};
+  for (const [id, at] of Object.entries(rec)) if (typeof at === "number" && Number.isFinite(at)) out[id] = at;
+  return newestEntries(out, (x) => x);
+}
+
+function sanitizeOpened(v: unknown): Record<string, { n: number; at: number }> {
+  const rec = asObject(v);
+  if (!rec) return {};
+  const out: Record<string, { n: number; at: number }> = {};
+  for (const [id, raw] of Object.entries(rec)) {
+    const o = asObject(raw);
+    if (o && typeof o.n === "number" && typeof o.at === "number" && Number.isFinite(o.n) && Number.isFinite(o.at)) out[id] = { n: o.n, at: o.at };
+  }
+  return newestEntries(out, (x) => x.at);
+}
 
 /** Keeps only well-formed entries: the record is ours, but a damaged one must not break the callers. */
 export function sanitize(v: unknown): PrivateData {
   const d = empty();
-  if (!isObj(v)) return d;
-  // Without a trailing dot, as hostOf gives them: older builds stored "example.com." as typed, and could not remove it.
-  const hosts = (l: unknown) =>
-    Array.isArray(l) ? [...new Set(l.filter((h): h is string => typeof h === "string" && !!h).map((h) => h.replace(/\.$/, "")).filter(Boolean))].slice(-MAX_NEVER_SAVE) : [];
+  const rec = asObject(v);
+  if (!rec) return d;
   // The save bar of older builds stored the host with its port; the list holds host names (see hostOf).
-  d.neverSave = hosts(Array.isArray(v.neverSave) ? v.neverSave.map((h) => (typeof h === "string" ? h.replace(/:\d+$/, "") : h)) : []);
-  d.blocked = hosts(v.blocked);
-  if (isObj(v.lastUsed)) for (const [id, at] of Object.entries(v.lastUsed)) if (typeof at === "number" && Number.isFinite(at)) d.lastUsed[id] = at;
-  if (isObj(v.opened))
-    for (const [id, o] of Object.entries(v.opened))
-      if (isObj(o) && typeof o.n === "number" && typeof o.at === "number" && Number.isFinite(o.n) && Number.isFinite(o.at)) d.opened[id] = { n: o.n, at: o.at };
-  if (isObj(v.generator)) {
-    const n = v.generator.wordlist;
-    d.generator = { options: options(v.generator.options), email: str(v.generator.email), domain: str(v.generator.domain), wordlist: typeof n === "number" && n > 0 ? Math.floor(n) : 0 };
+  d.neverSave = sanitizeHosts(rec.neverSave, true);
+  d.blocked = sanitizeHosts(rec.blocked);
+  d.lastUsed = sanitizeLastUsed(rec.lastUsed);
+  d.opened = sanitizeOpened(rec.opened);
+  const gen = asObject(rec.generator);
+  if (gen) {
+    const n = gen.wordlist;
+    d.generator = { options: options(gen.options), email: asString(gen.email), domain: asString(gen.domain), wordlist: typeof n === "number" && n > 0 ? Math.floor(n) : 0 };
   }
-  // Bounded like the other per-item maps: the newest entries win.
-  const newest = <T>(m: Record<string, T>, at: (x: T) => number) => Object.fromEntries(Object.entries(m).sort((a, b) => at(b[1]) - at(a[1])).slice(0, MAX_IDS));
-  d.lastUsed = newest(d.lastUsed, (x) => x);
-  d.opened = newest(d.opened, (x) => x.at);
   return d;
 }
 
@@ -113,18 +138,21 @@ export function updatePrivate(change: (d: PrivateData) => void): Promise<Private
 
 /** After an unlock: moves what older builds kept in clear text (never-save hosts, last-used stamps) in here. */
 export async function migratePrivate(): Promise<void> {
-  const settings = (await getLocal("settings")) as ({ neverSave?: unknown } & Record<string, unknown>) | undefined;
-  const legacyHosts = Array.isArray(settings?.neverSave) ? (settings.neverSave as unknown[]).filter((h): h is string => typeof h === "string") : [];
-  const legacyUsed = (await chrome.storage.local.get("lastUsed")).lastUsed as Record<string, number> | undefined;
-  if (!settings?.neverSave && !legacyUsed) return;
+  const settings = asObject((await chrome.storage.local.get<{ settings?: unknown }>("settings")).settings);
+  const rawLastUsed = (await chrome.storage.local.get<{ lastUsed?: unknown }>("lastUsed")).lastUsed;
+  const hasNeverSave = settings?.neverSave !== undefined;
+  const legacyHosts = Array.isArray(settings?.neverSave) ? settings.neverSave.filter((h: unknown): h is string => typeof h === "string") : [];
+  const legacyUsed = sanitizeLastUsed(rawLastUsed);
+  const hasLastUsed = rawLastUsed !== undefined;
+  if (!hasNeverSave && !hasLastUsed) return;
   await updatePrivate((d) => {
     d.neverSave = [...d.neverSave, ...legacyHosts];
-    d.lastUsed = { ...(isObj(legacyUsed) ? legacyUsed : {}), ...d.lastUsed };
+    d.lastUsed = { ...legacyUsed, ...d.lastUsed };
   });
   // Only once the encrypted copy is written does the clear-text one go.
   // Through the settings queue (which drops neverSave): a raw write could undo a settings change made meanwhile.
-  if (settings?.neverSave) await updateSettings(() => ({}));
-  if (legacyUsed) await chrome.storage.local.remove("lastUsed");
+  if (hasNeverSave) await updateSettings(() => ({}));
+  if (hasLastUsed) await chrome.storage.local.remove("lastUsed");
 }
 
 // ---------- site lists ----------
@@ -173,12 +201,12 @@ const MAX_WORDS = 100_000;
 export const generatorPrefs = async (): Promise<GeneratorPrefs> => (await readPrivate()).generator;
 
 export async function setGeneratorPrefs(change: { options?: Record<string, unknown>; email?: string; domain?: string }): Promise<GeneratorPrefs> {
-  const d = await updatePrivate((d) => {
+  const updated = await updatePrivate((d) => {
     if (change.options) d.generator.options = options(change.options);
     if (change.email !== undefined) d.generator.email = change.email;
     if (change.domain !== undefined) d.generator.domain = change.domain;
   });
-  return d.generator;
+  return updated.generator;
 }
 
 /** Saves (or with "" removes) the custom passphrase list: one word per line, already cleaned by the popup. */

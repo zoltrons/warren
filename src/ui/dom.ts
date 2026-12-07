@@ -67,13 +67,12 @@ applyTheme();
  */
 export function guardClicks(): void {
   let since = 0;
-  new IntersectionObserver(
-    (es) => {
-      since = (es.at(-1) as { isVisible?: boolean }).isVisible ? since || Date.now() : 0;
-    },
-    // trackVisibility / delay are Chromium-only and missing from lib.dom.
-    { threshold: 0.5, trackVisibility: true, delay: 100 } as IntersectionObserverInit,
-  ).observe(document.body);
+  // trackVisibility / delay are Chromium-only and missing from lib.dom.
+  const opts: IntersectionObserverInit & { trackVisibility: boolean; delay: number } = { threshold: 0.5, trackVisibility: true, delay: 100 };
+  new IntersectionObserver((es) => {
+    const entry: (IntersectionObserverEntry & { isVisible?: boolean }) | undefined = es.at(-1);
+    since = entry?.isVisible ? since || Date.now() : 0;
+  }, opts).observe(document.body);
   // The menu moved (content.ts place()): visible, but not where it was. Anyone may send this; it only delays clicks.
   addEventListener("message", () => {
     if (since) since = Date.now();
@@ -107,12 +106,24 @@ export function leave(row: Element | null | undefined, remove: () => void): void
 /** The row an add just rendered slides in (popup.css .entering). */
 export const enter = (row: Element | null | undefined): void => row?.classList.add("entering");
 /** The row a click came from (the click handler's own row, for leave()). */
-export const rowOf = (e: Event, selector = ".row, .field-card"): Element | null => (e.currentTarget as Element | null)?.closest(selector) ?? null;
+export const rowOf = (e: Event, selector = ".row, .field-card"): Element | null =>
+  e.currentTarget instanceof Element ? e.currentTarget.closest(selector) : null;
+
+export const inputVal = (e: Event): string =>
+  e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement ? e.target.value : "";
+export const checkedOf = (e: Event): boolean => e.target instanceof HTMLInputElement && e.target.checked;
+export const firstFile = (e: Event): File | undefined => (e.target instanceof HTMLInputElement ? e.target.files?.[0] : undefined);
+export const detailsOpen = (e: Event): boolean => e.target instanceof HTMLDetailsElement && e.target.open;
+export const targetEl = (e: Event): Element | null => (e.target instanceof Element ? e.target : null);
+export const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** True in the side panel (sidepanel.html), false in the action popup or a tab. */
 export const inPanel = document.body.classList.contains("panel");
 
 export type Child = Node | string | false | null | undefined;
+type EventHandler = { handle(e: Event): unknown }["handle"];
+export type Props = Record<string, string | number | boolean | null | undefined | EventHandler>;
 
 /** A checkbox drawn as an on/off switch (`.switch` in popup.css); the role makes screen readers say "switch". */
 export function switchOf(input: HTMLInputElement): HTMLElement {
@@ -120,19 +131,22 @@ export function switchOf(input: HTMLInputElement): HTMLElement {
   return h("span", { class: "switch" }, input, h("span"));
 }
 
+// Attributes, not properties: `el.tabindex` (the property is tabIndex) would silently set nothing.
+const ATTRS = new Set(["class", "style", "for", "role", "tabindex"]);
+const isAttr = (k: string) => ATTRS.has(k) || k.startsWith("aria-") || k.startsWith("data-");
+const attrStr = (v: unknown) => (typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : "");
+
 export function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,
-  props: Record<string, unknown> = {},
+  props: Props = {},
   ...children: Child[]
 ): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
     if (v === undefined || v === false) continue;
-    if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), v as EventListener);
-    // Attributes, not properties: `el.tabindex` (the property is tabIndex) would silently set nothing.
-    else if (k === "class" || k === "style" || k.startsWith("aria-") || k.startsWith("data-") || k === "for" || k === "role" || k === "tabindex")
-      el.setAttribute(k, String(v));
-    else (el as unknown as Record<string, unknown>)[k] = v;
+    if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), (e) => { v(e); });
+    else if (isAttr(k)) el.setAttribute(k, attrStr(v));
+    else Reflect.set(el, k, v);
   }
   for (const c of children) if (c) el.append(c);
   return el;
@@ -142,7 +156,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(
  * A sideways chip row. A mouse wheel only scrolls vertically, so over the row it scrolls the row instead. The listener
  * sits on the row, not the document: a non-passive document wheel listener made every page scroll wait for the main thread.
  */
-export function chipRow(props: Record<string, unknown>, ...children: Child[]): HTMLDivElement {
+export function chipRow(props: Props, ...children: Child[]): HTMLDivElement {
   const row = h("div", { ...props, class: "chips scroll" }, ...children);
   row.addEventListener(
     "wheel",
@@ -172,7 +186,9 @@ export function withChevron(control: HTMLSelectElement): HTMLElement {
 /** Moves on with every lock or account change the screen goes through (popup.ts setState). */
 let session = 0;
 export const sessionNow = (): number => session;
-export const newSession = (): void => void session++;
+export function newSession(): void {
+  session++;
+}
 
 /**
  * An answer to a request asked before the screen's last lock or account change comes back as a `stale` error
@@ -183,9 +199,9 @@ export async function send<T>(req: Request | FrameRequest, keepStale = false): P
   const asked = session;
   let res: Response<T>;
   try {
-    res = ((await chrome.runtime.sendMessage(req)) as Response<T> | undefined) ?? { ok: false, error: t("errNoReply") };
+    res = (await chrome.runtime.sendMessage<Request | FrameRequest, Response<T> | undefined>(req)) ?? { ok: false, error: t("errNoReply") };
   } catch (e) {
-    res = { ok: false, error: e instanceof Error ? e.message : String(e) };
+    res = { ok: false, error: errMsg(e) };
   }
   return keepStale || asked === session ? res : { ok: false, error: t("errStale"), code: "stale" };
 }

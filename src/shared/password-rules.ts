@@ -32,7 +32,7 @@ export interface RuleOptions {
 function classChars(value: string): string {
   let out = "";
   for (let i = 0; i < value.length; ) {
-    const c = value[i]!;
+    const c = value.charAt(i);
     if (c === "[") {
       // `]` right after `[` is a member, not the end (as in the proposal's grammar).
       const end = value.indexOf("]", i + 2);
@@ -55,32 +55,55 @@ function classChars(value: string): string {
 
 const count = (v: string) => (/^\s*\d{1,4}\s*$/.test(v) ? Number(v) : undefined);
 
+interface RuleState {
+  required: string[];
+  allowed: string;
+  min: number;
+  max: number;
+  maxConsecutive: number | undefined;
+}
+
+function applyRule(st: RuleState, name: string, value: string): void {
+  switch (name) {
+    case "required": {
+      const chars = classChars(value);
+      if (chars) st.required.push(chars);
+      break;
+    }
+    case "allowed":
+      st.allowed += classChars(value);
+      break;
+    case "minlength":
+      st.min = Math.max(st.min, count(value) ?? 0);
+      break;
+    case "maxlength":
+      st.max = Math.min(st.max, count(value) ?? Infinity);
+      break;
+    case "max-consecutive":
+      st.maxConsecutive = count(value) || undefined;
+      break;
+  }
+}
+
+const hasConstraints = (st: RuleState, hasSets: boolean): boolean =>
+  hasSets || Boolean(st.maxConsecutive) || st.min > 0 || st.max < Infinity;
+
 /**
  * Options for a password of about `length` characters that the site accepts; undefined when the page sets no
  * constraint (the user's own settings apply unchanged).
  */
 export function ruleOptions(c: PasswordConstraints, length: number): RuleOptions | undefined {
-  const required: string[] = [];
-  let allowed = "";
-  let min = c.minLength ?? 0;
-  let max = c.maxLength ?? Infinity;
-  let maxConsecutive: number | undefined;
+  const st: RuleState = { required: [], allowed: "", min: c.minLength ?? 0, max: c.maxLength ?? Infinity, maxConsecutive: undefined };
   for (const part of (c.rules ?? "").split(";")) {
     const at = part.indexOf(":");
-    if (at < 0) continue;
-    const name = part.slice(0, at).trim().toLowerCase();
-    const value = part.slice(at + 1);
-    if (name === "required") {
-      const chars = classChars(value);
-      if (chars) required.push(chars);
-    } else if (name === "allowed") allowed += classChars(value);
-    else if (name === "minlength") min = Math.max(min, count(value) ?? 0);
-    else if (name === "maxlength") max = Math.min(max, count(value) ?? Infinity);
-    else if (name === "max-consecutive") maxConsecutive = count(value) || undefined;
+    if (at >= 0) applyRule(st, part.slice(0, at).trim().toLowerCase(), part.slice(at + 1));
   }
   // A set per required line, then the allowed ones (shortcut: at most 16, the generator's cap; real rules have two to four).
-  const sets = [...required.map((chars) => ({ chars, min: 1 })), ...(allowed ? [{ chars: allowed, min: 0 }] : [])].slice(0, 16);
-  if (!sets.length && !maxConsecutive && min === 0 && max === Infinity) return undefined;
-  const len = Math.max(1, Math.min(Math.max(length, min), max, 128));
-  return { length: len, ...(sets.length ? { sets } : {}), ...(maxConsecutive ? { maxConsecutive } : {}) };
+  const sets = st.required.map((chars) => ({ chars, min: 1 }));
+  if (st.allowed) sets.push({ chars: st.allowed, min: 0 });
+  if (!hasConstraints(st, sets.length > 0)) return undefined;
+  const out: RuleOptions = { length: Math.max(1, Math.min(Math.max(length, st.min), st.max, 128)) };
+  if (sets.length) out.sets = sets.slice(0, 16);
+  if (st.maxConsecutive) out.maxConsecutive = st.maxConsecutive;
+  return out;
 }

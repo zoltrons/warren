@@ -1,0 +1,241 @@
+// WebAuthn RP ID validation, PSL loading, L3 Related Origin Requests (.well-known/webauthn), and silent passkey ops.
+import { asObject } from "../shared/validate.ts";
+import type { PasskeyCall, PasskeyCandidate, PasskeyResult, VaultItem } from "../shared/messages.ts";
+import { readBytes } from "../transport/http.ts";
+import { Psl } from "../autofill/match.ts";
+import { checkRpId, checkRorRpId } from "../offscreen/fido2.ts";
+import { coreCall } from "./core.ts";
+import { assertEpoch, lockEpoch } from "./lock.ts";
+import { isBlocked } from "./private.ts";
+import { repromptPending } from "./reprompt.ts";
+import { getTabState, setTabState } from "./store.ts";
+import { ensureLoaded, isUnlocked, putCipher } from "./vault.ts";
+
+export interface RpScope {
+  rpId: string;
+  origin: string;
+  relatedOrigin?: boolean;
+}
+
+/** WebAuthn's own wording for a refusal, the same for every reason. */
+export const NOT_ALLOWED = "The operation either timed out or was not allowed.";
+export const passkeyError = (name: string, message: string): PasskeyResult => ({ error: { name, message } });
+
+export async function candidates(rp: RpScope, ids: string[]): Promise<PasskeyCandidate[]> {
+  await ensureLoaded();
+  return coreCall<PasskeyCandidate[]>({
+    op: "passkeyCandidates", rpId: rp.rpId, origin: rp.origin, ids, ...(rp.relatedOrigin ? { relatedOrigin: true } : {}),
+  });
+}
+
+/** WebAuthn L3 Related Origin Requests (.well-known/webauthn): bounded body, short cache, 5-label spec limit. */
+const ROR_MAX_BYTES = 64 * 1024;
+const ROR_TIMEOUT_MS = 3000;
+const ROR_TTL_MS = 10 * 60_000;
+const ROR_FAIL_TTL_MS = 60_000;
+const ROR_MAX_LABELS = 5;
+const ROR_MAX_CACHE = 64;
+
+/** Rebuildable cache of parsed `.well-known/webauthn` allowed origins per RP ID (includes negative entries). */
+const rorCache = new Map<string, { at: number; ttl: number; origins: Set<string> }>();
+/** Deduplicates concurrent `.well-known/webauthn` fetches for the same RP ID. */
+const rorInflight = new Map<string, Promise<Set<string>>>();
+
+/** Rebuildable cache: the service worker reads the suffix list again after it restarts. */
+let psl: Promise<Psl> | undefined;
+
+/** The suffix list shipped with the extension; a failed read is retried next time. */
+export async function publicSuffixes(): Promise<Psl> {
+  psl ??= fetch(chrome.runtime.getURL("psl.json")).then(async (r) => {
+    const raw: unknown = await r.json();
+    if (!Array.isArray(raw) || !raw.every((x): x is string => typeof x === "string")) {
+      throw new Error("invalid public suffix list");
+    }
+    return new Psl(raw);
+  });
+  return psl.catch((e: unknown) => {
+    psl = undefined;
+    throw e;
+  });
+}
+
+function relatedOriginCandidate(item: string, list: Psl): { origin: string; label: string } | undefined {
+  const u = URL.parse(item);
+  if (!u || u.protocol !== "https:") return undefined;
+  const host = u.hostname.toLowerCase();
+  if (!host || /^[\d.]+$/.test(host) || host.startsWith("[") || list.isPublicSuffix(host)) return undefined;
+  const label = list.baseDomain(host).split(".")[0];
+  return label ? { origin: u.origin, label } : undefined;
+}
+
+/**
+ * Parses a `.well-known/webauthn` JSON body per WebAuthn L3 §12.4.1 (Related Origin Requests):
+ * only `https:` origins count, and at most 5 distinct eTLD+1 labels (the label before the public suffix) are kept.
+ */
+export function parseRelatedOrigins(body: string, list: Psl): Set<string> {
+  const allowed = new Set<string>();
+  let raw: unknown;
+  try {
+    raw = JSON.parse(body);
+  } catch {
+    return allowed;
+  }
+  const origins = asObject(raw)?.origins;
+  // WebAuthn L3 §12.4.1: `origins` must be a sequence of strings; reject the whole document if any entry is not a string.
+  if (!Array.isArray(origins) || !origins.every((x): x is string => typeof x === "string")) return allowed;
+  const labels = new Set<string>();
+  for (const item of origins) {
+    const entry = relatedOriginCandidate(item, list);
+    if (!entry) continue;
+    if (!labels.has(entry.label)) {
+      if (labels.size >= ROR_MAX_LABELS) continue;
+      labels.add(entry.label);
+    }
+    allowed.add(entry.origin);
+  }
+  return allowed;
+}
+
+function rememberRor(rpId: string, origins: Set<string>, ttl: number): Set<string> {
+  if (rorCache.size >= ROR_MAX_CACHE) rorCache.clear();
+  rorCache.set(rpId, { at: Date.now(), ttl, origins });
+  return origins;
+}
+
+async function fetchRelatedOrigins(rpId: string, list: Psl): Promise<Set<string>> {
+  const hit = rorCache.get(rpId);
+  if (hit && Date.now() - hit.at < hit.ttl) return hit.origins;
+  const active = rorInflight.get(rpId);
+  if (active) return active;
+  const run = (async (): Promise<Set<string>> => {
+    const empty = new Set<string>();
+    try {
+      // WebAuthn L3: no cookies, no redirects, no referrer, bounded body.
+      const res = await fetch(`https://${rpId}/.well-known/webauthn`, {
+        credentials: "omit",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
+        signal: AbortSignal.timeout(ROR_TIMEOUT_MS),
+      });
+      // WebAuthn L3 §12.4.1: status must be 200 and MIME essence must be application/json.
+      const mime = (res.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+      if (res.status !== 200 || mime !== "application/json") return rememberRor(rpId, empty, ROR_FAIL_TTL_MS);
+      const bytes = await readBytes(res, ROR_MAX_BYTES);
+      return rememberRor(rpId, parseRelatedOrigins(new TextDecoder().decode(bytes), list), ROR_TTL_MS);
+    } catch {
+      return rememberRor(rpId, empty, ROR_FAIL_TTL_MS);
+    }
+  })().finally(() => {
+    if (rorInflight.get(rpId) === run) rorInflight.delete(rpId);
+  });
+  rorInflight.set(rpId, run);
+  return run;
+}
+
+/**
+ * Checked before any window opens. Accepts either a same-domain RP ID (`checkRpId`) or a WebAuthn L3
+ * Related Origin Request verified via `https://<rpId>/.well-known/webauthn`. Anything else goes to the browser.
+ */
+export async function resolveRpId(rpId: string, origin: string): Promise<{ ok: true; relatedOrigin: boolean } | { ok: false }> {
+  let list: Psl;
+  try {
+    list = await publicSuffixes();
+  } catch {
+    return { ok: false };
+  }
+  try {
+    checkRpId(rpId, origin, (d) => list.isPublicSuffix(d));
+    return { ok: true, relatedOrigin: false };
+  } catch {
+    // Not a registrable parent: try Related Origin Requests (https only, non-public-suffix domain).
+  }
+  try {
+    checkRorRpId(rpId, origin, (d) => list.isPublicSuffix(d));
+  } catch {
+    return { ok: false };
+  }
+  const allowed = await fetchRelatedOrigins(rpId, list);
+  return allowed.has(new URL(origin).origin) ? { ok: true, relatedOrigin: true } : { ok: false };
+}
+
+/** Rename signals saved per tab and RP ID in one window: a site renames an account now and then, never in a loop. */
+const RENAMES_PER_WINDOW = 3;
+const RENAME_WINDOW_MS = 60_000;
+/** Rebuildable cache: "tabId rpId" -> the window's start and the renames taken in it. */
+const renames = new Map<string, { at: number; n: number }>();
+
+export function renamedTooOften(tabId: number, rpId: string): boolean {
+  const now = Date.now();
+  for (const [k, w] of renames) if (now - w.at >= RENAME_WINDOW_MS) renames.delete(k);
+  const key = `${tabId} ${rpId}`;
+  const w = renames.get(key) ?? { at: now, n: 0 };
+  renames.set(key, w);
+  return ++w.n > RENAMES_PER_WINDOW;
+}
+
+/** How long after the user had Warren fill a login a site may upgrade it to a passkey without asking (conditional create). */
+const UPGRADE_WINDOW_MS = 5 * 60_000;
+/** Tabs with a conditional create in flight: a second one at the same moment must not pass the `filled` check too. */
+const upgrading = new Set<number>();
+
+const canUpgradeItem = (item: VaultItem | undefined, userName: string): item is VaultItem =>
+  Boolean(item && !item.readOnly && !item.failed && !item.hasPasskey && !repromptPending(item) && (!item.sub || item.sub.toLowerCase() === userName.toLowerCase()));
+
+async function eligibleUpgradeItem(call: Extract<PasskeyCall, { kind: "create" }>, origin: string, rpId: string, tabId: number): Promise<VaultItem | undefined> {
+  const o = call.options;
+  if (o.userVerification === "required" || !(await isUnlocked()) || (await isBlocked(origin, true))) return undefined;
+  const filled = await getTabState("filled", tabId);
+  if (!filled || filled.origin !== origin || Date.now() - filled.at > UPGRADE_WINDOW_MS) return undefined;
+  await setTabState("filled", tabId, undefined); // one passkey per sign-in
+  await ensureLoaded();
+  const item = await coreCall<VaultItem>({ op: "cipherSummary", id: filled.itemId }).catch(() => undefined);
+  if (!canUpgradeItem(item, o.user.name)) return undefined;
+  if (o.exclude.length && (await candidates({ rpId, origin }, o.exclude)).length) return undefined;
+  return item;
+}
+
+/**
+ * Conditional create, the automatic passkey upgrade a site starts after a password sign-in: no window, no gesture.
+ * Only right after Warren mediated that sign-in, once per fill, with neither UP nor UV, and a notification says so.
+ */
+export async function conditionalCreate(call: Extract<PasskeyCall, { kind: "create" }>, origin: string, rpId: string, tabId: number): Promise<PasskeyResult> {
+  const refuse = passkeyError("NotAllowedError", NOT_ALLOWED);
+  if (upgrading.has(tabId)) return refuse;
+  upgrading.add(tabId);
+  try {
+    const epoch = lockEpoch();
+    const item = await eligibleUpgradeItem(call, origin, rpId, tabId);
+    if (!item) return refuse;
+    const o = call.options;
+    const r = await coreCall<{ cipher: Record<string, unknown>; response: Record<string, unknown> }>({
+      op: "passkeyCreate",
+      input: { origin, rpId, rpName: o.rpName, challenge: o.challenge, user: o.user, discoverable: o.discoverable, uv: false, up: false },
+      itemId: item.id,
+    });
+    await putCipher(r.cipher, () => assertEpoch(epoch));
+    void chrome.notifications.create({
+      type: "basic", iconUrl: "icons/warren-128.png",
+      title: chrome.i18n.getMessage("passkeyUpgradedTitle"),
+      message: chrome.i18n.getMessage("passkeyUpgradedNote", [item.name || rpId, o.user.name]),
+    });
+    return { credential: r.response };
+  } catch {
+    return refuse;
+  } finally {
+    upgrading.delete(tabId);
+  }
+}
+
+export async function handleDetailsSignal(call: Extract<PasskeyCall, { kind: "details" }>, tabId: number, rp: RpScope): Promise<PasskeyResult> {
+  // Signal API, no window and no answer the page reads: only an unlocked vault learns the new name.
+  if (renamedTooOften(tabId, rp.rpId) || !(await isUnlocked())) return { fallback: true };
+  const epoch = lockEpoch();
+  await ensureLoaded();
+  const items = await coreCall<Record<string, unknown>[]>({
+    op: "passkeyDetails", rpId: rp.rpId, origin: rp.origin, userHandle: call.options.user.id,
+    name: call.options.user.name, displayName: call.options.user.displayName,
+    ...(rp.relatedOrigin ? { relatedOrigin: true } : {}),
+  }).catch(() => []);
+  for (const item of items) await putCipher(item, () => assertEpoch(epoch)).catch(() => undefined);
+  return { fallback: true };
+}

@@ -4,30 +4,29 @@ import { MAX_BLOCK_PATH } from "../../shared/page-limits.ts";
 
 export type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
-const isField = (el: Element): el is Field => el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement;
-
-/** Content scripts only (the fill smoke test runs this file as a plain page script). */
-const openOrClosed = (globalThis as { chrome?: { dom?: { openOrClosedShadowRoot?(el: HTMLElement): ShadowRoot | null } } }).chrome?.dom?.openOrClosedShadowRoot;
+export const isField = (el: unknown): el is Field => el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement;
 
 /** Built-in HTML tags permitted by the DOM spec to host a shadow root (custom elements with `-` can too). */
 const SHADOW_HOSTS = new Set([
   "article", "aside", "blockquote", "body", "div", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "header", "main", "nav", "p", "section", "span",
 ]);
 
-const getLocalName = typeof Element !== "undefined" ? Object.getOwnPropertyDescriptor(Element.prototype, "localName")?.get : undefined;
+const localNameDesc = typeof Element !== "undefined" ? Object.getOwnPropertyDescriptor(Element.prototype, "localName") : undefined;
 
 /** True only for elements that can legally attach a shadow root, skipping 70–85% of DOM nodes (svg, path, tr, td, a, img, ...). */
 export const canHostShadow = (el: Element): boolean => {
-  const tag = (getLocalName ? getLocalName.call(el) : el.localName) as string;
+  const raw: unknown = localNameDesc?.get ? localNameDesc.get.call(el) : el.localName;
+  const tag = typeof raw === "string" ? raw : el.localName;
   return tag.includes("-") || SHADOW_HOSTS.has(tag);
 };
 
 /** `el`'s shadow root, also a closed one (a web component's), which content scripts may read. */
 export function shadowOf(el: Element): ShadowRoot | null {
   if (el.shadowRoot) return el.shadowRoot;
-  if (!openOrClosed || !(el instanceof HTMLElement) || !canHostShadow(el)) return null;
+  // Content scripts only (the fill smoke test runs this file as a plain page script where `chrome` is absent).
+  if (typeof chrome === "undefined" || !(el instanceof HTMLElement) || !canHostShadow(el)) return null;
   try {
-    return openOrClosed(el);
+    return chrome.dom.openOrClosedShadowRoot(el);
   } catch {
     return null;
   }
@@ -44,7 +43,8 @@ export function walkDeep(root: ParentNode, visit: (el: Element) => boolean | voi
     if (s && walkDeep(s, visit)) return true;
   }
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
-  for (let n = walker.nextNode() as Element | null; n; n = walker.nextNode() as Element | null) {
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (!(n instanceof Element)) continue;
     if (visit(n) === true) return true;
     const s = shadowOf(n);
     if (s && walkDeep(s, visit)) return true;

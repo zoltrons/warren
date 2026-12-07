@@ -27,28 +27,30 @@ Warren is a Manifest V3 Chrome extension (Chromium 156+) that talks to a self-ho
   needs from `chrome.storage.*`; nothing important lives in globals (the SW can be killed at any time).
   Owns network I/O (`src/transport`), alarms (auto-lock, token refresh, periodic sync), `idle`,
   `commands`, context menu, and on-demand `chrome.scripting.executeScript` for fill.
-* **Offscreen document** (`src/offscreen`, reasons `WORKERS` + `CLIPBOARD`): spawns one dedicated worker
-  (`worker.ts`) that holds the WASM module, the master key during login/2FA and the unlocked user key.
-  Lock terminates the worker and closes the document, which also frees the 64+ MiB Argon2id grew the
+* **Offscreen document** (`src/offscreen`, reasons `WORKERS` + `CLIPBOARD`): spawns one dedicated crypto
+  worker (`worker.ts`) that holds `core-wasm`, the master key during login/2FA, the unlocked user key, and
+  the decrypted vault off the extension renderer's main thread (so Argon2id never freezes the popup). Lock
+  terminates the worker immediately and closes the document, which also frees the 64+ MiB Argon2id grew the
   WASM memory to. The SW never holds the user key, only encrypted blobs it passes through.
 * **Popup** (`src/ui`): vanilla TS, no components framework. Asks the SW for data; never sees keys, never calls
   `fetch`. First paint must not wait for WASM.
-* **Autofill** (`src/autofill`, `crates/autofill-*`): two static content scripts (`page.js`, `content.js`, all
+* **Autofill** (`src/autofill`): two static content scripts (`page.js`, `content.js`, all
   http(s) pages and frames, `document_start`). `content.js` watches for the frame's first password field, however
   late a single-page app renders it, and reacts when the user focuses an input. "Autofill on page load" (off by
   default) asks the worker to fill the frame's best login once per document: the per-item tri-state decides who
   takes part, the login last used for the site wins, and only empty fields are written.
-  The engine (`crates/autofill-core`, its own WebAssembly module run in the service worker through
+  The pure-TS engine (`src/autofill/{clues,classify,plan,safe-regex}.ts`, run in the service worker through
   `background/engine.ts`) decides what fields are. `collector/` reports a frame as `CollectedPageDetails`, without
-  any field value; the eight passes of `autofill-resolver` (form purpose, text clues, active field, two-step
-  logins, hidden fields, avoided boxes, per-site recipes, best pick) give each field a type; `autofill-fill` turns
-  that into a plan of field ids and value *names*. The worker fills in the values and `executor/fill.ts` writes
+  any field value; `classify.ts` scores fields, designates forms, handles hidden/avoided/two-step fields and
+  `autocomplete="off"` overrides; `plan.ts` turns that into a plan of field ids, value *names*, card formats,
+  custom fields (with a non-backtracking Thompson NFA for `regex=`), and autosubmit choices. The worker fills in
+  the values and `executor/fill.ts` writes
   them, checking origin, visibility and emptiness again: the page has had time to change. Invisible/zero-size
   decoys are skipped, a login form beats a registration form, `current-password` beats `new-password`, the
   username must be in the same form (or block, when there is no form), and labels/`aria-labelledby`/`data-label`/
   placeholders count as names, else the visible text around the field. A hidden password of a two-step form is
-  recognised and never filled while hidden. `autocomplete="off"` is overridden in login contexts. Per-site recipes
-  are compiled in and the list is still empty. Values are written through the prototype setter with the events
+  recognised and never filled while hidden. `autocomplete="off"` is overridden in login contexts. Values are
+  written through the prototype setter with the events
   typing produces, and a filled field carries `data-warren-autofilled="light|dark"` and an outline until it is edited.
   An item's custom fields go first, matched by name like the official clients (id, name, labels, placeholder; the
   `id=`, `name=`, `label=`, `placeholder=`, `regex=` and `csv=` forms), linked ones resolved in the offscreen worker;
@@ -78,8 +80,7 @@ Warren is a Manifest V3 Chrome extension (Chromium 156+) that talks to a self-ho
 | `src/vault` | Encrypted cache, lock state machine, incremental sync, in-memory search index | `shared`, `transport` (SW side), core-wasm (offscreen side) |
 | `src/background` | SW entry, router, alarms, commands, context menu | `shared`, `transport`, `vault` |
 | `src/offscreen` | WASM host + decrypted state | `shared`, core-wasm |
-| `src/autofill` | Field collection, writing a fill plan, reading a typed login (`page.js`), URI matching (+ Public Suffix List) | nothing but `shared/page-limits.ts` and types |
-| `crates/autofill-*` | Autofill engine: what a field is, what fills it. No keys, no values | serde, regex-lite |
+| `src/autofill` | Field collection, pure-TS engine (`clues/classify/plan/safe-regex.ts`, no keys/values), writing a fill plan, reading a typed login (`page.js`), URI matching (+ Public Suffix List) | `shared/page-limits.ts` and types |
 | `src/ui` | Popup | `shared` |
 
 Rule: **UI and autofill never touch crypto or the network.** All cross-context calls go through the

@@ -22,6 +22,11 @@ class FakeSocket {
     this.url = url;
     FakeSocket.last = this;
   }
+  addEventListener(type: "open" | "message" | "close", fn: (...a: never[]) => void) {
+    if (type === "open") this.onopen = fn as () => void;
+    else if (type === "message") this.onmessage = fn as (ev: { data: unknown }) => void;
+    else this.onclose = fn as () => void;
+  }
   send(d: unknown) {
     this.sent.push(d);
   }

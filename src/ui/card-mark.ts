@@ -33,12 +33,13 @@ const MARKS: Record<string, Shape[]> = {
 
 /** The mark for `brand`, or undefined for an unknown or "Other" brand. Built node by node, never from markup. */
 export function cardMark(brand: string): SVGSVGElement | undefined {
-  if (!Object.hasOwn(MARKS, brand)) return undefined; // brand is item data: no "constructor" lookups
+  const shapes = Object.hasOwn(MARKS, brand) ? MARKS[brand] : undefined; // brand is item data: no "constructor" lookups
+  if (!shapes) return undefined;
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 0 32 20");
   svg.setAttribute("class", "card-mark");
   svg.setAttribute("aria-hidden", "true");
-  for (const [tag, attrs, text] of MARKS[brand]!) {
+  for (const [tag, attrs, text] of shapes) {
     const el = document.createElementNS(NS, tag);
     for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
     if (text) el.textContent = text;

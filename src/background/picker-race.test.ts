@@ -3,13 +3,19 @@
 // and store.ts against a scripted browser whose slow steps the test releases by hand.
 import "../shared/uint8-polyfill.ts"; // Node 24 in CI
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { i18n } from "./i18n-stub.test.ts";
 
+let holdSessionGet = false;
 const session: Record<string, unknown> = {};
-const area = (data: Record<string, unknown>) => ({
-  get: async (key: string | null) => (key === null ? { ...data } : { [key]: data[key] }),
+const area = (data: Record<string, unknown>, pauseGet = false) => ({
+  get: async (key: string | null) => {
+    if (pauseGet && holdSessionGet) {
+      holdSessionGet = false;
+      await held();
+    }
+    return key === null ? { ...data } : { [key]: data[key] };
+  },
   set: async (values: Record<string, unknown>) => void Object.assign(data, structuredClone(values)),
   remove: async (keys: string | string[]) => {
     for (const k of [keys].flat()) delete data[k];
@@ -24,7 +30,7 @@ let offscreen = true;
 let stashed: string | null = null;
 const noop = async () => undefined;
 (globalThis as { chrome?: unknown }).chrome = {
-  storage: { session: area(session), local: area({}) },
+  storage: { session: area(session, true), local: area({}) },
   alarms: { create: noop, clear: noop },
   i18n,
   action: { openPopup: noop },
@@ -45,12 +51,6 @@ const noop = async () => undefined;
     },
   },
 };
-const wasm = new URL("../../dist/wasm/autofill_core_bg.wasm", import.meta.url);
-globalThis.fetch = (async () => {
-  await held();
-  return new Response(readFileSync(wasm), { headers: { "content-type": "application/wasm" } });
-}) as typeof fetch;
-
 const { finishFieldPicker, startFieldPicker, takeFieldPick } = await import("./picker.ts");
 const { lockNow } = await import("./lock.ts");
 const { grantReprompt } = await import("./reprompt.ts");
@@ -73,10 +73,11 @@ test("a lock while the draft goes to the worker: no picker is left running for i
 test("a lock while the pick is analyzed: no picked field is stored for the popup", async () => {
   session.session = { unlocked: true, picker: { tabId: 1, panel: false } };
   release = undefined;
+  holdSessionGet = true;
   const field = { fieldId: 1, formId: 1, type: "text", htmlName: "user", isActive: true, dataAttributes: {}, blockPath: [1] };
   const details = { origin: "https://a.test", forms: [{ formId: 1 }], fields: [field], buttons: [] };
   const finishing = finishFieldPicker(1, { name: "user", fieldType: "text", details } as Parameters<typeof finishFieldPicker>[1]);
-  await until(() => !!release); // the engine is being downloaded
+  await until(() => !!release); // paused while reading session
   await lockNow();
   release!();
   await finishing;

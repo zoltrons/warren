@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Builds crates/core-wasm -> dist/wasm/{core_wasm.js,core_wasm_bg.wasm}
-# and crates/autofill-core -> dist/wasm/{autofill_core.js,autofill_core_bg.wasm}.
+# Builds crates/core-wasm -> dist/wasm/{core_wasm.js,core_wasm_bg.wasm}.
 #   tools/build-wasm.sh [--features register] [--simd]
 # Needs: rustup target wasm32-unknown-unknown, wasm-bindgen-cli (exact version from upstream.lock),
 # wasm-opt (binaryen). Override binaries with WASM_BINDGEN / WASM_OPT.
@@ -27,7 +26,7 @@ stamp=""
 if git rev-parse --git-dir >/dev/null 2>&1; then
   stamp=$({ echo "$ARGS"; git ls-files -z -co --exclude-standard -- crates Cargo.toml Cargo.lock rust-toolchain.toml upstream.lock .cargo/config.toml tools/build-wasm.sh package-lock.json | xargs -0 shasum -a 256 2>/dev/null || true; } | shasum -a 256 | cut -d' ' -f1)
 fi
-if [[ -n "$stamp" && -f "$STAMP" && "$(cat "$STAMP")" == "$stamp" && -f "$OUT/core_wasm_bg.wasm" && -f "$OUT/autofill_core_bg.wasm" ]]; then
+if [[ -n "$stamp" && -f "$STAMP" && "$(cat "$STAMP")" == "$stamp" && -f "$OUT/core_wasm_bg.wasm" ]]; then
   echo "$OUT is up to date"
   exit 0
 fi
@@ -55,11 +54,5 @@ mkdir -p "$OUT"
   --enable-mutable-globals ${RUSTFLAGS_EXTRA:+--enable-simd} \
   "$OUT/core_wasm_bg.wasm" -o "$OUT/core_wasm_bg.wasm"
 
-# The autofill engine: separate from the module that holds the keys. No features and no SIMD to gain.
-RUSTFLAGS="$BASE_RUSTFLAGS" cargo build --locked --release --target wasm32-unknown-unknown -p autofill-core
-"$WASM_BINDGEN" target/wasm32-unknown-unknown/release/autofill_core.wasm \
-  --target web --out-dir "$OUT" --out-name autofill_core
-"$WASM_OPT" -Oz --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext \
-  --enable-mutable-globals "$OUT/autofill_core_bg.wasm" -o "$OUT/autofill_core_bg.wasm"
 [[ -z "$stamp" ]] || echo "$stamp" > "$STAMP"
 ls -l "$OUT"

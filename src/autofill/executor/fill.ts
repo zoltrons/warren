@@ -6,9 +6,11 @@ import type { ExecuteFill, FillResult, ValueFormat } from "../types.ts";
 
 /** Writes through the prototype setter, so framework-controlled inputs see the change. */
 function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
-  for (let p: object | null = Object.getPrototypeOf(el); p; p = Object.getPrototypeOf(p)) {
-    const d = Object.getOwnPropertyDescriptor(p, "value");
-    if (d?.set) return void d.set.call(el, value);
+  const proto = el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+  const desc = Object.getOwnPropertyDescriptor(proto, "value");
+  if (desc?.set) {
+    desc.set.call(el, value);
+    return;
   }
   el.value = value;
 }
@@ -72,9 +74,9 @@ function fillFieldWithEvents(el: Field, value: string): void {
 /** Enter in `el`, then the submit a real one would cause: synthetic keys do not submit a form by themselves. */
 function simulateEnterSubmit(el: Field): void {
   el.focus();
-  const init: KeyboardEventInit = { code: "Enter", key: "Enter", keyCode: 13, bubbles: true, cancelable: true, composed: true, view: window } as KeyboardEventInit;
+  const init: KeyboardEventInit = { code: "Enter", key: "Enter", keyCode: 13, bubbles: true, cancelable: true, composed: true, view: window };
   const handled = !el.dispatchEvent(new KeyboardEvent("keydown", init));
-  el.dispatchEvent(new KeyboardEvent("keypress", { ...init, charCode: 13 } as KeyboardEventInit));
+  el.dispatchEvent(new KeyboardEvent("keypress", { ...init, charCode: 13 }));
   el.dispatchEvent(new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertLineBreak", composed: true }));
   el.dispatchEvent(new KeyboardEvent("keyup", init));
   if (!handled && el.form) HTMLFormElement.prototype.requestSubmit.call(el.form);
@@ -90,7 +92,7 @@ function formatted(value: string, format: ValueFormat | undefined): string {
       return value.replace(/\/(\d\d)$/, "/20$1");
     case "yearShort":
       return value.slice(-2);
-    default:
+    case undefined:
       return value;
   }
 }
@@ -101,23 +103,15 @@ function selectOption(el: HTMLSelectElement, v: string): string | undefined {
   return [...el.options].find((o) => same(o.value) || same(o.text.trim()))?.value;
 }
 
-export function executeFill(req: ExecuteFill): FillResult {
-  if (location.origin !== req.origin) return { filled: false, reason: "origin" };
-  const byId = new Map(deepFields().map((el) => [idOf(el), el]));
-  let n = 0;
-  const filled = new Set<number>();
-  for (const op of req.ops) {
-    const el = byId.get(op.fieldId);
-    if (!el?.isConnected || !isFillable(el) || (req.onlyEmpty && (isToggle(el) ? el.checked : el.value !== ""))) continue;
-    let value: string | undefined = formatted(op.value, op.format);
-    if (el instanceof HTMLSelectElement) value = selectOption(el, value);
-    if (value === undefined) continue;
-    fillFieldWithEvents(el, value);
-    filled.add(op.fieldId);
-    n++;
-  }
-  // Submit only a form whose password really got written: a username alone is not a login.
-  const submit = req.submit;
+function resolveOpValue(el: Field, op: ExecuteFill["ops"][number], onlyEmpty: boolean | undefined): string | undefined {
+  if (!el.isConnected || !isFillable(el)) return undefined;
+  if (onlyEmpty && (isToggle(el) ? el.checked : el.value !== "")) return undefined;
+  const value = formatted(op.value, op.format);
+  return el instanceof HTMLSelectElement ? selectOption(el, value) : value;
+}
+
+/** Submit only a form whose password really got written: a username alone is not a login. */
+function submitAfterFill(submit: ExecuteFill["submit"], filled: Set<number>, byId: Map<number, Field>): void {
   if (submit?.kind === "click" && filled.has(submit.passwordFieldId)) {
     // The button the engine checked, or none: if the fill made it go away, Enter could press one nobody looked at.
     allButtons().find((b) => idOf(b) === submit.fieldId && b.checkVisibility())?.click();
@@ -125,7 +119,21 @@ export function executeFill(req: ExecuteFill): FillResult {
     const field = byId.get(submit.fieldId);
     if (field?.isConnected) simulateEnterSubmit(field);
   }
+}
+
+export function executeFill(req: ExecuteFill): FillResult {
+  if (location.origin !== req.origin) return { filled: false, reason: "origin" };
+  const byId = new Map(deepFields().map((el) => [idOf(el), el]));
+  const filled = new Set<number>();
+  for (const op of req.ops) {
+    const el = byId.get(op.fieldId);
+    const value = el ? resolveOpValue(el, op, req.onlyEmpty) : undefined;
+    if (!el || value === undefined) continue;
+    fillFieldWithEvents(el, value);
+    filled.add(op.fieldId);
+  }
+  submitAfterFill(req.submit, filled, byId);
   // Nothing written is no fill, however the fields were skipped (gone, disabled, no such option): the caller then
   // tries other frames, keeps the popup open and copies no code.
-  return n ? { filled: true } : { filled: false, reason: "noFields" };
+  return filled.size ? { filled: true } : { filled: false, reason: "noFields" };
 }

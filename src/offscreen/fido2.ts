@@ -11,7 +11,10 @@ import { asString as s, ci } from "../shared/validate.ts";
 
 type Json = Record<string, unknown>;
 
-const fromB64u = (s: string): Uint8Array => Uint8Array.fromBase64(s, { alphabet: "base64url" });
+const fromB64u = (v: string) => Uint8Array.fromBase64(v, { alphabet: "base64url" });
+
+const isIp = (host: string) => /^[\d.]+$/.test(host) || host.startsWith("[");
+const isLabelled = (id: string) => id.split(".").every(Boolean);
 
 /** Bitwarden stores 16-byte ids as GUID strings, anything else as "b64.<base64url>". */
 export function credentialIdBytes(id: string): Uint8Array {
@@ -32,61 +35,61 @@ export function checkRpId(rpId: string, origin: string, isPublicSuffix: (d: stri
   // scoped to it - not even when it is the page's own host. Loopback names are the exception: they are
   // their own host and no rule lists them. An empty label ("com.", a dotted host's "co.uk.") would slip past the
   // suffix list, which knows only the dotless names: such an id is refused outright.
-  const labelled = id.split(".").every(Boolean);
+  const labelled = isLabelled(id);
   // An IP address has no parent domain: "1.1" is not a parent of 192.168.1.1 (nor of 10.0.1.1).
-  const ip = /^[\d.]+$/.test(host) || host.startsWith("[");
-  if (!secure || !labelled || !(host === id || (!ip && host.endsWith(`.${id}`))) || (isPublicSuffix(id) && !isLoopback(id)))
+  if (!secure || !labelled || !(host === id || (!isIp(host) && host.endsWith(`.${id}`))) || (isPublicSuffix(id) && !isLoopback(id)))
     throw new Error("SecurityError: the relying party id is not valid for this origin");
 }
 
 /** WebAuthn L3 Related Origin Requests: `rpId` is a valid non-public-suffix domain and `origin` is `https://`. */
 export function checkRorRpId(rpId: string, origin: string, isPublicSuffix: (d: string) => boolean): void {
-  const u = new URL(origin);
   const id = rpId.toLowerCase();
   const host = URL.parse(`https://${id}`);
-  const ip = /^[\d.]+$/.test(id) || id.startsWith("[");
-  if (
-    u.protocol !== "https:" ||
-    !host ||
-    host.hostname !== id ||
-    host.href !== `https://${id}/` ||
-    !id.includes(".") ||
-    !id.split(".").every(Boolean) ||
-    ip ||
-    isPublicSuffix(id) ||
-    isLoopback(id)
-  )
-    throw new Error("SecurityError: the relying party id is not valid for a related origin request");
+  const valid =
+    new URL(origin).protocol === "https:" &&
+    host?.hostname === id &&
+    host.href === `https://${id}/` &&
+    id.includes(".") &&
+    isLabelled(id) &&
+    !isIp(id) &&
+    !isPublicSuffix(id) &&
+    !isLoopback(id);
+  if (!valid) throw new Error("SecurityError: the relying party id is not valid for a related origin request");
+}
+
+function cborHead(major: number, n: number): number[] {
+  if (n < 24) return [(major << 5) | n];
+  if (n < 256) return [(major << 5) | 24, n];
+  return [(major << 5) | 25, n >> 8, n & 255];
 }
 
 // Minimal CBOR encoder: unsigned/negative ints, text, bytes, maps. Enough for attestation objects and COSE keys.
 function cbor(v: unknown): number[] {
-  const head = (major: number, n: number) =>
-    n < 24 ? [(major << 5) | n] : n < 256 ? [(major << 5) | 24, n] : [(major << 5) | 25, n >> 8, n & 255];
-  if (typeof v === "number") return v >= 0 ? head(0, v) : head(1, -1 - v);
+  if (typeof v === "number") return v >= 0 ? cborHead(0, v) : cborHead(1, -1 - v);
   if (typeof v === "string") {
     const b = new TextEncoder().encode(v);
-    return [...head(3, b.length), ...b];
+    return [...cborHead(3, b.length), ...b];
   }
-  if (v instanceof Uint8Array) return [...head(2, v.length), ...v];
-  if (v instanceof Map) return [...head(5, v.size), ...[...v].flatMap(([k, x]) => [...cbor(k), ...cbor(x)])];
+  if (v instanceof Uint8Array) return [...cborHead(2, v.length), ...v];
+  if (v instanceof Map) return [...cborHead(5, v.size), ...[...v].flatMap(([k, x]) => [...cbor(k), ...cbor(x)])];
   throw new Error("cbor: unsupported value");
+}
+
+function derInt(b: Uint8Array): number[] {
+  let i = 0;
+  while (i < b.length - 1 && b[i] === 0) i++;
+  const v = b.subarray(i);
+  return (v[0] ?? 0) & 0x80 ? [0x02, v.length + 1, 0, ...v] : [0x02, v.length, ...v];
 }
 
 /** ECDSA raw r||s (WebCrypto) to the DER encoding WebAuthn signatures use. */
 export function derSignature(raw: Uint8Array): Uint8Array {
-  const int = (b: Uint8Array) => {
-    let i = 0;
-    while (i < b.length - 1 && b[i] === 0) i++;
-    const v = b.subarray(i);
-    return v[0]! & 0x80 ? [0x02, v.length + 1, 0, ...v] : [0x02, v.length, ...v];
-  };
-  const body = [...int(raw.subarray(0, 32)), ...int(raw.subarray(32))];
+  const body = [...derInt(raw.subarray(0, 32)), ...derInt(raw.subarray(32))];
   return new Uint8Array([0x30, body.length, ...body]);
 }
 
-const sha256 = async (b: Uint8Array | string) =>
-  new Uint8Array(await crypto.subtle.digest("SHA-256", typeof b === "string" ? new TextEncoder().encode(b) : (b as Uint8Array<ArrayBuffer>)));
+const sha256 = async (b: Uint8Array<ArrayBuffer> | string) =>
+  new Uint8Array(await crypto.subtle.digest("SHA-256", typeof b === "string" ? new TextEncoder().encode(b) : b));
 
 // Flags: UP, UV only when the user was verified for this request, and BE | BS because the credential syncs through
 // the vault. AT is added on creation.
@@ -96,8 +99,8 @@ const AT = 0x40;
 // providers by AAGUID (passkey-authenticator-aaguids) show "Bitwarden" rather than an unknown authenticator.
 const AAGUID = new Uint8Array([0xd5, 0x48, 0x82, 0x6e, 0x79, 0xb4, 0xdb, 0x40, 0xa3, 0xd8, 0x11, 0x11, 0x6f, 0x7e, 0x83, 0x49]); // d548826e-79b4-db40-a3d8-11116f7e8349
 
-async function authData(rpId: string, flags: number, counter: number, attested: number[] = []): Promise<Uint8Array> {
-  return new Uint8Array([...(await sha256(rpId)), flags, counter >>> 24, (counter >> 16) & 255, (counter >> 8) & 255, counter & 255, ...attested]);
+async function authData(rpId: string, flagBits: number, counter: number, attested: number[] = []): Promise<Uint8Array> {
+  return new Uint8Array([...(await sha256(rpId)), flagBits, counter >>> 24, (counter >> 16) & 255, (counter >> 8) & 255, counter & 255, ...attested]);
 }
 
 /** `topOrigin`: set only for a call from a frame that is not same-origin with its ancestors (WebAuthn L3). */
@@ -123,7 +126,7 @@ export interface CreateInput {
 
 /** New ES256 credential: the stored fido2Credential plus the attestation response for the page. */
 export async function createCredential(i: CreateInput) {
-  const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"])) as CryptoKeyPair;
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
   const pub = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)); // 0x04 || x || y
   const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
   const credentialId = crypto.randomUUID();
@@ -164,7 +167,7 @@ export async function createCredential(i: CreateInput) {
 
 /** Assertion with a stored credential. Bitwarden keeps synced counters at 0, so we do too. */
 export async function assert(cred: Json, origin: string, challenge: string, uv: boolean, topOrigin?: string) {
-  const key = await crypto.subtle.importKey("pkcs8", fromB64u(s(ci(cred, "keyValue"))) as Uint8Array<ArrayBuffer>, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const key = await crypto.subtle.importKey("pkcs8", fromB64u(s(ci(cred, "keyValue"))), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
   const data = await authData(s(ci(cred, "rpId")).toLowerCase(), flags(uv), Number(s(ci(cred, "counter"))) || 0);
   const cd = clientData("webauthn.get", challenge, origin, topOrigin);
   const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new Uint8Array([...data, ...(await sha256(cd))])));

@@ -1,13 +1,9 @@
-// What "Use a strong password" generates for: the constraints analyzeFocus reads, with the real autofill wasm.
+// What "Use a strong password" generates for: the constraints analyzeFocus reads.
 import "../shared/uint8-polyfill.ts"; // Node 24 in CI
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parsePageDetails } from "../shared/messages.ts";
-
-const wasm = new URL("../../dist/wasm/autofill_core_bg.wasm", import.meta.url);
-globalThis.fetch = (async () => new Response(readFileSync(wasm), { headers: { "content-type": "application/wasm" } })) as typeof fetch;
-const { analyzeFocus } = await import("./engine.ts");
+import { analyzeFocus } from "./engine.ts";
 
 const field = (fieldId: number, extra: Record<string, unknown>) => ({ fieldId, formId: 1, type: "password", dataAttributes: {}, blockPath: [1], ...extra });
 

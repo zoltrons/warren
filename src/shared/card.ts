@@ -18,7 +18,7 @@ export function luhnValid(n: string): boolean {
 /** Brand names as the Bitwarden clients store them, or undefined when the prefix is not recognised. */
 export function cardBrand(n: string): string | undefined {
   const d = digits(n);
-  if (/^4/.test(d)) return "Visa";
+  if (d.startsWith("4")) return "Visa";
   if (/^(5[1-5]|2(2[2-9]|[3-6]|7[01]|720))/.test(d)) return "Mastercard";
   if (/^3[47]/.test(d)) return "Amex";
   if (/^(5018|5020|5038|5893|6304|6759|676[1-3])/.test(d)) return "Maestro";
@@ -30,7 +30,7 @@ export function cardBrand(n: string): string | undefined {
   if (/^(6011|65|64[4-9])/.test(d)) return "Discover";
   if (/^3(0[0-5]|[68])/.test(d)) return "Diners Club";
   if (/^35(2[89]|[3-8])/.test(d)) return "JCB";
-  if (/^62/.test(d)) return "UnionPay";
+  if (d.startsWith("62")) return "UnionPay";
   return undefined;
 }
 

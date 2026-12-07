@@ -21,9 +21,10 @@ let pk = fresh();
 export const resetPasskey = (): void => void (pk = fresh());
 
 async function load(ctx: Ctx) {
+  if (!passkeyRequestId) return;
   const mine = pk;
   mine.loading = true;
-  const r = await send<PasskeyPrompt>({ type: "passkeyPrompt", id: passkeyRequestId! });
+  const r = await send<PasskeyPrompt>({ type: "passkeyPrompt", id: passkeyRequestId });
   if (pk !== mine) return; // reset meanwhile: the next screen asks again
   pk.loading = false;
   if (r.ok) pk.prompt = r.data;
@@ -32,11 +33,12 @@ async function load(ctx: Ctx) {
 }
 
 async function decide(ctx: Ctx, action: "use" | "fallback", itemId?: string, credentialId?: string, replace = false) {
+  if (!passkeyRequestId) return;
   const mine = pk;
   pk.busy = true;
   pk.confirm = undefined;
   ctx.rerender();
-  const r = await send<null>({ type: "passkeyDecision", id: passkeyRequestId!, action, ...(itemId ? { itemId, credentialId } : {}), ...(replace ? { replace } : {}) });
+  const r = await send<null>({ type: "passkeyDecision", id: passkeyRequestId, action, ...(itemId ? { itemId, credentialId } : {}), ...(replace ? { replace } : {}) });
   if (r.ok) return window.close();
   if (pk !== mine) return;
   pk.busy = false;
@@ -67,46 +69,47 @@ const list = (ctx: Ctx, candidates: PasskeyCandidate[]) =>
     ),
   );
 
+function promptBody(ctx: Ctx, p: PasskeyPrompt | undefined): HTMLElement | null {
+  if (pk.confirm) {
+    const target = pk.confirm;
+    return h(
+      "div",
+      { class: "actions", role: "alertdialog", "aria-label": t("passkeyReplaceTitle") },
+      h("p", { class: "note" }, t("passkeyReplaceConfirm", target.name)),
+      h("button", { type: "button", class: "btn filled wide", disabled: pk.busy, onclick: () => void decide(ctx, "use", target.itemId, "", true) }, t("passkeyReplace")),
+      h("button", { type: "button", class: "btn text", disabled: pk.busy, onclick: () => ((pk.confirm = undefined), ctx.rerender()) }, t("cancel")),
+    );
+  }
+  if (!p) return pk.error ? null : h("div", { class: "progress" });
+  if (p.kind === "create") {
+    return h(
+      "div",
+      { class: "actions" },
+      h("p", { class: "note" }, t("passkeySaveFor", p.userName ?? "", p.rpName || p.rpId)),
+      h("button", { type: "button", class: "btn filled wide", disabled: pk.busy, onclick: () => void decide(ctx, "use") }, t(p.candidates.length ? "passkeySaveNew" : "passkeySave")),
+      p.candidates.length ? h("p", { class: "note" }, t("passkeySaveTo")) : null,
+      p.candidates.length ? list(ctx, p.candidates) : null,
+    );
+  }
+  if (p.candidates.length) return list(ctx, p.candidates);
+  return h(
+    "div",
+    { class: "empty" },
+    icon("fingerprint"),
+    h("strong", {}, t("passkeyNone")),
+    h("p", {}, p.others ? t("passkeyNotAsked", p.rpId) : t("passkeyNoneFor", p.rpId)),
+  );
+}
+
 export function passkeyScreen(ctx: Ctx): HTMLElement {
   if (!pk.prompt && !pk.loading && !pk.error) void load(ctx);
   const p = pk.prompt;
-  const create = p?.kind === "create";
   return h(
     "div",
     { class: "page" },
-    h("div", { class: "brand" }, h("img", { class: "logo", src: "icons/warren-128.png", alt: "" }), h("h1", {}, t(create ? "passkeySaveTitle" : "passkeySignInTitle")), p ? h("p", {}, p.origin) : null),
+    h("div", { class: "brand" }, h("img", { class: "logo", src: "icons/warren-128.png", alt: "" }), h("h1", {}, t(p?.kind === "create" ? "passkeySaveTitle" : "passkeySignInTitle")), p ? h("p", {}, p.origin) : null),
     pk.error ? h("div", { class: "error", role: "alert" }, icon("error"), h("div", {}, pk.error)) : null,
-    pk.confirm
-      ? h(
-          "div",
-          { class: "actions", role: "alertdialog", "aria-label": t("passkeyReplaceTitle") },
-          h("p", { class: "note" }, t("passkeyReplaceConfirm", pk.confirm.name)),
-          h("button", { type: "button", class: "btn filled wide", disabled: pk.busy, onclick: () => void decide(ctx, "use", pk.confirm!.itemId, "", true) }, t("passkeyReplace")),
-          h("button", { type: "button", class: "btn text", disabled: pk.busy, onclick: () => ((pk.confirm = undefined), ctx.rerender()) }, t("cancel")),
-        )
-      : null,
-    pk.confirm
-      ? null
-      : !p
-      ? pk.error ? null : h("div", { class: "progress" })
-      : create
-        ? h(
-            "div",
-            { class: "actions" },
-            h("p", { class: "note" }, t("passkeySaveFor", p.userName ?? "", p.rpName || p.rpId)),
-            h("button", { type: "button", class: "btn filled wide", disabled: pk.busy, onclick: () => void decide(ctx, "use") }, t(p.candidates.length ? "passkeySaveNew" : "passkeySave")),
-            p.candidates.length ? h("p", { class: "note" }, t("passkeySaveTo")) : null,
-            p.candidates.length ? list(ctx, p.candidates) : null,
-          )
-        : p.candidates.length
-          ? list(ctx, p.candidates)
-          : h(
-              "div",
-              { class: "empty" },
-              icon("fingerprint"),
-              h("strong", {}, t("passkeyNone")),
-              h("p", {}, p.others ? t("passkeyNotAsked", p.rpId) : t("passkeyNoneFor", p.rpId)),
-            ),
+    promptBody(ctx, p),
     pk.busy ? h("div", { class: "progress" }) : null,
     h("button", { type: "button", class: "btn text", disabled: pk.busy, onclick: () => void decide(ctx, "fallback") }, t("passkeyUseBrowser")),
   );

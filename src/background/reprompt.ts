@@ -5,7 +5,7 @@
 // drops it, so the default is always "ask again". Enforcement happens in the service worker, not in the
 // UI, so every path that returns secrets is covered (view, copy, fill, TOTP, attachments).
 import type { VaultItem } from "../shared/messages.ts";
-import { ci } from "../shared/validate.ts";
+import { asString, ci } from "../shared/validate.ts";
 import { msg } from "./errors.ts";
 
 /** Bitwarden CipherRepromptType.Password. (None = 0.) */
@@ -39,8 +39,10 @@ export function repromptGranted(id: string): boolean {
   return true;
 }
 
-export const revokeReprompts = (): void => void grants.clear();
+export const revokeReprompts = (): void => {
+  grants.clear();
+};
 
 /** True when `item` needs a confirmation the user has not given in this session. */
 export const repromptPending = (item: Record<string, unknown> | VaultItem | undefined): boolean =>
-  repromptRequired(item) && !repromptGranted(String(ci(item, "id") ?? ""));
+  repromptRequired(item) && !repromptGranted(asString(ci(item, "id")));

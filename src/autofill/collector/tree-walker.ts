@@ -13,6 +13,30 @@ function labelText(n: Node): string {
   return text && /\p{L}/u.test(text) && n.parentElement?.checkVisibility() ? text : "";
 }
 
+/** Preserve multi-span labels such as `<div><span>New</span> <span>Password</span></div>` while skipping hidden descendants. */
+function visibleBlockText(root: Element): string {
+  const parts: string[] = [];
+  const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let t = tw.nextNode(); t; t = tw.nextNode()) {
+    const chunk = (t.textContent ?? "").trim();
+    if (chunk && t.parentElement?.checkVisibility()) parts.push(chunk);
+  }
+  return parts.join(" ").replace(/\s+/g, " ").trim();
+}
+
+/** Resolves a text candidate before `from` to its label string (or `""` if disqualified). */
+function resolveBackwardText(text: string, parent: Element, from: Element, form: Element | null): string {
+  // In another form, or longer than a label: about something else.
+  if (text.length > MAX_LABEL_LENGTH || Element.prototype.closest.call(parent, "form") !== form) return "";
+  if (Node.prototype.contains.call(parent, from)) return text;
+  // In a block that holds a control of its own: that control's label, not this field's.
+  let top = parent;
+  while (top.parentElement && !Node.prototype.contains.call(top.parentElement, from)) top = top.parentElement;
+  if (top.querySelector(FIELDS)) return "";
+  const full = visibleBlockText(top);
+  return full && full.length <= MAX_LABEL_LENGTH && /\p{L}/u.test(full) ? full : text;
+}
+
 /** The text right before a field, up to the previous control or its form's edge. */
 function walkBackward(el: Field): string {
   let budget = WALK_NODES;
@@ -25,23 +49,7 @@ function walkBackward(el: Field): string {
       const n = walker.currentNode;
       if (isControl(n) || n instanceof HTMLFormElement) return "";
       const text = labelText(n);
-      if (!text) continue;
-      // In another form, or longer than a label: about something else.
-      if (text.length > MAX_LABEL_LENGTH || Element.prototype.closest.call(n.parentElement!, "form") !== form) return "";
-      // In a block that holds a control of its own: that control's label, not this field's.
-      let top = n.parentElement!;
-      if (Node.prototype.contains.call(top, from)) return text;
-      while (top.parentElement && !Node.prototype.contains.call(top.parentElement, from)) top = top.parentElement;
-      if (top.querySelector(FIELDS)) return "";
-      // Preserve multi-span labels such as `<div><span>New</span> <span>Password</span></div>` while skipping hidden descendants.
-      const parts: string[] = [];
-      const tw = document.createTreeWalker(top, NodeFilter.SHOW_TEXT);
-      for (let t = tw.nextNode(); t; t = tw.nextNode()) {
-        const chunk = (t.textContent ?? "").trim();
-        if (chunk && t.parentElement?.checkVisibility()) parts.push(chunk);
-      }
-      const full = parts.join(" ").replace(/\s+/g, " ").trim();
-      return full && full.length <= MAX_LABEL_LENGTH && /\p{L}/u.test(full) ? full : text;
+      if (text && n.parentElement) return resolveBackwardText(text, n.parentElement, from, form);
     }
   }
   return "";
@@ -68,12 +76,14 @@ export function walkDomForLabel(el: Field, direction: "BACKWARD" | "FORWARD"): s
 }
 
 export function extractExplicitLabels(el: Field): string {
-  return [...(el.labels ?? [])].map((l) => l.textContent ?? "").join(" ").trim();
+  return [...(el.labels ?? [])].map((l) => l.textContent).join(" ").trim();
 }
 
 export function extractAriaLabel(el: Field): string {
   const seen = [el.getAttribute("aria-label") ?? ""];
-  const root = el.getRootNode() as Document | ShadowRoot;
-  for (const id of (el.getAttribute("aria-labelledby") ?? "").split(/\s+/)) if (id) seen.push(root.getElementById(id)?.textContent ?? "");
+  const root = el.getRootNode();
+  if (root instanceof Document || root instanceof ShadowRoot) {
+    for (const id of (el.getAttribute("aria-labelledby") ?? "").split(/\s+/)) if (id) seen.push(root.getElementById(id)?.textContent ?? "");
+  }
   return seen.join(" ").trim();
 }
