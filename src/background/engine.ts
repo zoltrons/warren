@@ -9,6 +9,7 @@ import { coreCall } from "./core.ts";
 import { assertEpoch } from "./lock.ts";
 import { type CollectedPageDetails, type FieldKind, parsePageDetails } from "../shared/messages.ts";
 import type { PasswordConstraints } from "../shared/password-rules.ts";
+import { type TextRules, textRules } from "../shared/password-text.ts";
 
 /** What the focused field of `details` is. Anything the engine cannot make sense of gets no menu. */
 export async function analyzeFocus(
@@ -26,9 +27,43 @@ export async function analyzeFocus(
   };
 }
 
+type PageField = CollectedPageDetails["fields"][number];
+
+// Length limits validation libraries keep in data attributes, the same on every site: jQuery Validate
+// (`data-rule-minlength`) and ASP.NET's unobtrusive validation (`data-val-length-min`, `data-val-minlength-min`).
+const DATA_MIN = ["ruleMinlength", "valLengthMin", "valMinlengthMin"];
+const DATA_MAX = ["ruleMaxlength", "valLengthMax", "valMaxlengthMax"];
+
+const dataLimit = (f: PageField, keys: readonly string[]): number | undefined => {
+  const raw = keys.map((k) => f.dataAttributes[k]).find((v) => v !== undefined && /^\s*\d{1,3}\s*$/.test(v));
+  return raw === undefined ? undefined : Number(raw);
+};
+
+/** A box a password is typed in; not a one-time code or a card code drawn as one. */
+const isPasswordBox = (f: PageField, ty: string | undefined): boolean =>
+  (f.type === "password" || f.isMasked === true || ty === "NewPassword") && ty !== "OneTimeCode" && ty !== "CcCsc";
+
 /**
- * What the new-password fields of the focused field's form (or formless block) accept: what "Use a strong password"
- * generates for. Only those fields: a PIN or a one-digit code box drawn as a password field would otherwise cap the length.
+ * What a page states about its passwords in words: the boxes' own labels, hints and validation messages, then their
+ * form's text. The form's text may be about another field ("the username is letters and digits only"), so only the
+ * boxes' own words may switch special characters off.
+ */
+function wordRules(details: CollectedPageDetails, fields: readonly PageField[], formId: number | undefined): TextRules {
+  const own = fields.flatMap((f) => [f.placeholder, f.title, f.label, f.labelAria, f.labelData, f.labelBefore, f.labelAfter, ...Object.values(f.dataAttributes)])
+    .filter((s): s is string => Boolean(s));
+  const form = formId !== undefined ? details.forms.find((x) => x.formId === formId)?.text : undefined;
+  const all = textRules(form ? [...own, form] : own);
+  if (all.special !== "refused") return all;
+  const { special: _refused, ...rest } = all;
+  const fromOwn = textRules(own).special;
+  return fromOwn ? { ...rest, special: fromOwn } : rest;
+}
+
+/**
+ * What the password fields of the focused field's form (or formless block) accept: what "Use a strong password"
+ * generates for. Limits come from every password box of a form that asks for a new one: a sign-up's first box often
+ * reads as the current password (no "new" in its name) and holds the only minlength/maxlength. Not from a one-time
+ * code or PIN box drawn as a password field, which would cap the length.
  */
 function passwordConstraints(
   details: CollectedPageDetails,
@@ -36,19 +71,28 @@ function passwordConstraints(
   formId: number | undefined,
   blockPath: number[] = [],
 ): PasswordConstraints | undefined {
-  const isNew = new Set(analyzed.filter((f) => f.designation.autofillType === "NewPassword").map((f) => f.fieldId));
-  const sameScope = (f: CollectedPageDetails["fields"][number]) =>
+  const types = new Map(analyzed.map((f) => [f.fieldId, f.designation.autofillType]));
+  const sameScope = (f: PageField) =>
     formId !== undefined
       ? f.formId === formId
       : f.formId === undefined && (!blockPath.length || f.blockPath.some((id) => blockPath.includes(id)));
-  const fields = details.fields.filter((f) => (f.type === "password" || f.isMasked || isNew.has(f.fieldId)) && sameScope(f) && !f.isHidden);
-  const sized = fields.filter((f) => isNew.has(f.fieldId));
+  const scoped = details.fields.filter((f) => sameScope(f) && !f.isHidden);
+  const fields = scoped.filter((f) => isPasswordBox(f, types.get(f.fieldId)));
+  const isNew = (f: PageField) => types.get(f.fieldId) === "NewPassword";
+  // A box not read as new sizes the password only with room for one: a PIN drawn as a password field would cap it.
+  const sized = fields.some(isNew) ? fields.filter((f) => isNew(f) || Math.min(f.maxLength ?? Infinity, dataLimit(f, DATA_MAX) ?? Infinity) >= 8) : [];
   // A field carrying passwordrules is a new password by definition, whatever the classifier made of it.
-  const rules = [...sized, ...fields].find((f) => f.passwordRules?.trim())?.passwordRules;
-  const minLength = Math.max(0, ...sized.map((f) => f.minLength ?? 0)) || undefined;
-  const maxLength = Math.min(Infinity, ...sized.map((f) => f.maxLength ?? Infinity));
-  if (!rules && !minLength && maxLength === Infinity) return undefined;
-  return { ...(rules ? { rules } : {}), ...(minLength ? { minLength } : {}), ...(maxLength < Infinity ? { maxLength } : {}) };
+  const rules = scoped.find((f) => f.passwordRules?.trim())?.passwordRules;
+  const text = sized.length ? wordRules(details, sized, formId) : {};
+  const out: PasswordConstraints = { ...(rules ? { rules } : {}), ...lengthLimits(sized), ...(Object.keys(text).length ? { text } : {}) };
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** The tightest minlength/maxlength of `fields`, from their attributes or a validation library's data attributes. */
+function lengthLimits(fields: readonly PageField[]): { minLength?: number; maxLength?: number } {
+  const minLength = Math.max(0, ...fields.map((f) => Math.max(f.minLength ?? 0, dataLimit(f, DATA_MIN) ?? 0)));
+  const maxLength = Math.min(Infinity, ...fields.map((f) => Math.min(f.maxLength ?? Infinity, dataLimit(f, DATA_MAX) ?? Infinity)));
+  return { ...(minLength ? { minLength } : {}), ...(maxLength < Infinity ? { maxLength } : {}) };
 }
 
 export type FillRequest = (

@@ -22,3 +22,11 @@ test("password rules: required, allowed, custom classes and lengths", () => {
   assert.equal(ruleOptions({ rules: "maxlength: lots; minlength: -3" }, 20), undefined);
   assert.equal(ruleOptions({}, 20), undefined);
 });
+
+test("password rules: the page's words raise the generator's classes; passwordrules outranks them", () => {
+  const text = { minLength: 8, maxLength: 20, digit: 3, letter: 3, special: "refused" } as const;
+  assert.deepEqual(ruleOptions({ maxLength: 20, text }, 24), { length: 20, numbers: true, minNumber: 3, lowercase: true, minLowercase: 3, special: false });
+  assert.deepEqual(ruleOptions({ text: { upper: 1, special: "required" } }, 14), { length: 14, uppercase: true, minUppercase: 1, special: true, minSpecial: 1 });
+  assert.deepEqual(ruleOptions({ rules: "required: digit", text: { upper: 2 } }, 14), { length: 14, sets: [{ chars: "0123456789", min: 1 }] });
+  assert.equal(ruleOptions({ text: {} }, 14), undefined);
+});

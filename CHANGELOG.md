@@ -8,6 +8,10 @@ All notable changes to Warren. Versions match the `v*` release tags.
 
 - The inline menu now opens on two-step code boxes labelled only "Code" (such as Instagram's authenticator-app step)
   when the box is the only text field in its form.
+- "Use a strong password" now follows the rules a sign-up form states: length limits on any of its password boxes
+  (not only the one read as new), the limits jQuery Validate and ASP.NET validation keep in data attributes, and the
+  rules written in Turkish or English in the field's hints, validation messages and the form's checklist (length,
+  how many digits, letters, upper- and lower-case letters, whether a special character is required or refused).
 
 ## 0.1.2 — 2026-12-07
 
