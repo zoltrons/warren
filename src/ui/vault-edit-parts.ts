@@ -21,27 +21,23 @@ export async function newItem(ctx: Ctx) {
   startEdit(ctx, undefined, sitePrefill(st.page?.origin));
 }
 
+const hasStrings = (v: Record<string, unknown>, keys: readonly string[]) => keys.every((k) => typeof v[k] === "string");
+const hasArrays = (v: Record<string, unknown>, keys: readonly string[]) => keys.every((k) => Array.isArray(v[k]));
+
 function isEditDraft(v: unknown): v is EditDraft {
   return (
-    isRecord(v) &&
-    isRecord(v.base) &&
-    typeof v.type === "number" &&
-    typeof v.name === "string" &&
-    typeof v.notes === "string" &&
-    typeof v.folderId === "string" &&
-    typeof v.favorite === "boolean" &&
-    typeof v.reprompt === "boolean" &&
-    Array.isArray(v.collectionIds) &&
-    isRecord(v.data) &&
-    Array.isArray(v.uris) &&
-    Array.isArray(v.fields)
+    isRecord(v) && isRecord(v.base) && isRecord(v.data) &&
+    typeof v.type === "number" && typeof v.favorite === "boolean" && typeof v.reprompt === "boolean" &&
+    hasStrings(v, ["name", "notes", "folderId"]) && hasArrays(v, ["uris", "fields"]) &&
+    (v.collectionIds === undefined || Array.isArray(v.collectionIds))
   );
 }
 
 function parseStashedDraft(raw: string): { draft: EditDraft; isNew: boolean; atOpen?: string } | undefined {
   const parsed: unknown = JSON.parse(raw);
   if (!isRecord(parsed) || !isEditDraft(parsed.draft) || typeof parsed.isNew !== "boolean") return undefined;
-  return { draft: parsed.draft, isNew: parsed.isNew, atOpen: typeof parsed.atOpen === "string" ? parsed.atOpen : undefined };
+  const draft: EditDraft = { ...parsed.draft, collectionIds: Array.isArray(parsed.draft.collectionIds) ? parsed.draft.collectionIds : [] };
+  return { draft, isNew: parsed.isNew, atOpen: typeof parsed.atOpen === "string" ? parsed.atOpen : undefined };
 }
 
 function appendPickedField(draft: EditDraft, f: { name: string; fieldType: string; label?: string; autofillType?: string }) {
