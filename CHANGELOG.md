@@ -2,7 +2,17 @@
 
 All notable changes to Warren. Versions match the `v*` release tags.
 
-## Unreleased
+## 0.1.2 — 2026-12-07
+
+### Security
+
+- Custom-field regex matching in the autofill engine now uses a bounded non-backtracking Thompson NFA matcher instead
+  of JavaScript `RegExp`, preventing catastrophic backtracking on adversarial page attributes or patterns.
+- Isolated key derivation and decrypted vault state inside a dedicated crypto Web Worker under the offscreen document
+  so locking terminates the worker and immediately releases Argon2id's WASM heap.
+- Hardened boundary JSON key normalization against `__proto__` prototype pollution, validated stored
+  `clearClipboardDelay` values against the allowlist, and ensured inline menu iframes set `allow="clipboard-write"`
+  before DOM attachment.
 
 ### Added
 
@@ -13,6 +23,10 @@ All notable changes to Warren. Versions match the `v*` release tags.
 
 ### Changed
 
+- Replaced the Rust autofill WASM crates with a pure-TypeScript autofill engine (`src/autofill/{clues,classify,plan,safe-regex}.ts`),
+  reducing the packaged extension size by ~390 KiB (~29%) and eliminating autofill WASM load overhead.
+- Replaced hand-written message validators with schema-first discriminated unions (`src/shared/messages.ts`) and added
+  strict type-aware linting (`oxlint` and `oxlint-tsgolint` dev-dependencies) across TypeScript and Rust.
 - Much faster inline menu and password field detection: single-pass shadow-aware DOM collection scoped to the active
   form or dialog/main container, native `checkVisibility` fast path without forced `form.innerText` layouts, O(1)
   in-memory passkey RP ID indexing, single-shot parallel `inlineFocus` → `inlineList` caching, and epoch-scoped policy
