@@ -88,6 +88,34 @@ export function guardClicks(): void {
   );
 }
 
+const nearby = new Map<Element, () => void>();
+// Seen in the page once: only such a row, now out of it, was dropped by a re-render (not built and attached later).
+const attached = new WeakSet<Element>();
+let nearObserver: IntersectionObserver | undefined;
+/** Runs `run` once, when `el` first comes on screen: a long list asks only for what is shown, not one request per row. */
+export function whenNear(el: Element, run: () => void): void {
+  nearObserver ??= new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        if (e.target.isConnected) attached.add(e.target);
+        if (!e.isIntersecting) continue;
+        nearby.get(e.target)?.();
+        nearby.delete(e.target);
+        nearObserver?.unobserve(e.target);
+      }
+      // Rows a re-render dropped never intersect again: let them go too.
+      // shortcut: a row attached late and off screen, then dropped, stays watched until the popup closes; fine for one view's rows.
+      for (const [row] of nearby) {
+        if (row.isConnected || !attached.has(row)) continue;
+        nearby.delete(row);
+        nearObserver?.unobserve(row);
+      }
+    },
+  );
+  nearby.set(el, run);
+  nearObserver.observe(el);
+}
+
 /** Animations are off: the user's system setting or Settings → Appearance. */
 export const motionOff = (): boolean =>
   document.documentElement.dataset.motion === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches;

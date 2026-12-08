@@ -47,7 +47,7 @@ export function loadFavicon(src: string): Promise<Favicon | null> {
       let tone: Tone = "";
       try {
         const bmp = await createImageBitmap(blob, { resizeWidth: 16, resizeHeight: 16 });
-        const c = new OffscreenCanvas(16, 16).getContext("2d");
+        const c = new OffscreenCanvas(16, 16).getContext("2d", { willReadFrequently: true }); // CPU-backed: getImageData without a GPU readback
         if (c) {
           c.drawImage(bmp, 0, 0);
           tone = toneOf(c.getImageData(0, 0, 16, 16).data);

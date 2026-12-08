@@ -1,7 +1,7 @@
 // Shared vault UI building blocks: tiles, secret colorization, toast, copy, popover menu, layout primitives.
 import { clipboardDigest } from "../shared/digest.ts";
 import { cardMark } from "./card-mark.ts";
-import { type Child, h, type Props, send, t, targetEl } from "./dom.ts";
+import { type Child, h, type Props, send, t, targetEl, whenNear } from "./dom.ts";
 import { cachedFavicon, type Favicon, loadFavicon } from "./favicon.ts";
 import { icon, type IconName } from "./icons.ts";
 import { type Ctx, settingsOf, st } from "./vault-shared.ts";
@@ -59,7 +59,7 @@ export function tile(name: string, type: number, uris: string[] = [], brand = ""
   };
   const known = cachedFavicon(src);
   if (known !== undefined) show(known);
-  else void loadFavicon(src).then(show);
+  else whenNear(el, () => void loadFavicon(src).then(show));
   return el;
 }
 

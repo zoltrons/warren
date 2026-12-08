@@ -429,7 +429,7 @@ short on purpose. Either way the reason is given here or in Known gaps.
   host permission already covers it) and nothing runs automatically. Maps links go to OpenStreetMap
   only when the user opens them.
 - **Website icons tell the server which sites the vault holds.** Off by default. When on, the popup asks
-  `<server>/icons/<host>/icon.png` for every login, so the server (and a proxy in front of it) sees those hosts in
+  `<server>/icons/<host>/icon.png` for each login as it comes on screen in the list, so the server (and a proxy in front of it) sees those hosts in
   clear text, which the encrypted URIs otherwise hide. Redirects are followed (`src/ui/favicon.ts`): when the
   server's icon service redirects (Vaultwarden's `ICON_SERVICE=google`, `duckduckgo`, ...), that third party sees
   the hosts too, as the server admin configured. Requests carry no cookies and no referrer.

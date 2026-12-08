@@ -6,6 +6,8 @@ All notable changes to Warren. Versions match the `v*` release tags.
 
 ### Fixed
 
+- With website icons on, the popup no longer stalls for seconds after unlock on a large vault: icons load as their
+  rows come on screen.
 - The inline menu now opens on two-step code boxes labelled only "Code" (such as Instagram's authenticator-app step)
   when the box is the only text field in its form.
 - "Use a strong password" now follows the rules a sign-up form states: length limits on any of its password boxes
