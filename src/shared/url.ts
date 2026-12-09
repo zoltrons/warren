@@ -40,6 +40,9 @@ export const sameSite = (a: string, b: string): boolean => {
 };
 
 /** The `enroll` page of a /.well-known/passkey-endpoints document (W3C draft), if it is an https page of the same site. */
+/** A saved website as an http(s) URL; Bitwarden allows a bare host ("github.com"), which means https. */
+export const website = (u: string): URL | undefined => httpUrl({ url: /^[a-z][\w+.-]*:/i.test(u) ? u : `https://${u}` });
+
 export function passkeyEnrollUrl(doc: unknown, host: string): string | undefined {
   const raw: unknown = typeof doc === "object" && doc !== null ? Reflect.get(doc, "enroll") : undefined;
   const url = typeof raw === "string" ? URL.parse(raw) : null;

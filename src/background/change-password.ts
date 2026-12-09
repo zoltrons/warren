@@ -4,7 +4,7 @@
 // boxes and the login's current one into autocomplete="current-password". The user submits; the save bar's update
 // waits for that, so a password the site refuses never replaces the one that works.
 import type { VaultItem } from "../shared/messages.ts";
-import { httpUrl, passkeyEnrollUrl, sameSite } from "../shared/url.ts";
+import { httpUrl, passkeyEnrollUrl, sameSite, website } from "../shared/url.ts";
 import { readBytes } from "../transport/http.ts";
 import { UserError, msg } from "./errors.ts";
 import { coreCall } from "./core.ts";
@@ -18,9 +18,6 @@ import { addGeneratorHistory, isUnlocked } from "./vault.ts";
 
 /** Long enough to sign in again on the way (a site may ask before it shows the form), short enough to forget. */
 const WINDOW_MS = 10 * 60_000;
-
-/** A saved website as an http(s) URL; Bitwarden allows a bare host ("github.com"), which means https. */
-const website = (u: string) => httpUrl({ url: /^[a-z][\w+.-]*:/i.test(u) ? u : `https://${u}` });
 
 async function changeableLogin(id: string): Promise<VaultItem> {
   const item = await coreCall<VaultItem>({ op: "cipherSummary", id });
