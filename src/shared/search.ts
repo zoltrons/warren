@@ -91,3 +91,15 @@ export function byRelevance<T extends { name: string }>(items: T[], query: strin
     .toSorted((a, b) => a.r - b.r || a.at - b.at)
     .map((x) => x.item);
 }
+
+/** Ids of logins that share a site (host of the first website) and a username with another login: import leftovers. */
+export function duplicateIds(items: readonly { id: string; type: number; sub: string; uris: string[] }[]): Set<string> {
+  const byKey = new Map<string, string[]>();
+  for (const i of items) {
+    const host = i.type === 1 && i.uris[0] ? hostOf(i.uris[0]).replace(/^www\./, "") : "";
+    if (!host) continue;
+    const key = `${host}\n${fold(i.sub)}`;
+    byKey.set(key, [...(byKey.get(key) ?? []), i.id]);
+  }
+  return new Set([...byKey.values()].filter((ids) => ids.length > 1).flat());
+}

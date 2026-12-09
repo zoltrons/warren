@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { byRelevance, folded, matchesQuery, parseQuery, type Searchable } from "./search.ts";
+import { byRelevance, duplicateIds, folded, matchesQuery, parseQuery, type Searchable } from "./search.ts";
 
 const item = (over: Partial<Searchable> = {}): Searchable => folded({ name: "GitHub", sub: "ada@example.com", uris: ["https://github.com/login"], folder: "Work", type: ["login"], flags: ["favorite"], ...over });
 const find = (q: string, i = item()) => matchesQuery(parseQuery(q), i);
@@ -47,4 +47,10 @@ test("search folds case, accents and the Turkish dotted and dotless i", () => {
 test("search results lead with the best name matches, ties in the given order", () => {
   const names = ["My GitHub", "Gitea", "Digital", "Bank", "GitHub"].map((name) => ({ name }));
   assert.deepEqual(byRelevance(names, "git").map((x) => x.name), ["Gitea", "GitHub", "My GitHub", "Digital", "Bank"]);
+});
+
+test("duplicates share a site and a username; other types and other users are not", () => {
+  const l = (id: string, sub: string, uri: string, type = 1) => ({ id, type, sub, uris: [uri] });
+  const ids = duplicateIds([l("a", "Ada", "https://www.github.com/login"), l("b", "ada", "github.com"), l("c", "bob", "github.com"), l("d", "ada", "github.com", 2), l("e", "", "")]);
+  assert.deepEqual([...ids].toSorted(), ["a", "b"]);
 });
