@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hasMarkup, parseInline, toggleTask } from "../shared/markdown.ts";
+import { hasMarkup, parseInline, toggleTask, asChecklist } from "../shared/markdown.ts";
 
 test("inline markup is split into tokens", () => {
   assert.deepEqual(parseInline("a **b** *c* `d` [e](https://x.y/z)"), [
@@ -31,4 +31,9 @@ test("a checklist box toggles on its own line only, line endings kept", () => {
   assert.equal(toggleTask(text, 1), "Codes\r\n- [x] one\r\n- [x] two\n* [X] three");
   assert.equal(toggleTask(text, 3), "Codes\r\n- [ ] one\r\n- [x] two\n* [ ] three");
   assert.equal(toggleTask(text, 0), text);
+});
+
+test("selected recovery codes become one box each; prose stays one box", () => {
+  assert.equal(asChecklist(" 1a2b-3c4d  5e6f-7a8b\n9c0d-1e2f "), "- [ ] 1a2b-3c4d\n- [ ] 5e6f-7a8b\n- [ ] 9c0d-1e2f");
+  assert.equal(asChecklist("Use these codes\nif you lose 2 phones"), "- [ ] Use these codes if you lose 2 phones");
 });

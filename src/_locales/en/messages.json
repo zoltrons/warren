@@ -506,6 +506,34 @@
   "omniboxLocked": {
     "message": "Unlock Warren to search your logins"
   },
+  "ctxSaveSelection": {
+    "message": "Save selection to Warren (recovery codes, notes)"
+  },
+  "savedFromPage": {
+    "message": "Saved from $P1$ on $P2$:",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "notesFor": {
+    "message": "$P1$ notes",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "selectionNotSaved": {
+    "message": "Not saved to Warren"
+  },
+  "selectionSaved": {
+    "message": "Saved to Warren"
+  },
   "ctxPaste": {
     "message": "Paste here (for fields that block pasting)"
   },

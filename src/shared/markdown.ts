@@ -31,3 +31,13 @@ export const hasMarkup = (text: string): boolean => text.split(/\r?\n/).some((l)
 /** `text` with the checklist box on line `at` ticked or cleared. */
 export const toggleTask = (text: string, at: number): string =>
   text.split(/(?<=\n)/).map((l, i) => (i === at ? l.replace(/^(\s*[-*]\s+\[)([ xX])\]/, (_, pre: string, mark: string) => `${pre}${mark === " " ? "x" : " "}]`) : l)).join("");
+
+/**
+ * Selected page text as a checklist: whitespace-separated codes (each with a digit, as recovery codes have) one box
+ * per code, so a used code can be ticked off; anything else one box with the whole text.
+ */
+export function asChecklist(text: string): string {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  const codes = words.length > 1 && words.every((w) => /\d/.test(w) && w.length <= 64);
+  return (codes ? words : [text.trim().replace(/\s+/g, " ")]).map((w) => `- [ ] ${w}`).join("\n");
+}

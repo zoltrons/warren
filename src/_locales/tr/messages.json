@@ -506,6 +506,34 @@
   "omniboxLocked": {
     "message": "Girişlerinde aramak için Warren'ın kilidini aç"
   },
+  "ctxSaveSelection": {
+    "message": "Seçimi Warren'a kaydet (kurtarma kodları, notlar)"
+  },
+  "savedFromPage": {
+    "message": "$P1$ sayfasından $P2$ tarihinde kaydedildi:",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "notesFor": {
+    "message": "$P1$ notları",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "selectionNotSaved": {
+    "message": "Warren'a kaydedilemedi"
+  },
+  "selectionSaved": {
+    "message": "Warren'a kaydedildi"
+  },
   "ctxPaste": {
     "message": "Buraya yapıştır (yapıştırmayı engelleyen alanlar için)"
   },
