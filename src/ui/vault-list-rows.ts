@@ -66,7 +66,7 @@ const YEAR_MS = 365 * 24 * 3600 * 1000;
 const FLAGS: Record<string, (i: VaultItem) => boolean> = {
   favorite: (i) => i.favorite, reused: (i) => !!i.reused, weak: (i) => !!i.weak, totp: (i) => i.hasTotp, reprompt: (i) => !!i.reprompt,
   passkey: (i) => !!i.hasPasskey, nopassword: (i) => !!i.noPassword, readonly: (i) => i.readOnly, insecure: (i) => i.uris.some(isInsecureUri),
-  duplicate: isDuplicate,
+  duplicate: isDuplicate, expired: (i) => !!i.expired,
   old: (i) => i.type === 1 && !i.noPassword && Date.now() - (i.passwordDate ?? i.creationDate ?? Date.now()) > YEAR_MS,
 };
 
@@ -263,11 +263,12 @@ function copyKeys(ctx: Ctx, i: VaultItem): Props {
   };
 }
 
-/** The status marks after a row's name (code, weak or reused, favorite), the same in every list section. */
+/** The status marks after a row's name (code, weak or reused, expired card, favorite), the same in every list section. */
 export function rowMarks(i: VaultItem): Child[] {
   return [
     i.hasTotp && !(iconMode() && i.type === 1) ? h("span", { class: "meta" }, icon("timer", t("oneTimeCode"))) : null,
     i.reused || i.weak ? h("span", { class: "meta warn" }, icon("error", t(i.reused ? "filterReused" : "filterWeak"))) : null,
+    i.expired ? h("span", { class: "meta warn" }, icon("calendar", t("expired"))) : null,
     i.favorite ? h("span", { class: "meta fav" }, icon("star", t("favorite"))) : null,
   ];
 }
@@ -277,7 +278,7 @@ export function rowLabel(i: VaultItem, name: string): string {
   let warn = "";
   if (i.reused) warn = t("filterReused");
   else if (i.weak) warn = t("filterWeak");
-  const marks = [i.sub, i.hasTotp ? t("oneTimeCode") : "", warn, i.favorite ? t("favorite") : ""];
+  const marks = [i.sub, i.hasTotp ? t("oneTimeCode") : "", warn, i.expired ? t("expired") : "", i.favorite ? t("favorite") : ""];
   return [t("showItem", name), ...marks.filter(Boolean)].join(", ");
 }
 

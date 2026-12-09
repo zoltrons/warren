@@ -114,6 +114,14 @@ function loginSummaryExtras(type: number, login: Json | undefined): Partial<Vaul
   };
 }
 
+/** A card past the end of its expiry month (a card works through that month). */
+function cardExpired(card: Json | undefined): boolean {
+  const m = Number(s(card?.expMonth));
+  const y = Number(s(card?.expYear));
+  if (!(m >= 1 && m <= 12) || !(y > 0)) return false;
+  return new Date(y < 100 ? 2000 + y : y, m, 1).getTime() <= Date.now();
+}
+
 function summaryExtras(c: Json, type: number, login: Json | undefined): Partial<VaultItem> {
   const card = o(c.card);
   return {
@@ -121,6 +129,7 @@ function summaryExtras(c: Json, type: number, login: Json | undefined): Partial<
     ...(Number(c.reprompt) === 1 ? { reprompt: true } : {}),
     ...(hidesPasswords(c) ? { hidesPassword: true } : {}),
     ...(type === 3 ? { brand: shownBrand(s(card?.brand), s(card?.number)) } : {}),
+    ...(type === 3 && cardExpired(card) ? { expired: true } : {}),
     ...(c.failed ? { failed: true } : {}),
   };
 }
