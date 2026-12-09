@@ -2,6 +2,7 @@
 import type { FillResult, PageLogin } from "../autofill/types.ts";
 import { type Clause, folded, matchesQuery, type Searchable } from "../shared/search.ts";
 import type { VaultItem } from "../shared/messages.ts";
+import { isInsecureUri } from "../shared/uri-tools.ts";
 import { type Child, h, type Props, send, t } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
 import { sitePrefill, startEdit } from "./vault-edit.ts";
@@ -51,7 +52,10 @@ export function searchable(i: VaultItem): Searchable {
 
 export function searchFields(i: VaultItem): Searchable {
   const typeKey = TYPE_LABEL[i.type];
-  const flags = [i.favorite && "favorite", i.reused && "reused", i.weak && "weak", i.hasTotp && "totp", i.reprompt && "reprompt"].filter((f): f is string => !!f);
+  const flags = [
+    i.favorite && "favorite", i.reused && "reused", i.weak && "weak", i.hasTotp && "totp", i.reprompt && "reprompt",
+    i.hasPasskey && "passkey", i.noPassword && "nopassword", i.readOnly && "readonly", i.uris.some(isInsecureUri) && "insecure",
+  ].filter((f): f is string => !!f);
   return {
     name: i.name,
     sub: i.sub,
