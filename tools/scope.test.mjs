@@ -1,31 +1,44 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { scope } from "./scope.mjs";
+import { ALL_SHARDS, scope } from "./scope.mjs";
 
-const none = { rust: false, ext: false, e2e: false };
-const every = { rust: true, ext: true, e2e: true };
+const none = { rust: false, ext: false, e2e: false, workflows: false, advisories: false, shards: [] };
+const every = { rust: true, ext: true, e2e: true, workflows: true, advisories: true, shards: ALL_SHARDS };
 
-test("docs, site and non-ci workflows need no build or test", () => {
-  assert.deepEqual(scope(["README.md", "docs/SECURITY.md", "site/index.html", "brand/icon.svg", ".github/workflows/release.yml"]), none);
+test("docs, site and brand need no build or test", () => {
+  assert.deepEqual(scope(["README.md", "docs/SECURITY.md", "site/index.html", "brand/icon.svg"]), none);
   assert.deepEqual(scope([]), none);
 });
 
-test("TypeScript runs the extension job and e2e, not Rust", () => {
-  assert.deepEqual(scope(["src/ui/popup.css"]), { rust: false, ext: true, e2e: true });
+test("non-ci workflows only run workflow lint", () => {
+  assert.deepEqual(scope([".github/workflows/release.yml"]), { ...none, workflows: true });
 });
 
-test("a unit test or a smoke tool alone skips e2e", () => {
-  assert.deepEqual(scope(["src/shared/csv.test.ts", "tools/smoke-fill.mjs"]), { rust: false, ext: true, e2e: false });
+test("localized TS changes run only their matching E2E shards; shared UI/config/en locale run all", () => {
+  assert.deepEqual(scope(["src/autofill/plan.ts"]), { rust: false, ext: true, e2e: true, workflows: false, advisories: false, shards: ["inline-passkeys"] });
+  assert.deepEqual(scope(["src/transport/auth.ts"]), { rust: false, ext: true, e2e: true, workflows: false, advisories: false, shards: ["other"] });
+  assert.deepEqual(scope(["src/ui/emergency.ts"]), { rust: false, ext: true, e2e: true, workflows: false, advisories: false, shards: ["vault-collab"] });
+  assert.deepEqual(scope(["src/ui/dom.ts"]), { rust: false, ext: true, e2e: true, workflows: false, advisories: false, shards: ALL_SHARDS });
+  assert.deepEqual(scope(["src/ui/popup.css"]), { rust: false, ext: true, e2e: true, workflows: false, advisories: false, shards: ALL_SHARDS });
+  assert.deepEqual(scope(["src/transport/config.ts"]), { rust: false, ext: true, e2e: true, workflows: false, advisories: false, shards: ALL_SHARDS });
+  assert.deepEqual(scope(["src/_locales/en/messages.json"]), { rust: false, ext: true, e2e: true, workflows: false, advisories: false, shards: ALL_SHARDS });
 });
 
-test("a crate runs everything: its wasm goes into the extension", () => {
-  assert.deepEqual(scope(["crates/core-wasm/src/lib.rs"]), every);
-  assert.deepEqual(scope(["Cargo.lock"]), every);
+test("unit tests, non-en locales, icons and smoke tools skip e2e", () => {
+  assert.deepEqual(scope(["src/shared/csv.test.ts", "tools/smoke-fill.mjs", "src/_locales/tr/messages.json", "src/ui/icons.ts"]), {
+    rust: false, ext: true, e2e: false, workflows: false, advisories: false, shards: [],
+  });
+});
+
+test("a crate runs rust, ext and all e2e shards; lockfile changes also run advisories", () => {
+  assert.deepEqual(scope(["crates/core-wasm/src/lib.rs"]), { rust: true, ext: true, e2e: true, workflows: false, advisories: false, shards: ALL_SHARDS });
+  assert.deepEqual(scope(["Cargo.lock"]), { rust: true, ext: true, e2e: true, workflows: false, advisories: true, shards: ALL_SHARDS });
+  assert.deepEqual(scope(["deny.toml"]), { ...none, advisories: true });
 });
 
 test("the check definitions and unknown files run everything that applies", () => {
   assert.deepEqual(scope([".github/workflows/ci.yml"]), every);
   assert.deepEqual(scope(["tools/verify.mjs"]), every);
-  assert.deepEqual(scope(["crates/README.md"]), every);
-  assert.deepEqual(scope(["something-new.yaml"]), { rust: false, ext: true, e2e: true });
+  assert.deepEqual(scope(["crates/README.md"]), { rust: true, ext: true, e2e: true, workflows: false, advisories: false, shards: ALL_SHARDS });
+  assert.deepEqual(scope(["something-new.yaml"]), { rust: false, ext: true, e2e: true, workflows: false, advisories: false, shards: ALL_SHARDS });
 });

@@ -4,10 +4,9 @@ import assert from "node:assert/strict";
 import { createHash, createPublicKey, generateKeyPairSync, randomBytes, verify } from "node:crypto";
 import { type Page } from "playwright-core";
 import { call } from "../../src/transport/http.ts";
-import { BASE, step, apiSession, SITE, ctx, sw, page, unlockIfLocked, authenticator } from "./harness.ts";
-import { vaultUser } from "./vault.ts";
+import { BASE, step, apiSession, frameOf, SITE, ctx, sw, page, unlockIfLocked, authenticator } from "./harness.ts";
+import { vaultUser } from "./vault-fixture.ts";
 import { loginPage, reopenPopup } from "./autofill.ts";
-import { frameOf } from "./inline.ts";
 
 // The page calls WebAuthn; our approval window opens as a new page; Node verifies the results.
 export const approve = async (action: (w: Page) => Promise<void>) => {
@@ -29,6 +28,17 @@ await step("passkeys: page shim and relay are declared statically on every secur
   const dynamic = await sw.evaluate(() => chrome.scripting.getRegisteredContentScripts({ ids: ["warren-passkey-page", "warren-passkey-relay"] }));
   assert.deepEqual(dynamic, []);
   await loginPage.reload(); // the shim applies to new documents
+  const advertised = await loginPage.evaluate(async () => [
+    await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(),
+    await PublicKeyCredential.isConditionalMediationAvailable(),
+  ]);
+  assert.deepEqual(advertised, [true, true]);
+  const caps = await loginPage.evaluate(async () => (PublicKeyCredential.getClientCapabilities ? await PublicKeyCredential.getClientCapabilities() : null));
+  if (caps) {
+    for (const k of ["conditionalCreate", "conditionalGet", "passkeyPlatformAuthenticator", "relatedOrigins", "userVerifyingPlatformAuthenticator", "extension:credProps"])
+      assert.equal(caps[k], true, k);
+    assert.deepEqual(Object.keys(caps), Object.keys(caps).sort(), "keys sorted");
+  }
 });
 
 await step("passkeys: create on a site, saved to the vault, attestation valid", async () => {
@@ -221,7 +231,7 @@ await step("passkeys: a conditional get started while locked appears in the inli
     return [...new Uint8Array(r.userHandle!)];
   }, [...challenge]);
   got.catch(() => undefined);
-  await loginPage.waitForTimeout(300); // let the locked conditional request register in the service worker
+  await loginPage.waitForTimeout(100); // let the locked conditional request register in the service worker
   await unlockIfLocked();
   // No page reload: focusing the field after unlock immediately offers the waiting conditional passkey.
   await loginPage.locator("#u").click();
@@ -362,10 +372,10 @@ await step("passkeys: signalCurrentUserDetails renames the site's passkey in the
   assert.equal(await name(), "pk-user");
   const signal = (n: string) => loginPage.evaluate((n) => (PublicKeyCredential as unknown as { signalCurrentUserDetails(o: unknown): Promise<void> }).signalCurrentUserDetails({ rpId: "localhost", userId: "AQIDBA", name: n, displayName: n }), n);
   await signal("pk-renamed");
-  for (let i = 0; i < 50 && (await name()) !== "pk-renamed"; i++) await loginPage.waitForTimeout(100);
+  for (let i = 0; i < 200 && (await name()) !== "pk-renamed"; i++) await loginPage.waitForTimeout(25);
   assert.equal(await name(), "pk-renamed");
   await signal("pk-user"); // back, for the steps after this one
-  for (let i = 0; i < 50 && (await name()) !== "pk-user"; i++) await loginPage.waitForTimeout(100);
+  for (let i = 0; i < 200 && (await name()) !== "pk-user"; i++) await loginPage.waitForTimeout(25);
   assert.equal(await name(), "pk-user");
   s.done();
 });
@@ -437,4 +447,67 @@ await step("passkeys: an RP ID Warren may not use goes to the browser, with no w
   ctx.off("page", watch);
   assert.equal(got, "SecurityError"); // the browser's own answer for another site's RP ID
   assert.deepEqual(opened.filter((p) => p.url().includes("popup.html?passkey=")), [], "Warren's window opened for an unusable RP ID");
+});
+
+await step("passkeys: rapid modal calls open one window and refuse extras while conditional stays pending; forged create is refused", async () => {
+  const pageErrors: string[] = [];
+  const onPageErr = (e: Error) => pageErrors.push(String(e));
+  loginPage.on("pageerror", onPageErr);
+  const windows: Page[] = [];
+  const onWin = (p: Page) => {
+    if (p.url().includes("popup.html?passkey=")) windows.push(p);
+  };
+  ctx.on("page", onWin);
+  try {
+    await loginPage.goto(`${SITE}/login`);
+    await loginPage.locator("#u").click();
+    const firstWin = ctx.waitForEvent("page", { predicate: (p) => p.url().includes("popup.html?passkey=") });
+    const settled = loginPage.evaluate(async (ch) => {
+      const states: string[] = [];
+      const track = (promise: Promise<unknown>) => {
+        const i = states.push("pending") - 1;
+        promise.then(() => (states[i] = "resolved"), (e: unknown) => (states[i] = (e as DOMException)?.name ?? String(e)));
+      };
+      const publicKey = { challenge: Uint8Array.from(ch), rpId: "localhost" };
+      for (let i = 0; i < 5; i++) track(navigator.credentials.get({ publicKey }));
+      track(navigator.credentials.get({ mediation: "conditional", publicKey }));
+      await new Promise((r) => setTimeout(r, 350));
+      return states;
+    }, [...challenge]);
+    const w = await firstWin;
+    await w.waitForLoadState();
+    const states = await settled;
+    assert.equal(windows.length, 1, "one approval window per tab");
+    assert.deepEqual(states.slice(1, 5), Array(4).fill("NotAllowedError"));
+    assert.equal(states[5], "pending", "a conditional call next to a modal one is not refused");
+    await w.close();
+
+    // Forged conditional create without any filled login in this tab: refused with NotAllowedError and no window.
+    windows.length = 0;
+    const forgedRes = await loginPage.evaluate(
+      () =>
+        new Promise<Record<string, unknown>>((resolve) => {
+          const onMsg = (e: MessageEvent) => {
+            if (e.data?.warren === "res" && e.data?.id === "forged") {
+              removeEventListener("message", onMsg);
+              resolve(e.data.result);
+            }
+          };
+          addEventListener("message", onMsg);
+          postMessage(
+            {
+              warren: "req", id: "forged", kind: "create", conditional: true,
+              options: { rpName: "x", user: { id: "AA", name: "x", displayName: "x" }, challenge: "AA", exclude: [], discoverable: true, userVerification: "preferred", algs: [-7] },
+            },
+            "*",
+          );
+        }),
+    );
+    assert.equal((forgedRes.error as { name?: string } | undefined)?.name, "NotAllowedError");
+    assert.equal(windows.length, 0, "a forged conditional create opened a window");
+    assert.deepEqual(pageErrors, []);
+  } finally {
+    loginPage.off("pageerror", onPageErr);
+    ctx.off("page", onWin);
+  }
 });

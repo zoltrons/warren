@@ -15,11 +15,11 @@ need (`tools/scope.mjs`: docs need none, TypeScript skips the Rust job); the nig
 
 | Task | Command |
 |---|---|
-| After every change: types, `oxlint --type-aware`, unit tests (`src/**/*.test.ts`, `tools/*.test.mjs`), contrast (~35 s) | `npm run check` (= `node tools/verify.mjs`) |
+| After every change: types, `oxlint --type-aware`, unit tests (`src/**/*.test.ts`, `tools/*.test.mjs`), contrast (~2 s, parallel) | `npm run check` (= `node tools/verify.mjs`) |
 | Before every push: what CI runs for this change but e2e (scope from the files that differ from origin/main) | `node tools/verify.mjs push` |
 | Every check but e2e (wasm, rust, build, size, smoke tests, workflow/secret lint), before a version commit | `node tools/verify.mjs full` |
 | e2e vs. Vaultwarden **testing** (main, the next release: development target) + mock IdP; `VW_TAG=latest` for the supported release, CI runs both | `bash dev/vaultwarden/up.sh` (docker or Apple `container`), then `node tools/verify.mjs e2e --only vault,inline` |
-| One task | `node tools/verify.mjs <task>`: `typecheck oxlint unit contrast fmt clippy vectors wasm build size fill biometric passkeys lint e2e` |
+| One task | `node tools/verify.mjs <task>`: `typecheck oxlint unit contrast fmt clippy vectors wasm build size fill biometric lint e2e` |
 | Release, once the `Version X.Y.Z` commit is on main | `bash tools/release.sh X.Y.Z` (starts a full ci run and waits for it, signs, pushes the tag) |
 | UI screenshots, stubbed worker | `node dev/preview/build.mjs && node dev/preview/shot.mjs [dir] [--only list,menu]` |
 | Icons from `brand/icon.svg` + `brand/wordmark.svg` | `node tools/icons.mjs [--sheet out.png]` |
@@ -30,8 +30,7 @@ before pushing, not after every edit. The full e2e suite is CI's: locally `e2e` 
 or loop a flaky test in the foreground. A stage that can take over 2 min (`push`, `e2e`, `gh run watch`, `release.sh`) runs in the background
 (`run_in_background`), never as a foreground `sleep`/`until` poll.
 
-e2e groups (`tests/e2e/<group>.ts`, in order): `auth webauthn send vault autofill inline passkeys vectors sso`; a group
-imports the groups it builds on, so `--only inline` also runs `vault` and `autofill`.
+e2e groups (`tests/e2e/<group>.ts`, in order): `auth webauthn send vault vault-collab autofill inline passkeys vectors sso`; `vault`, `vault-collab`, `autofill`, `inline` and `passkeys` share `vault-fixture.ts` so each shard runs independently.
 
 ## Layout
 

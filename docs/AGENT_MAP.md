@@ -115,7 +115,7 @@ file over 8 KiB gets a ceiling from its role.
 | `tools/fetch-test-vectors.sh` | sdk-internal test vectors → `target/test-vectors` (GNU tar or macOS bsdtar). Used by `crates/core-wasm/tests/vectors.rs` and the e2e `vectors` group. |
 | `tools/size-report.mjs`, `size-budget.json` | Size report; fails over budget and says by how much. |
 | `tools/check-contrast.mjs` | WCAG contrast of every token pair, both themes. |
-| `tools/smoke-fill.mjs`, `smoke-passkeys.mjs`, `smoke-biometric.mjs` | Browser smoke tests without a server (`HEADED=1` to watch). |
+| `tools/smoke-fill.mjs`, `smoke-biometric.mjs` | Browser smoke tests without a server (`HEADED=1` to watch). |
 | `tools/mutate.mjs` | Mutation check for SECURITY.md invariants (docs/VERIFICATION.md). |
 | `tools/icons.mjs` | PNG icons from `brand/*.svg`. |
 | `tools/identity-data.mjs` | Builds `src/ui/identity-data.json` for the identity generator. |
@@ -125,7 +125,7 @@ file over 8 KiB gets a ceiling from its role.
 | `tools/pack-crx.mjs`, `verify-tag.sh` | Release signing and tag verification. |
 | `dev/vaultwarden/` | Local Vaultwarden + mock IdP for e2e. `up.sh` starts both with docker compose or Apple `container` (recreated each run, `--pull` for a newer image); `VW_TAG` picks `testing` (default) or `latest`. |
 | `dev/preview/` | Renders popup/menu/bar against a stubbed worker (`stub.ts`) for screenshots and UI audits (`shot.mjs --only <scene,...>` for one screen). |
-| `tests/e2e/` | The e2e suite against Vaultwarden. `run.ts` runs the groups in order (`--only` picks some); `harness.ts` holds the browser, the test site, fixtures (`register`, `apiSession`, `ensureSignedIn`) and `step`. One module per group: `auth`, `webauthn`, `send`, `vault`, `autofill`, `inline`, `passkeys`, `vectors`, `sso`. A group imports the groups whose fixtures it uses (ESM runs those first); the others start with `ensureSignedIn()`. |
+| `tests/e2e/` | The e2e suite against Vaultwarden. `run.ts` runs the groups in order (`--only` picks some); `harness.ts` holds the browser, test site, cached fixtures (`register`, `apiSession`, `frameOf`, `ensureSignedIn`) and `step`; `vault-fixture.ts` seeds the shared vault user. Groups: `auth`, `webauthn`, `send`, `vault`, `vault-collab`, `autofill`, `inline`, `passkeys`, `vectors`, `sso`. |
 | `src/**/*.test.ts` | Unit tests (`node --test`, type stripping, no `@types/node`). They sit next to the module they test. |
 
 ## 3. How to make a change
@@ -245,7 +245,7 @@ menu and save bar (`menu.html`, `bar.html`, and the `popup.css` rules they share
 | `src/ui/popup.css` tokens | `npm run check` (contrast is part of it) |
 | `src/autofill/*` | `npm run check`, `verify build fill` |
 | `crates/core-wasm` | `verify wasm vectors size`, plus `e2e --only vectors` |
-| Passkeys | `verify passkeys` (+ `fido2.test.ts`), `e2e --only passkeys` |
+| Passkeys | `npm run check` (`fido2.test.ts`, `vault-race.test.ts`), `e2e --only passkeys` |
 | Biometric unlock | `verify biometric` |
 | Transport, account, sync, server behavior | `bash dev/vaultwarden/up.sh`, then `verify e2e --only <group>` (login/2FA/unlock: `auth`; sync/save/import/export: `vault`; Send: `send`; SSO: `sso`) |
 | Inline menu, save bar, picker | `e2e --only inline` (runs `vault`, `autofill` first) |

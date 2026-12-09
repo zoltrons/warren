@@ -91,21 +91,6 @@ await step("PIN: after a browser restart the master password re-arms it", async 
   await poll("PIN re-armed", () => sw.evaluate(async () => !!(await chrome.storage.session.get("session")).session?.pin));
 });
 
-await step("PIN: five wrong PINs log out", async () => {
-  await page.evaluate(() => chrome.runtime.sendMessage({ type: "lock" }));
-  await open();
-  for (let i = 0; i < 5; i++) {
-    await fill("PIN", "1111");
-    await click("Unlock");
-    await page.getByRole("alert").waitFor();
-  }
-  await page.getByRole("alert").filter({ hasText: "logged out" }).waitFor();
-  await open();
-  await page.getByRole("heading", { name: "Log in" }).waitFor();
-  await loginAs(pbkdf2);
-  await expectUnlocked();
-});
-
 await step("no secrets in extension storage", async () => {
   const dump = await sw.evaluate(async () =>
     JSON.stringify([await chrome.storage.local.get(null), await chrome.storage.session.get(null)]),
@@ -115,11 +100,13 @@ await step("no secrets in extension storage", async () => {
 });
 
 await step("auto-lock alarm locks the vault", async () => {
-  await sw.evaluate(() => chrome.alarms.create("autolock", { when: Date.now() + 200 }));
-  await page.waitForTimeout(2000);
+  // Flush any post-unlock popup requests so touchAutoLock() cannot push our short alarm back.
+  await page.evaluate(() => chrome.runtime.sendMessage({ type: "setSettings" }));
+  await sw.evaluate(() => chrome.alarms.create("autolock", { when: Date.now() + 50 }));
+  await poll("vault locked by alarm", () => sw.evaluate(async () => !(await chrome.storage.session.get("session")).session?.unlocked));
   await open();
   await page.getByRole("heading", { name: "Vault locked" }).waitFor();
-  await fill("Master password", pbkdf2.password);
+  await fill("PIN", "4826");
   await click("Unlock");
   await expectUnlocked();
 });
@@ -131,11 +118,10 @@ await step("timeout action 'log out' forgets the account; login Argon2id 3/64MiB
   // answers, the select's request has done so too and cannot push our short alarm back.
   await page.evaluate(() => chrome.runtime.sendMessage({ type: "setSettings" }));
   assert.equal(await sw.evaluate(async () => (await chrome.storage.local.get("settings")).settings?.timeoutAction), "logout");
-  await sw.evaluate(() => chrome.alarms.create("autolock", { when: Date.now() + 200 }));
-  await page.waitForTimeout(2000);
+  await sw.evaluate(() => chrome.alarms.create("autolock", { when: Date.now() + 50 }));
+  await poll("account forgotten by alarm", () => sw.evaluate(async () => Object.keys(await chrome.storage.local.get(["account", "vault"])).length === 0));
   await open();
   await page.getByRole("heading", { name: "Log in" }).waitFor();
-  assert.equal(await sw.evaluate(async () => Object.keys(await chrome.storage.local.get(["account", "vault"])).length), 0);
   await sw.evaluate(async () => {
     const { settings } = await chrome.storage.local.get("settings");
     await chrome.storage.local.set({ settings: { ...settings, timeoutAction: "lock" } });

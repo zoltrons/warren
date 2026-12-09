@@ -60,10 +60,26 @@ export async function step(name: string, fn: () => Promise<void>) {
 
 // ---------- server-side fixtures (through the API, like a fresh client would) ----------
 
+const userCacheKey = (u: TestUser) => `${u.email}\0${u.password}\0${u.kdf.join(",")}`;
+const authHashCache = new Map<string, string>();
+const tokenCache = new Map<string, { token: string; userId: string; Key: string; PrivateKey?: string }>();
+let activeWasmUser = "";
+
+/** Clears the cached WASM session when a test unlocks/locks `wasm` directly. */
+export function lockWasm() {
+  activeWasmUser = "";
+  wasm.lock();
+}
+
 export function authHash(u: TestUser): string {
+  const k = userCacheKey(u);
+  const hit = authHashCache.get(k);
+  if (hit) return hit;
   const h = wasm.deriveMasterKey(u.password, u.email, ...u.kdf);
   try {
-    return wasm.makeAuthHash(h, u.password, false);
+    const hash = wasm.makeAuthHash(h, u.password, false);
+    authHashCache.set(k, hash);
+    return hash;
   } finally {
     wasm.freeMasterKey(h);
   }
@@ -74,9 +90,11 @@ export async function register(label: string, kdf: Kdf): Promise<TestUser> {
   const token = await call(BASE, "POST", "/identity/accounts/register/send-verification-email", { json: { email: u.email, name: label } });
   const h = wasm.deriveMasterKey(u.password, u.email, ...kdf);
   const keys = JSON.parse(wasm.makeRegistrationKeys(h));
+  const hash = wasm.makeAuthHash(h, u.password, false);
+  authHashCache.set(userCacheKey(u), hash);
   await call(BASE, "POST", "/identity/accounts/register/finish", {
     json: {
-      email: u.email, emailVerificationToken: token, masterPasswordHash: wasm.makeAuthHash(h, u.password, false), key: keys.key,
+      email: u.email, emailVerificationToken: token, masterPasswordHash: hash, key: keys.key,
       kdf: kdf[0], kdfIterations: kdf[1], kdfMemory: kdf[0] === 1 ? kdf[2] : null, kdfParallelism: kdf[0] === 1 ? kdf[3] : null,
       userAsymmetricKeys: { publicKey: keys.publicKey, encryptedPrivateKey: keys.encryptedPrivateKey },
     },
@@ -85,11 +103,25 @@ export async function register(label: string, kdf: Kdf): Promise<TestUser> {
   return u;
 }
 
+/** Menu and bar are extension iframes inside a closed shadow root; Playwright still lists their frames. */
+export const frameOf = async (p: Page, file: string) => {
+  for (let i = 0; i < 200; i++) {
+    const f = p.frames().find((x) => x.url().includes(`/${file}`));
+    if (f) {
+      await f.waitForLoadState("load").catch(() => undefined);
+      await f.waitForFunction(() => document.body && document.body.offsetHeight > 20, undefined, { timeout: 3000 }).catch(() => undefined);
+      return f;
+    }
+    await p.waitForTimeout(25);
+  }
+  throw new Error(`${file} did not appear`);
+};
+
 /** Retries an async check (e.g. a value in extension storage) for up to 5 s. */
 export async function poll(what: string, check: () => Promise<boolean>): Promise<void> {
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 200; i++) {
     if (await check()) return;
-    await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 25));
   }
   assert.fail(`timed out waiting for ${what}`);
 }
@@ -97,10 +129,14 @@ export async function poll(what: string, check: () => Promise<boolean>): Promise
 export const totpNow = (key = TOTP_KEY) => JSON.parse(wasm.totp(key, Date.now())) as { code: string; remaining: number };
 /** The two-step login key: the server picks it (get-authenticator), so it is known only after enableTotp. */
 export let twoFactorKey = "";
+let lastTotpStep = 0;
 
-/** Vaultwarden rejects a TOTP code twice in the same step, so wait for a fresh one. */
+/** Vaultwarden rejects a TOTP code twice in the same step, so wait only if the current step was already used. */
 export async function freshTotp(): Promise<string> {
-  await new Promise((r) => setTimeout(r, (totpNow(twoFactorKey).remaining + 1) * 1000));
+  if (Math.floor(Date.now() / 30_000) <= lastTotpStep) {
+    await new Promise((r) => setTimeout(r, (totpNow(twoFactorKey).remaining + 1) * 1000));
+  }
+  lastTotpStep = Math.floor(Date.now() / 30_000);
   return totpNow(twoFactorKey).code;
 }
 
@@ -112,53 +148,86 @@ export async function enableTotp(u: TestUser): Promise<void> {
     json: { masterPasswordHash: authHash(u) },
   })) as { authenticator: { key: string }; userVerificationToken: string };
   twoFactorKey = setup.authenticator.key;
-  await call(BASE, "POST", "/api/two-factor/authenticator", {
-    token: tok.access_token,
-    json: { key: twoFactorKey, token: totpNow(twoFactorKey).code, userVerificationToken: setup.userVerificationToken },
-  });
+  // Enable with the previous 30 s step (Vaultwarden allows +-1 step skew), so the current step is immediately fresh.
+  const prevMs = Date.now() - 30_000;
+  const prevCode = (JSON.parse(wasm.totp(twoFactorKey, prevMs)) as { code: string }).code;
+  try {
+    await call(BASE, "POST", "/api/two-factor/authenticator", {
+      token: tok.access_token,
+      json: { key: twoFactorKey, token: prevCode, userVerificationToken: setup.userVerificationToken },
+    });
+    lastTotpStep = Math.floor(prevMs / 30_000);
+  } catch (e) {
+    console.warn(`    enableTotp previous-step skew rejected (${e instanceof Error ? e.message : e}), retrying current step`);
+    await call(BASE, "POST", "/api/two-factor/authenticator", {
+      token: tok.access_token,
+      json: { key: twoFactorKey, token: totpNow(twoFactorKey).code, userVerificationToken: setup.userVerificationToken },
+    });
+    lastTotpStep = Math.floor(Date.now() / 30_000);
+  }
 }
 
 /**
  * Server-side view of a user through a second, independent client session (the test's own WASM
  * instance + raw API calls), used to seed vaults and to check what the extension wrote.
+ * Reuses the cached token and active WASM session per user so repeated verification calls avoid
+ * re-running Argon2id/PBKDF2 and full password logins.
  */
 export async function apiSession(u: TestUser) {
-  const tok = await passwordToken(BASE, { email: u.email, authHash: authHash(u), deviceId: crypto.randomUUID() });
-  const h = wasm.deriveMasterKey(u.password, u.email, ...u.kdf);
-  wasm.unlockUserKey(h, tok.Key!, tok.PrivateKey);
-  const userId = JSON.parse(Buffer.from(tok.access_token.split(".")[1]!, "base64url").toString()).sub as string;
-  const token = tok.access_token;
+  const k = userCacheKey(u);
+  let cached = tokenCache.get(k);
+  if (!cached) {
+    const tok = await passwordToken(BASE, { email: u.email, authHash: authHash(u), deviceId: crypto.randomUUID() });
+    const userId = JSON.parse(Buffer.from(tok.access_token.split(".")[1]!, "base64url").toString()).sub as string;
+    cached = { token: tok.access_token, userId, Key: tok.Key!, PrivateKey: tok.PrivateKey };
+    tokenCache.set(k, cached);
+  }
+  const ensureActive = () => {
+    if (activeWasmUser === k) return;
+    wasm.lock();
+    const h = wasm.deriveMasterKey(u.password, u.email, ...u.kdf);
+    wasm.unlockUserKey(h, cached!.Key, cached!.PrivateKey);
+    activeWasmUser = k;
+  };
+  ensureActive();
+  const { token, userId } = cached;
   return {
     token,
     /** `keyed`: with a key of its own, as Warren writes new items; most seeded items stay without, as on Vaultwarden. */
     async create(plain: Record<string, unknown>, keyed = false) {
+      ensureActive();
       const enc = JSON.parse(wasm.encryptCipher(JSON.stringify(plain), keyed));
       return (await call(BASE, "POST", "/api/ciphers", { token, json: { ...enc, encryptedFor: userId } })) as { id: string };
     },
     async update(plain: Record<string, any>) {
+      ensureActive();
       const enc = JSON.parse(wasm.encryptCipher(JSON.stringify(plain), false));
       await call(BASE, "PUT", `/api/ciphers/${plain.id}`, { token, json: { ...enc, encryptedFor: userId } });
     },
     async folder(name: string) {
+      ensureActive();
       const encName = JSON.parse(wasm.encryptCipher(JSON.stringify({ type: 2, name }), false)).name;
       return (await call(BASE, "POST", "/api/folders", { token, json: { name: encName } })) as { id: string };
     },
     async folders() {
+      ensureActive();
       const sync = (await call(BASE, "GET", "/api/sync?excludeDomains=true", { token })) as { folders: unknown[] };
       return (JSON.parse(wasm.decryptFolders(JSON.stringify(sync.folders))).folders as { name: string }[]).map((f) => f.name);
     },
     /** Organization items as the server has them: owner, collections and the decrypted name. */
     async orgCiphers() {
+      ensureActive();
       const sync = (await call(BASE, "GET", "/api/sync?excludeDomains=true", { token })) as { ciphers: { organizationId?: string; collectionIds?: string[] }[]; profile: { organizations: { id: string; key: string }[] } };
       wasm.setOrgKeys(JSON.stringify(Object.fromEntries(sync.profile.organizations.map((o) => [o.id, o.key]))));
       return sync.ciphers.filter((c) => c.organizationId).map((c) => ({ ...JSON.parse(wasm.decryptCipher(JSON.stringify(c))), organizationId: c.organizationId, collectionIds: c.collectionIds }) as Record<string, any>);
     },
     /** Personal items. */
     async ciphers() {
+      ensureActive();
       const sync = (await call(BASE, "GET", "/api/sync?excludeDomains=true", { token })) as { ciphers: { organizationId?: string }[] };
       return sync.ciphers.filter((c) => !c.organizationId).map((c) => JSON.parse(wasm.decryptCipher(JSON.stringify(c))) as Record<string, any>);
     },
-    done: () => wasm.lock(),
+    done: () => undefined,
   };
 }
 
@@ -290,7 +359,7 @@ export const ctx = await chromium.launchPersistentContext(profile, {
 export const sw: Worker = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent("serviceworker"));
 export const id = new URL(sw.url()).host;
 export const popupUrl = `chrome-extension://${id}/popup.html`;
-// Extension origins cannot be granted clipboard-read, so read the (browser-wide) clipboard from a server page.
+// Extension origins cannot be granted clipboard-read, so read the (browser-wide) clipboard from a short-lived server page.
 await ctx.grantPermissions(["clipboard-read"], { origin: new URL(BASE).origin });
 export const readClipboard = async () => {
   const p = await ctx.newPage();

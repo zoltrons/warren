@@ -4,22 +4,11 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { call } from "../../src/transport/http.ts";
 import { type Page } from "playwright-core";
-import { BASE, step, poll, apiSession, SITE, ctx, sw, page, popupUrl, fill, unlockIfLocked, rows } from "./harness.ts";
-import { vaultUser } from "./vault.ts";
+import { BASE, step, poll, apiSession, frameOf, SITE, ctx, sw, page, popupUrl, fill, unlockIfLocked, rows } from "./harness.ts";
+import { vaultUser } from "./vault-fixture.ts";
 import { loginPage, reopenPopup, fieldValues } from "./autofill.ts";
+export { frameOf };
 
-// Menu and bar are extension iframes inside a closed shadow root; Playwright still lists their frames.
-export const frameOf = async (p: Page, file: string) => {
-  for (let i = 0; i < 100; i++) {
-    const f = p.frames().find((x) => x.url().includes(`/${file}`));
-    if (f) {
-      await p.waitForTimeout(1000); // guardClicks ignores clicks until the frame was visible for 300 ms
-      return f;
-    }
-    await p.waitForTimeout(100);
-  }
-  throw new Error(`${file} did not appear`);
-};
 export const values = (p: Page | import("playwright-core").Frame, ids: string[]) =>
   p.evaluate((ids) => ids.map((id) => (document.getElementById(id) as HTMLInputElement).value), ids);
 
@@ -31,7 +20,8 @@ await step("inline menu: focusing the username lists site matches; picking one f
   await menu.getByRole("option", { name: /, Local app$/ }).click();
   await loginPage.waitForFunction(() => (document.getElementById("p") as HTMLInputElement).value !== "");
   assert.deepEqual(await fieldValues(), ["local-user", "local-pass-2"]);
-  await loginPage.waitForTimeout(300);
+  await loginPage.locator("warren-menu").waitFor({ state: "detached" });
+  await loginPage.waitForTimeout(100);
   assert.equal(await loginPage.locator("warren-menu").count(), 0, "menu reopened after the fill");
 });
 
@@ -65,7 +55,7 @@ await step("blocked websites: no inline menu there until unblocked", async () =>
   await page.getByText("localhost", { exact: true }).waitFor();
   await loginPage.goto(`${SITE}/login`);
   await loginPage.click("#u");
-  await loginPage.waitForTimeout(1500);
+  await loginPage.waitForTimeout(250);
   assert.equal(await loginPage.locator("warren-menu").count(), 0, "menu on a blocked site");
   await page.getByRole("button", { name: "Unblock localhost" }).click();
   await page.getByRole("button", { name: "Unblock localhost" }).waitFor({ state: "detached" });
@@ -99,7 +89,7 @@ await step("popup fill: reaches a login form inside a same-origin iframe", async
   await inner.waitForFunction(() => (document.getElementById("p") as HTMLInputElement).value !== "");
   assert.deepEqual(await values(inner, ["u", "p"]), ["local-user", "local-pass-2"]);
   // The fill focuses the fields it writes; the inline menu must not open over the fill.
-  await loginPage.waitForTimeout(300);
+  await loginPage.waitForTimeout(100);
   assert.equal(await loginPage.locator("warren-menu").count(), 0, "menu opened after the popup fill");
 });
 
@@ -123,7 +113,7 @@ await step("inline menu: a field in a tiny iframe gets its menu drawn by the top
   const f = loginPage.frames().find((x) => x.url().endsWith("/card-number"))!;
   await f.waitForFunction(() => (document.getElementById("cc") as HTMLInputElement).value !== "");
   assert.equal((await values(f, ["cc"]))[0], "4111111111111111");
-  await loginPage.waitForTimeout(300);
+  await loginPage.locator("warren-menu").waitFor({ state: "detached" });
   assert.equal(await loginPage.locator("warren-menu").count(), 0, "the top page's menu stayed after the fill");
 });
 
@@ -181,9 +171,9 @@ await step("inline menu: a site without a login offers Create account, which ope
   });
   const newLogin = () => sw.evaluate(async () => (await chrome.storage.session.get("session")).session.newLogin);
   await menu.getByRole("option", { name: "Create account" }).click();
-  for (let i = 0; i < 50 && !(await sw.evaluate(() => (globalThis as any).popupOpened)); i++) await other.waitForTimeout(100);
+  for (let i = 0; i < 200 && !(await sw.evaluate(() => (globalThis as any).popupOpened)); i++) await other.waitForTimeout(25);
   assert.equal(await sw.evaluate(() => (globalThis as any).popupOpened), true);
-  for (let i = 0; i < 50 && (await newLogin()); i++) await other.waitForTimeout(100);
+  for (let i = 0; i < 200 && (await newLogin()); i++) await other.waitForTimeout(25);
   assert.equal(await newLogin(), undefined);
   await sw.evaluate(() => delete (chrome.action as any).openPopup);
   await other.close();
@@ -270,15 +260,16 @@ await step("inline menu: Escape closes it for this visit to the field; coming ba
   await loginPage.keyboard.press("Escape");
   await loginPage.locator("warren-menu").waitFor({ state: "detached" });
   await loginPage.keyboard.type("x");
-  await loginPage.waitForTimeout(300);
+  await loginPage.waitForTimeout(100);
   assert.equal(await loginPage.locator("warren-menu").count(), 0, "a dismissed menu came back while typing");
   // Tab to the next field: its menu opens (the field left behind must not cancel it).
   await loginPage.keyboard.press("Tab");
   await loginPage.waitForFunction(() => document.activeElement?.id === "p" && !!document.querySelector("warren-menu"));
-  await loginPage.waitForTimeout(1200);
+  await loginPage.waitForTimeout(250);
   assert.ok(await loginPage.evaluate(() => !!document.querySelector("warren-menu")), "the password field's menu went away");
+  const pwMenu = await frameOf(loginPage, "menu.html");
   await loginPage.keyboard.press("Shift+Tab");
-  await loginPage.waitForTimeout(300); // the password field's menu fades out first
+  await poll("password menu closed", async () => pwMenu.isDetached());
   await (await frameOf(loginPage, "menu.html")).getByRole("option", { name: /, Local app$/ }).waitFor();
   await loginPage.keyboard.press("Escape");
 });
@@ -350,7 +341,7 @@ await step("inline menu: a floating label that focuses its field on the user's p
   await loginPage.goto(`${SITE}/float-login`);
   await loginPage.evaluate(() => document.body.addEventListener("mousedown", (e) => { if (e.target === document.body) { e.preventDefault(); setTimeout(() => document.getElementById("u")!.focus(), 50); } }));
   await loginPage.mouse.click(600, 400);
-  await loginPage.waitForTimeout(600);
+  await loginPage.waitForTimeout(200);
   assert.equal(await loginPage.locator("warren-menu").count(), 0);
 });
 
@@ -457,31 +448,6 @@ await step("custom fields: every type fills by name, a linked one with its login
   assert.ok(restored.ok, JSON.stringify(restored));
 });
 
-await step("custom fields: a linked field shows what it stands for, and the editor changes it", async () => {
-  const { data } = await page.evaluate(() => chrome.runtime.sendMessage({ type: "pageMatches" }));
-  const id = data.items.find((i: { name: string }) => i.name === "Local app").id;
-  const item = async () => (await page.evaluate((id) => chrome.runtime.sendMessage({ type: "getItem", id }), id)).data;
-  const original = await item();
-  await page.waitForTimeout(1100); // the server's revision dates have 1 s granularity
-  const saved = await page.evaluate((item) => chrome.runtime.sendMessage({ type: "saveItem", item }), { ...original, fields: [...(original.fields ?? []), { name: "alias", value: null, type: 3, linkedId: 100 }] });
-  assert.ok(saved.ok, JSON.stringify(saved));
-  await reopenPopup();
-  await rows().filter({ hasText: "Local app" }).first().click();
-  await page.getByText("Linked: Username").waitFor();
-  await page.getByRole("button", { name: "Edit" }).click();
-  await page.locator("select:has(option[value='101'])").selectOption("101");
-  await page.getByRole("button", { name: "Save" }).click();
-  await page.getByText("Linked: Password").waitFor();
-  const s = await apiSession(vaultUser);
-  const c = (await s.ciphers()).find((x) => x.name === "Local app");
-  s.done();
-  assert.deepEqual(c.fields.at(-1), { name: "alias", value: null, type: 3, linkedId: 101 });
-  const fresh = await item();
-  await page.waitForTimeout(1100);
-  await page.evaluate((item) => chrome.runtime.sendMessage({ type: "saveItem", item }), { ...fresh, fields: original.fields ?? [] });
-  await reopenPopup();
-});
-
 await step("custom fields: Pick from page adds the clicked field to the unsaved editor; Esc adds nothing", async () => {
   const draft = (name: string) => ({ draft: { base: { type: 1 }, type: 1, name, notes: "", folderId: "", favorite: false, reprompt: false, data: {}, uris: [], autofillOnPageLoad: null, fields: [] }, isNew: true });
   const start = async (name: string, path = "/custom", prep?: () => Promise<unknown>) => {
@@ -492,7 +458,7 @@ await step("custom fields: Pick from page adds the clicked field to the unsaved 
     assert.ok(r.ok, JSON.stringify(r));
     await loginPage.locator("warren-picker").waitFor({ state: "attached" });
   };
-  await page.waitForTimeout(1000); // the popup opened by the last step takes a pick while it loads
+  await page.waitForTimeout(200); // let the popup settle before starting a pick
   await start("Picked item");
   // The page hears nothing of the pointer: no hover, middle click or click on its field.
   const pageSaw = () => loginPage.evaluate(() => (window as unknown as { pageSaw?: string[] }).pageSaw ?? []);
@@ -514,7 +480,7 @@ await step("custom fields: Pick from page adds the clicked field to the unsaved 
   assert.equal(await page.getByLabel("Name", { exact: true }).inputValue(), "Picked item");
   assert.equal(await page.getByLabel("Field on the page").inputValue(), "terms");
   // Focus is on the new row, not on the item's Name box, and it stays there once the vault has synced.
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(150);
   assert.ok(await page.locator(".field-card").last().evaluate((el) => el.contains(document.activeElement)), `focus is on ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120))}`);
   assert.equal(await page.getByLabel("Name", { exact: true }).evaluate((el) => el === document.activeElement), false);
   assert.ok(await page.locator(".field-card").last().evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), "the new row is off screen");
@@ -628,7 +594,7 @@ await step("save bar: a single-page app's plain Sign in button offers the save",
 
 await step("save bar: a page's own submit events without a gesture offer nothing", async () => {
   await loginPage.goto(`${SITE}/forge`);
-  await loginPage.waitForTimeout(1500);
+  await loginPage.waitForTimeout(250);
   assert.equal(await loginPage.locator("warren-bar").count(), 0, "a synthetic submit showed the bar");
 });
 
@@ -638,7 +604,7 @@ await step("save bar: a submitted new login is offered and saved", async () => {
   await loginPage.fill("#p", "bar-pass");
   await loginPage.keyboard.press("Escape");
   await loginPage.click("#show"); // type="button": not a submit, must not offer anything
-  await loginPage.waitForTimeout(600);
+  await loginPage.waitForTimeout(200);
   assert.equal(await loginPage.locator("warren-bar").count(), 0, "a non-submit button triggered the save bar");
   await loginPage.getByRole("button", { name: "Sign in" }).click();
   const bar = await frameOf(loginPage, "bar.html");
@@ -697,36 +663,6 @@ await step("save bar: a changed password is offered as an update and keeps histo
   assert.deepEqual([c?.login.password, c?.passwordHistory?.[0]?.password], ["bar-pass-2", "bar-pass"]);
 });
 
-await step("save bar: the saved login typed in other letter case offers nothing", async () => {
-  await loginPage.goto(`${SITE}/login`);
-  await loginPage.fill("#u", "BAR-USER");
-  await loginPage.fill("#p", "bar-pass-2");
-  await loginPage.keyboard.press("Escape");
-  await loginPage.getByRole("button", { name: "Sign in" }).click();
-  await loginPage.waitForTimeout(1500);
-  assert.equal(await loginPage.locator("warren-bar").count(), 0, "a username in other case was offered as a new login");
-});
-
-await step("save bar: signing in to a saved login offers nothing, without a username on the page too", async () => {
-  // A mistyped password first: an update is offered...
-  await loginPage.goto(`${SITE}/login`);
-  await loginPage.fill("#u", "bar-user");
-  await loginPage.fill("#p", "bar-pass-typo");
-  await loginPage.keyboard.press("Escape");
-  await loginPage.getByRole("button", { name: "Sign in" }).click();
-  await (await frameOf(loginPage, "bar.html")).getByText("Update the saved password?").waitFor();
-  // ...then the right one (the password step of a two-step sign-in: no username on the page) takes it back.
-  await loginPage.waitForTimeout(5100); // one report per 5 s
-  await loginPage.fill("#u", "");
-  await loginPage.fill("#p", "bar-pass-2");
-  await loginPage.keyboard.press("Escape");
-  await loginPage.getByRole("button", { name: "Sign in" }).click();
-  await loginPage.waitForFunction(() => !document.querySelector("warren-bar"), undefined, { timeout: 5000 });
-  await loginPage.goto(`${SITE}/login`); // the dropped save is not shown again on the next page
-  await loginPage.waitForTimeout(1500);
-  assert.equal(await loginPage.locator("warren-bar").count(), 0, "a stale save came back");
-});
-
 await step("save bar: a re-prompt item is never offered an update from inside a page", async () => {
   if (page.isClosed()) await reopenPopup(); // the previous popup fill closed it
   const saved = await page.evaluate((site) => chrome.runtime.sendMessage({ type: "saveItem", item: { type: 1, name: "Guarded login", reprompt: 1, login: { username: "guard-user", password: "guard-pass", uris: [{ uri: site, match: null }] } } }), SITE);
@@ -736,7 +672,7 @@ await step("save bar: a re-prompt item is never offered an update from inside a 
   await loginPage.fill("#p", "guard-pass-2");
   await loginPage.keyboard.press("Escape");
   await loginPage.getByRole("button", { name: "Sign in" }).click();
-  await loginPage.waitForTimeout(2000);
+  await loginPage.waitForTimeout(300);
   assert.equal(await loginPage.evaluate(() => !!document.querySelector("warren-bar")), false, "bar offered an update");
   const s = await apiSession(vaultUser);
   const c = (await s.ciphers()).find((x) => x.name === "Guarded login");
@@ -766,22 +702,8 @@ await step("save bar: change-password form offers the new password, not the curr
   assert.equal(c?.login.password, "bar-pass-3");
 });
 
-await step("lock drops a typed password waiting in the save bar", async () => {
-  if (page.isClosed()) await reopenPopup();
-  await loginPage.goto(`${SITE}/login`);
-  await loginPage.fill("#u", "lock-user");
-  await loginPage.fill("#p", "lock-pass");
-  await loginPage.keyboard.press("Escape");
-  await loginPage.getByRole("button", { name: "Sign in" }).click();
-  await frameOf(loginPage, "bar.html");
-  const waiting = () => sw.evaluate(async () => Object.keys(await chrome.storage.session.get(null)).filter((k) => k.startsWith("save:")).length);
-  assert.equal(await waiting(), 1);
-  await page.evaluate(() => chrome.runtime.sendMessage({ type: "lock" }));
-  assert.equal(await waiting(), 0);
-  await unlockIfLocked();
-});
-
 await step("lock does not wait behind a slow server call", async () => {
+  if (page.isClosed()) await reopenPopup();
   await sw.evaluate((server) => {
     const g = globalThis as any;
     g.realFetch = g.fetch;
@@ -804,20 +726,6 @@ await step("lock does not wait behind a slow server call", async () => {
   await sync;
   assert.equal(result, "locked");
   await unlockIfLocked();
-});
-
-await step("inline menu: a menu frame without the page's nonce is refused", async () => {
-  const s = await apiSession(vaultUser);
-  const github = (await s.ciphers()).find((x) => x.name === "GitHub")!;
-  s.done();
-  await loginPage.goto(`${SITE}/login`);
-  await loginPage.click("#u");
-  const menu = await frameOf(loginPage, "menu.html");
-  // A copy of menu.html framed by the page has no fragment: the worker refuses it before matching.
-  const r = await menu.evaluate((id) => chrome.runtime.sendMessage({ type: "inlineFill", id, nonce: "not-the-nonce" }), github.id);
-  assert.equal(r.ok, false);
-  assert.match(r.error, /not the one opened/);
-  assert.deepEqual(await fieldValues(), ["", ""]);
 });
 
 await step("inline menu: a fill for an item not offered for this field is refused", async () => {

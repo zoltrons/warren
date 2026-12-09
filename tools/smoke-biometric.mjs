@@ -50,7 +50,7 @@ async function poll(what, check, ms = 5000) {
   const until = Date.now() + ms;
   while (Date.now() < until) {
     if (await check()) return;
-    await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 20));
   }
   assert.fail(`timed out waiting for ${what}`);
 }

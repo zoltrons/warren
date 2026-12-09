@@ -50,9 +50,12 @@ RUSTFLAGS="$BASE_RUSTFLAGS $RUSTFLAGS_EXTRA" \
 mkdir -p "$OUT"
 "$WASM_BINDGEN" target/wasm32-unknown-unknown/release/warren_core_wasm.wasm \
   --target web --out-dir "$OUT" --out-name core_wasm
-"$WASM_OPT" -Oz --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext \
-  --enable-mutable-globals ${RUSTFLAGS_EXTRA:+--enable-simd} \
-  "$OUT/core_wasm_bg.wasm" -o "$OUT/core_wasm_bg.wasm"
+# Only optimize the shipped module; --features register is a test-only helper.
+if [[ "$FEATURES" != *"register"* ]]; then
+  "$WASM_OPT" -Oz --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext \
+    --enable-mutable-globals ${RUSTFLAGS_EXTRA:+--enable-simd} \
+    "$OUT/core_wasm_bg.wasm" -o "$OUT/core_wasm_bg.wasm"
+fi
 
 [[ -z "$stamp" ]] || echo "$stamp" > "$STAMP"
 ls -l "$OUT"

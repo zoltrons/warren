@@ -10,7 +10,7 @@
   "scripts": {
     "verify": "node tools/verify.mjs",
     "check": "node tools/verify.mjs quick",
-    "test": "node --test --experimental-strip-types \"src/**/*.test.ts\"",
+    "test": "node tools/verify.mjs unit",
     "build:wasm": "bash tools/build-wasm.sh --simd",
     "build": "node tools/build.mjs",
     "watch": "node tools/build.mjs --watch",

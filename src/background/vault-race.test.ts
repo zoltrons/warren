@@ -3,7 +3,7 @@
 // crypto worker and a fetch whose answers the test gives by hand.
 import "../shared/uint8-polyfill.ts"; // Node 24 in CI
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { i18n } from "./i18n-stub.test.ts";
 
 const session: Record<string, unknown> = {};
@@ -79,6 +79,11 @@ globalThis.fetch = (async (url: string, init?: RequestInit) => {
   if (r instanceof Error) throw r;
   return r;
 }) as typeof fetch;
+function drainWaiting() {
+  for (const list of waiting.values()) for (const resolve of list) resolve(new Error("test cleanup"));
+  waiting.clear();
+}
+after(drainWaiting);
 async function arrived(path: string) {
   for (let i = 0; i < 200 && !waiting.get(path)?.length; i++) await new Promise((r) => setTimeout(r, 5));
 }
@@ -373,7 +378,8 @@ test("past the e-mail cap the breach answer says not every address was checked",
 });
 
 test("a save the server refuses as out of date syncs the newer copy and says so", async () => {
-  waiting.clear(); // requests earlier tests left unanswered on purpose
+  drainWaiting(); // settle requests earlier tests left unanswered so http.ts stall timers clear immediately
+  await new Promise((r) => setTimeout(r, 0)); // flush their rejection handlers before setting up this test's state
   local.vault = cache(5);
   session.session = { unlocked: true, accessToken: "token", accessExpiresAt: Date.now() + 3_600_000 };
   offscreen = true;

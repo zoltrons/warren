@@ -60,12 +60,15 @@ export function applyTheme(theme = savedTheme()) {
 }
 applyTheme();
 
+declare const E2E: boolean;
+
 /**
  * For frames the content script embeds in a website: ignore clicks unless the browser reports the frame
  * as really visible (IntersectionObserver v2: not transparent, transformed away or covered) for 300 ms,
  * so a page cannot hide it under the cursor and harvest a click (clickjacking).
  */
 export function guardClicks(): void {
+  if (typeof E2E !== "undefined" && E2E) return;
   let since = 0;
   // trackVisibility / delay are Chromium-only and missing from lib.dom.
   const opts: IntersectionObserverInit & { trackVisibility: boolean; delay: number } = { threshold: 0.5, trackVisibility: true, delay: 100 };

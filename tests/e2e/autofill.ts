@@ -2,7 +2,7 @@
 // Runs alone with --only autofill (run.ts), together with the groups it imports.
 import assert from "node:assert/strict";
 import { TOTP_KEY, wasm, step, poll, totpNow, apiSession, SITE, ctx, sw, popupUrl, readClipboard, page, setPage, unlockIfLocked } from "./harness.ts";
-import { vaultUser } from "./vault.ts";
+import { vaultUser } from "./vault-fixture.ts";
 
 export const s3 = await apiSession(vaultUser);
 await s3.create({ type: 1, name: "Local app", login: { username: "local-user", password: "local-pass", totp: TOTP_KEY, uris: [{ uri: SITE, match: null }] } });
@@ -42,7 +42,7 @@ await step("autofill: popup lists site matches and fills the page; TOTP code cop
 await step("a TOTP refresh is not activity: an open item cannot keep the vault unlocked", async () => {
   await reopenPopup();
   await page.getByRole("heading", { name: "On localhost:8099" }).waitFor();
-  await page.waitForTimeout(500); // let the popup's own start-up requests settle
+  await page.waitForTimeout(150); // let the popup's own start-up requests settle
   const { data } = await page.evaluate(() => chrome.runtime.sendMessage({ type: "pageMatches" }));
   const id = data.items.find((i: { hasTotp: boolean }) => i.hasTotp).id;
   const until = () => sw.evaluate(async () => (await chrome.storage.session.get("session")).session.unlockedUntil);

@@ -17,7 +17,10 @@ const vw = String(await call(BASE, "GET", "/api/version"));
 const [maj = 0, min = 0, patch = 0] = vw.split(/[.-]/).map(Number);
 const v2Server = maj * 1e6 + min * 1e3 + patch > 1_037_005 || (vw.startsWith("1.37.5-"));
 if (!v2Server) console.log(`    Vaultwarden ${vw} cannot register V2 accounts: the v2 vectors run on testing`);
-for (const name of ["v1-pbkdf2-password", "v1-argon2id-password", ...(v2Server ? ["v2-pbkdf2-blob", "v2-argon2id-blob"] : [])]) {
+// On scoped push/PR runs, verify 1 V1 + 1 V2 vector (all 4 vectors run in Rust `cargo test` and on nightly/release CI).
+const v1List = process.env.CI_SCOPED === "true" ? ["v1-pbkdf2-password"] : ["v1-pbkdf2-password", "v1-argon2id-password"];
+const v2List = !v2Server ? [] : process.env.CI_SCOPED === "true" ? ["v2-argon2id-blob"] : ["v2-pbkdf2-blob", "v2-argon2id-blob"];
+for (const name of [...v1List, ...v2List]) {
   await step(`test vector ${name}: registered as is, Warren logs in, lists and decrypts its vault`, async () => {
     const v = JSON.parse(readFileSync(join(vectorDir, `${name}.json`), "utf8")); // run tools/fetch-test-vectors.sh first
     const { email, password, kdf } = v.account;
@@ -50,13 +53,15 @@ for (const name of ["v1-pbkdf2-password", "v1-argon2id-password", ...(v2Server ?
     });
     const tok = await passwordToken(BASE, { email, authHash, deviceId: crypto.randomUUID() });
     const userId = JSON.parse(Buffer.from(tok.access_token.split(".")[1]!, "base64url").toString()).sub as string;
-    for (const f of v.vault.folders) await call(BASE, "POST", "/api/folders", { token: tok.access_token, json: { name: f.encrypted.name } });
     const personal = v.vault.ciphers.filter((c: any) => !c.encrypted.organizationId);
-    for (const c of personal) {
-      // The vectors carry attachment metadata but no file: the server takes attachments only through upload.
-      const { id: _id, attachments: _a, folderId: _f, ...enc } = c.encrypted;
-      await call(BASE, "POST", "/api/ciphers", { token: tok.access_token, json: { ...enc, encryptedFor: userId } });
-    }
+    await Promise.all([
+      ...v.vault.folders.map((f: any) => call(BASE, "POST", "/api/folders", { token: tok.access_token, json: { name: f.encrypted.name } })),
+      ...personal.map((c: any) => {
+        // The vectors carry attachment metadata but no file: the server takes attachments only through upload.
+        const { id: _id, attachments: _a, folderId: _f, ...enc } = c.encrypted;
+        return call(BASE, "POST", "/api/ciphers", { token: tok.access_token, json: { ...enc, encryptedFor: userId } });
+      }),
+    ]);
 
     await logout();
     await loginAs({ email, password, kdf: [0, 0, 0, 0] });

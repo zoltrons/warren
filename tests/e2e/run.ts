@@ -7,7 +7,7 @@
 // ensureSignedIn(). Shared fixtures, the browser and the test site live in harness.ts.
 import { rmSync } from "node:fs";
 
-const GROUPS = ["auth", "webauthn", "send", "vault", "autofill", "inline", "passkeys", "vectors", "sso"];
+const GROUPS = ["auth", "webauthn", "send", "vault", "vault-collab", "autofill", "inline", "passkeys", "vectors", "sso"];
 const list = (flag: string) => {
   const at = process.argv.indexOf(flag);
   return at > 0 ? (process.argv[at + 1] ?? "").split(",").filter(Boolean) : undefined;

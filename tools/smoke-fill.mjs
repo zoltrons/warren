@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Field-detection smoke test: runs page.js against fixture pages in Helium or Chromium and the autofill
-// engine (dist/wasm) here in Node, no extension host and no server needed. Covers the login/card rules the
-// autofill path depends on (decoys, registration-vs-login, labels, forms, shadow roots, page load).
+// Real-DOM autofill smoke test: runs page.js + executor/fill.ts in Helium/Chromium for behaviors that require a real
+// browser layout/CSS/Shadow-DOM/event engine (origin checks, computed visibility/clip-path, shadow roots, React value
+// tracker, DOM label walking, collector heuristics, autosubmit). Pure planner/regex unit tests live in src/autofill/plan.test.ts.
 //   node tools/smoke-fill.mjs        HEADED=1 to watch it
 import assert from "node:assert/strict";
 import { build } from "esbuild";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -28,51 +28,38 @@ const bundle = (
   })
 ).outputFiles[0].text;
 
-const signup = `<form onsubmit="return false">
-  <input id="su-email" autocomplete="email"><input id="su-pass" type="password" autocomplete="new-password"><button>Create account</button>
-</form>
-<form onsubmit="return false">
-  <input id="u" name="login" autocomplete="username"><input id="p" type="password" autocomplete="current-password"><button>Sign in</button>
-</form>`;
-
 const fixtures = {
-  // Zero-size password decoys sit in front of the real form on anti-autofill pages.
   decoy: `<input id="decoy" type="password" style="position:absolute;width:0;height:0;opacity:0;border:0">
     <form onsubmit="return false"><input id="u" name="username"><input id="p" type="password" name="password"><button>Sign in</button></form>`,
-  // A registration form before the login one: the login must win, the registration stay empty.
-  signup,
-  // Registration forms: a repeated password; only the submit button or the form's attributes say so.
-  register: `<form onsubmit="return false"><input id="u" type="email"><input id="p" type="password" name="password">
-    <input id="p2" type="password" name="password2" placeholder="Confirm password"><button>Create account</button></form>`,
-  signupButton: `<form onsubmit="return false"><input id="u" name="email"><input id="p" type="password"><button>Kayıt ol</button></form>`,
-  loginLink: `<form onsubmit="return false"><input id="u" name="email"><input id="p" type="password"><a href="/x">Sign up</a><button>Sign in</button></form>`,
-  newsletter: `<form onsubmit="return false"><input id="u" type="email"><button>Sign up</button></form>`,
-  // The first step of a two-step sign-in (claude.ai): one email box, "Continue with email".
+  signup: `<form onsubmit="return false"><input id="su-email" autocomplete="email"><input id="su-pass" type="password" autocomplete="new-password"><button>Create account</button></form>
+    <form onsubmit="return false"><input id="u" name="login" autocomplete="username"><input id="p" type="password" autocomplete="current-password"><button>Sign in</button></form>`,
+  twoForms: `<form id="a" onsubmit="return false"><input id="u1" name="username"><input id="p1" type="password"></form>
+    <form id="b" onsubmit="return false"><input id="u2" name="username"><input id="p2" type="password"></form>`,
+  numericId: `<form onsubmit="return false"><div>T.C. Kimlik No</div><input id="u" type="number" name="tridField" autocomplete="off">
+    <div>Şifre</div><input id="p" type="password" name="egpField" autocomplete="off"><div>Güvenlik Kodu</div><input id="cap" name="captchaField"></form>`,
+  avoid: `<form onsubmit="return false"><input id="q" name="q"><input id="coupon" name="discount_code"><input id="trap" aria-hidden="true" name="username">
+    <input id="p" type="password" autocomplete="off"></form>`,
+  nouser: `<div><input id="news" placeholder="Your email for our newsletter"><button>Subscribe</button></div>
+    <form onsubmit="return false"><input id="p" type="password" placeholder="Confirm your password"><button>Unlock</button></form>`,
+  modal: `<div><input id="news" placeholder="Your email for our newsletter"></div>
+    <div class="dialog"><input id="u" placeholder="Email"><input id="p" type="password"><button>Sign in</button></div>`,
   emailFirst: `<form onsubmit="return false"><input id="u" autocomplete="email" aria-label="Email"><button type="submit">Continue with email</button></form>`,
-  // A component library: every input in a shadow root of its own, no form.
+  shadow: `<div id="host"></div><script>
+    document.getElementById("host").attachShadow({ mode: "open" }).innerHTML =
+      '<form onsubmit="return false"><input id="u" name="username"><input id="p" type="password" name="password"><button>Sign in</button></form>';
+  </script>`,
   splitShadow: `<div id="login"><x-a></x-a><x-b></x-b></div><script>
     document.querySelector("x-a").attachShadow({ mode: "open" }).innerHTML = '<input id="u" type="email">';
     document.querySelector("x-b").attachShadow({ mode: "open" }).innerHTML = '<input id="p" type="password">';
   </script>`,
-  // Two login forms: the one the user is in wins.
-  twoForms: `<form id="a" onsubmit="return false"><input id="u1" name="username"><input id="p1" type="password"></form>
-    <form id="b" onsubmit="return false"><input id="u2" name="username"><input id="p2" type="password"></form>`,
-  // Only a <div> says what the field is.
-  bareLabels: `<form onsubmit="return false"><div>Card number</div><div><input id="c"></div><div>CVC</div><div><input id="v"></div></form>
-    <form onsubmit="return false"><p>E-posta adresiniz</p><input id="tu"><p>Parola</p><input id="tp" type="password"></form>`,
-  // A lone "*" is not a label; the label may also sit behind the input, or outside its shadow root.
-  starLabel: `<form onsubmit="return false"><div>Card number <span>*</span></div><input id="c"></form>`,
-  labelAfter: `<form onsubmit="return false"><div><input id="c"><span>Card number</span></div><div><input id="v"><span>CVC</span></div>
-    <div><input id="n"><span>CVC</span><input id="other"></div><div><input id="f"><a href="/x">Card number help</a></div></form>`,
-  namedHost: `<img name="host"><form onsubmit="return false"><input id="c"></form><div><input id="u" placeholder="Email"><input id="p" type="password"></div>`,
-  dataLabel: `<form onsubmit="return false"><input id="c" data-label="Card number"></form>`,
-  otherForm: `<form onsubmit="return false"><span>Card number</span></form><input id="c">`,
   shadowLabel: `<form onsubmit="return false"><span>Card number</span><x-a></x-a></form><script>
     document.querySelector("x-a").attachShadow({ mode: "open" }).innerHTML = '<input id="c">';
   </script>`,
-  hiddenLabel: `<form onsubmit="return false"><span style="display:none">Card number</span><input id="c"></form>`,
-  // Registers an own "value" property on the input the way React's value tracker does: a plain
-  // el.value = x goes through it and the framework never notices the change.
+  bareLabels: `<form onsubmit="return false"><div>Card number <span>*</span></div><div><input id="c"></div><div><input id="v"><span>CVC</span></div>
+    <div><input id="n"><span>CVC</span><input id="other"></div><div><input id="dl" data-label="Card number"></div>
+    <span style="display:none">Card number</span><input id="hl"></form>
+    <form onsubmit="return false"><p>E-posta adresiniz</p><input id="tu"><p>Parola</p><input id="tp" type="password"></form>`,
+  namedHost: `<img name="host"><form onsubmit="return false"><input id="c"></form><div><input id="u" placeholder="Email"><input id="p" type="password"></div>`,
   controlled: `<form onsubmit="return false"><input id="u" name="username"><input id="p" type="password"></form><script>
     window.state = {};
     for (const el of document.querySelectorAll("input")) {
@@ -83,80 +70,29 @@ const fixtures = {
     }
   </script>`,
   dark: `<body style="background:#111"><form onsubmit="return false"><input id="u" name="username" style="background:transparent"><input id="p" type="password" style="background:#fff"></form>`,
-  address: `<form onsubmit="return false"><label for="a">Street address</label><textarea id="a"></textarea><label for="e">Email us about your name</label><textarea id="e"></textarea></form>`,
-  otp: `<form onsubmit="window.submitted=true;return false"><label for="code">Verification code</label><input id="code" autocomplete="off"><button>Verify</button></form>`,
   twoStep: `<form onsubmit="return false"><input id="u" name="username"><div id="step2" style="display:none"><input id="p" type="password" name="password"></div><button>Next</button></form>`,
   autosubmit: `<form onsubmit="return false"><input id="u" name="username"><input id="p" type="password" name="password">
     <button type="button" id="show">Show password</button><button id="go" onclick="window.submitted='button'">Sign in</button></form>`,
   autosubmitEnter: `<form onsubmit="window.submitted='enter';return false"><input id="u" name="username"><input id="p" type="password" name="password"></form>`,
-  // The login button goes away while the password is written (a re-render): Enter must not stand in for it.
   autosubmitGone: `<form onsubmit="window.submitted='enter';return false"><input id="u" name="username">
     <input id="p" type="password" name="password" oninput="document.getElementById('go')?.remove()"><button id="go" onclick="window.submitted='button'">Sign in</button></form>`,
-  // More buttons than the report holds, then a form whose own (unreported) submit deletes the account.
-  manyButtons: `${'<button type="button">More</button>'.repeat(64)}<form onsubmit="window.submitted='enter';return false">
-    <input id="u" name="username"><input id="p" type="password" name="password"><button>Delete account</button></form>`,
-  cardShapes: `<form onsubmit="return false"><input id="c" autocomplete="cc-number" maxlength="19"><input id="compact" autocomplete="cc-exp" maxlength="4">
-    <input id="long" autocomplete="cc-exp" placeholder="MM/YYYY"><input id="year" autocomplete="cc-exp-year" maxlength="2"></form>`,
   long: `<form>${"x".repeat(3000)}<input name="${"n".repeat(1000)}"></form>`,
   custom: `<form onsubmit="return false"><input id="u" name="username"><input id="p" type="password" name="password">
     <label for="pin">Customer PIN</label><input id="pin"><input id="siteSearch" name="pin"><select id="plan"><option></option><option>gold</option></select>
     <input type="checkbox" id="remember" name="remember"><input type="checkbox" id="news" name="news" checked>
     <input type="radio" id="r" name="choice"><input type="file" id="doc" name="doc"><input id="trap" name="trap" style="display:none"></form>`,
-  // e-Devlet: a numeric id before the password, autocomplete=off, a captcha after it, no <label for>.
-  numericId: `<form onsubmit="return false"><div>T.C. Kimlik No</div><input id="u" type="number" name="tridField" autocomplete="off">
-    <div>Şifre</div><input id="p" type="password" name="egpField" autocomplete="off"><div>Güvenlik Kodu</div><input id="cap" name="captchaField"></form>`,
-  // Boxes that must never take a username, right before the password; autocomplete=off changes nothing.
-  avoid: `<form onsubmit="return false"><input id="q" name="q"><input id="coupon" name="discount_code"><input id="trap" aria-hidden="true" name="username">
-    <input id="p" type="password" autocomplete="off"></form>`,
-  acOff: `<form onsubmit="return false"><input id="u" name="username" autocomplete="off"><input id="p" type="password" autocomplete="off"></form>`,
-  // Two-step login: one account field, no password anywhere.
-  useronly: `<form onsubmit="return false"><input id="u" name="login" placeholder="Email or phone"><button>Next</button></form>`,
-  // Nothing but labels and placeholders to go on.
-  labels: `<form onsubmit="return false">
-    <label for="u">Email address</label><input id="u">
-    <label for="p">Password</label><input id="p" type="password"><button>Log in</button></form>`,
-  // A password-only re-authentication next to an unrelated subscribe box.
-  nouser: `<div><input id="news" placeholder="Your email for our newsletter"><button>Subscribe</button></div>
-    <form onsubmit="return false"><input id="p" type="password" placeholder="Confirm your password"><button>Unlock</button></form>`,
-  // The same, but with the login fields in a form-less dialog block.
-  modal: `<div><input id="news" placeholder="Your email for our newsletter"></div>
-    <div class="dialog"><input id="u" placeholder="Email"><input id="p" type="password"><button>Sign in</button></div>`,
-  // Login form inside an open shadow root.
-  shadow: `<div id="host"></div><script>
-    document.getElementById("host").attachShadow({ mode: "open" }).innerHTML =
-      '<form onsubmit="return false"><input id="u" name="username"><input id="p" type="password" name="password"><button>Sign in</button></form>';
-  </script>`,
-  // A read-only account field (the site only lets the password be typed) and a change-password form.
   readonly: `<form onsubmit="return false"><input id="u" value="shown@example.com" readonly><input id="p" type="password"><button>Sign in</button></form>`,
-  change: `<form onsubmit="return false"><input id="u" autocomplete="username">
-    <input id="cur" type="password" autocomplete="current-password">
-    <input id="new" type="password" autocomplete="new-password">
-    <input id="rep" type="password"></form>`,
-  // Card form with labels only: no autocomplete, no useful name or id.
-  card: `<form onsubmit="return false">
-    <label for="n">Name on card</label><input id="n">
-    <label for="c">Card number</label><input id="c">
-    <select id="m" aria-label="Expiry month"><option></option><option>01</option><option>02</option></select>
-    <input id="y" placeholder="Expiry year">
-    <input id="v" aria-label="Security code"></form>`,
-  // Modern / tricky password and passkey field shapes:
+  change: `<form onsubmit="return false"><input id="u" autocomplete="username"><input id="cur" type="password" autocomplete="current-password">
+    <input id="new" type="password" autocomplete="new-password"><input id="rep" type="password"></form>`,
   revealedPass: `<form onsubmit="return false"><input id="u" autocomplete="username"><input id="p" type="text" autocomplete="current-password"><button>Sign in</button></form>`,
   maskedCss: `<form onsubmit="return false"><input id="u" name="username"><input id="p" type="text" name="password" style="-webkit-text-security:disc"><button>Sign in</button></form>`,
-  maskedCvvOtp: `<form onsubmit="return false"><input id="cvv" type="password" name="cvv" autocomplete="cc-csc" maxlength="4">
-    <input id="otp" type="password" name="otp" maxlength="6"><input id="d1" type="password" maxlength="1"></form>`,
-  formlessStep: `<div class="card"><input id="u" type="email" autocomplete="email webauthn"><button type="button">Continue</button></div>`,
-  formlessSignup: `<div class="card"><input id="u" type="email"><input id="p" type="password"><button type="button">Create account</button></div>`,
-  turkishUpper: `<form onsubmit="return false"><div>KULLANICI ADI</div><input id="u"><div>ŞİFRE</div><input id="p" type="password"><button>GİRİŞ</button></form>`,
-  symbolicPlaceholder: `<form onsubmit="return false"><input id="u" type="email"><div><span>New</span> <span>Password</span></div><input id="p" type="password" placeholder="••••••••"></form>`,
   clipZero: `<form onsubmit="return false"><input id="u" name="username" style="clip-path:inset(0)"><input id="p" type="password" style="clip-path:inset(0)"></form>`,
   clipFullInset: `<form onsubmit="return false"><input id="decoy" type="password" style="clip-path:inset(0 100% 0 0)"><input id="u" name="username"><input id="p" type="password"></form>`,
-  describedByHelp: `<form onsubmit="return false"><input id="u" autocomplete="username" aria-describedby="h"><span id="h">We send a verification code to this email.</span><input id="p" type="password"></form>`,
 };
 
 const server = createServer((req, res) => {
-  const key = new URL(req.url, "http://x").pathname.slice(1);
   res.setHeader("content-type", "text/html; charset=utf-8");
-  res.end(`<!doctype html><meta charset="utf-8"><title>${key}</title><body>${fixtures[key] ?? ""}`, "utf8");
+  res.end("<!doctype html><meta charset='utf-8'><title>smoke</title><body></body>", "utf8");
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -165,7 +101,9 @@ const base = `http://127.0.0.1:${server.address().port}`;
 const helium = process.env.HELIUM_PATH ?? join(homedir(), "Applications/Helium.app/Contents/MacOS/Helium");
 const executablePath = existsSync(helium) ? helium : chromium.executablePath();
 const browser = await chromium.launch({ executablePath, headless: !process.env.HEADED });
+const context = await browser.newContext({ viewport: { width: 800, height: 600 } });
 const errors = [];
+const queue = [];
 let pass = 0;
 
 const values = (page) =>
@@ -181,26 +119,9 @@ const values = (page) =>
     ),
   );
 
-async function scenario(name, key, fn) {
-  const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
-  page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
-  await page.goto(`${base}/${key}`);
-  await page.addScriptTag({ content: bundle });
-  try {
-    await fn(page);
-    pass++;
-    console.log(`✔ ${name}`);
-  } catch (e) {
-    console.log(`✘ ${name}`);
-    throw e;
-  } finally {
-    await page.close();
-  }
-}
-
+const scenario = (name, key, fn) => queue.push({ name, key, fn });
 const collect = (page, origin) => page.evaluate((origin) => warren.collect({ origin: origin ?? location.origin, mode: "FullPage" }), origin);
 
-/** What background/engine.ts does for one frame: collect, plan, and write the values the plan names. */
 async function run(page, intent, valueOf, onlyEmpty, origin) {
   const details = await collect(page, origin);
   if (typeof details.filled === "boolean") return details;
@@ -218,12 +139,8 @@ const fill = (page, { username = "user@example.com", password = "pa55word", only
     onlyEmpty,
     origin,
   );
-
 const formFill = (page, values) => run(page, { kind: "form", keys: Object.keys(values) }, (s) => values[s]);
-
 const read = (page) => page.evaluate(() => warren.readLogin());
-
-/** The engine's verdict on field `id`, as if the user had just focused it. */
 const analyzed = async (page, id) => {
   const details = await page.evaluate((id) => warren.collectActive(document.getElementById(id)), id);
   const fieldId = details.fields.find((f) => f.isActive).fieldId;
@@ -232,439 +149,225 @@ const analyzed = async (page, id) => {
 
 const focusOn = (page, id) => page.evaluate((id) => warren.setFocused(document.getElementById(id)), id);
 
-await scenario("a zero-size password decoy is skipped", "decoy", async (page) => {
-  assert.deepEqual(await fill(page), { filled: true });
-  const v = await values(page);
-  assert.deepEqual([v.decoy, v.u, v.p], ["", "user@example.com", "pa55word"]);
-});
-
-await scenario("the login form wins over a registration form", "signup", async (page) => {
+// Collector heuristics & multi-form disambiguation (real DOM layout + form grouping).
+scenario("the login form wins over a registration form", "signup", async (page) => {
   assert.deepEqual(await fill(page), { filled: true });
   const v = await values(page);
   assert.deepEqual([v["su-email"], v["su-pass"], v.u, v.p], ["", "", "user@example.com", "pa55word"]);
 });
-
-await scenario("a username-first step is filled, and page load skips it", "useronly", async (page) => {
-  assert.deepEqual(await fill(page, { onlyEmpty: true }), { filled: false, reason: "noFields" });
-  // passwordOnly (the top-frame pass of a popup fill) leaves it alone, so a login in an iframe can win.
-  assert.deepEqual(await fill(page, { passwordOnly: true }), { filled: false, reason: "noFields" });
-  assert.equal((await values(page)).u, "");
-  assert.deepEqual(await fill(page), { filled: true });
-  assert.equal((await values(page)).u, "user@example.com");
-});
-
-await scenario("labels alone identify the fields", "labels", async (page) => {
-  assert.deepEqual(await fill(page), { filled: true });
-  const v = await values(page);
-  assert.deepEqual([v.u, v.p], ["user@example.com", "pa55word"]);
-});
-
-await scenario("a page-wide subscribe box is never the username", "nouser", async (page) => {
-  assert.deepEqual(await fill(page), { filled: true });
-  const v = await values(page);
-  assert.deepEqual([v.news, v.p], ["", "pa55word"]);
-});
-
-await scenario("form-less login blocks are paired, page-wide boxes are not", "modal", async (page) => {
-  assert.deepEqual(await fill(page), { filled: true });
-  const v = await values(page);
-  assert.deepEqual([v.news, v.u, v.p], ["", "user@example.com", "pa55word"]);
-});
-
-await scenario("fields inside an open shadow root are filled and read back", "shadow", async (page) => {
-  assert.deepEqual(await fill(page), { filled: true });
-  const login = await read(page);
-  assert.deepEqual([login.username, login.password], ["user@example.com", "pa55word"]);
-});
-
-await scenario("page load keeps what the page or the user already typed", "signup", async (page) => {
-  await page.evaluate(() => (document.getElementById("p").value = "typed-pass"));
-  assert.deepEqual(await fill(page, { onlyEmpty: true }), { filled: true });
-  const v = await values(page);
-  assert.deepEqual([v.u, v.p], ["user@example.com", "typed-pass"]);
-  // Both fields full: nothing left to fill, and nothing overwritten.
-  assert.deepEqual(await fill(page, { onlyEmpty: true }), { filled: false, reason: "noFields" });
-});
-
-await scenario("page load never fills a new password", "signup", async (page) => {
-  await page.evaluate(() => (document.getElementById("u").value = ""));
-  // Only the registration form is left: a page load must not fill it.
-  await page.evaluate(() => document.querySelectorAll("form")[1].remove());
-  assert.deepEqual(await fill(page, { username: "u", password: "p", onlyEmpty: true }), { filled: false, reason: "noFields" });
-});
-
-await scenario("a read-only account field still names the login", "readonly", async (page) => {
-  await page.fill("#p", "typed-pass");
-  const login = await read(page);
-  assert.deepEqual([login.username, login.password], ["shown@example.com", "typed-pass"]);
-});
-
-await scenario("a change-password form reports the new password", "change", async (page) => {
-  for (const [id, value] of [["u", "bar-user"], ["cur", "old-pass"], ["new", "new-pass"], ["rep", "new-pass"]]) await page.fill(`#${id}`, value);
-  const login = await read(page);
-  assert.deepEqual([login.username, login.password], ["bar-user", "new-pass"]);
-});
-
-await scenario("card fields are found by their labels and placeholders", "card", async (page) => {
-  const r = await formFill(page, { "cc-name": "Ada L", "cc-number": "4111111111111111", "cc-exp-month": "01", "cc-exp-year": "2030", "cc-csc": "123" });
-  assert.deepEqual(r, { filled: true });
-  const v = await values(page);
-  assert.deepEqual([v.n, v.c, v.m, v.y, v.v], ["Ada L", "4111111111111111", "01", "2030", "123"]);
-});
-
-await scenario("a frame on another origin is refused", "decoy", async (page) => {
-  const r = await fill(page, { origin: "https://elsewhere.example", username: "u", password: "p" });
-  assert.deepEqual(r, { filled: false, reason: "origin" });
-  const v = await values(page);
-  assert.deepEqual([v.u, v.p], ["", ""]);
-});
-await scenario("a write for another origin is refused, even with a plan made in this frame", "decoy", async (page) => {
-  const details = await collect(page);
-  const plan = planFill(details, { kind: "login" });
-  const ops = plan.ops.map((o) => ({ fieldId: o.fieldId, value: "secret" }));
-  assert.deepEqual(await page.evaluate((ops) => warren.execute({ origin: "https://elsewhere.example", ops }), ops), { filled: false, reason: "origin" });
-  const v = await values(page);
-  assert.deepEqual([v.u, v.p], ["", ""]);
-});
-await scenario("a login split over two shadow roots is paired", "splitShadow", async (page) => {
-  assert.deepEqual(await fill(page), { filled: true });
-  const v = await page.evaluate(() => ["x-a", "x-b"].map((t) => document.querySelector(t).shadowRoot.querySelector("input").value));
-  assert.deepEqual(v, ["user@example.com", "pa55word"]);
-});
-
-await scenario("the form with the focused field wins", "twoForms", async (page) => {
+scenario("the form with the focused field wins", "twoForms", async (page) => {
   await focusOn(page, "u2");
   await fill(page);
   const v = await values(page);
   assert.deepEqual([v.u1, v.p1, v.u2, v.p2], ["", "", "user@example.com", "pa55word"]);
 });
-
-await scenario("a page-load fill ignores the focused field", "twoForms", async (page) => {
+scenario("a page-load fill ignores the focused field", "twoForms", async (page) => {
   await focusOn(page, "u2");
   await fill(page, { onlyEmpty: true });
-  const v = await values(page);
-  assert.deepEqual([v.u2, v.p2], ["", ""]);
+  assert.deepEqual([(await values(page)).u2, (await values(page)).p2], ["", ""]);
 });
-
-await scenario("the text before an unlabelled field names it", "bareLabels", async (page) => {
-  const r = await formFill(page, { "cc-number": "4111111111111111", "cc-csc": "123" });
-  assert.deepEqual(r, { filled: true });
-  const v = await values(page);
-  assert.deepEqual([v.c, v.v, v.tu], ["4111111111111111", "123", ""]);
-  assert.match((await analyzed(page, "tu")).field.labelBefore, /E-posta/);
-});
-
-const cardFill = (page) => formFill(page, { "cc-number": "4111", "cc-csc": "123" });
-
-await scenario("a lone asterisk does not hide the label before it", "starLabel", async (page) => {
-  assert.deepEqual(await cardFill(page), { filled: true });
-  assert.equal((await values(page)).c, "4111");
-});
-
-await scenario("text behind a field names it only when the field is alone in its parent", "labelAfter", async (page) => {
-  await cardFill(page);
-  const v = await values(page);
-  // "CVC" between two fields in one parent names the second of them, never the first.
-  assert.deepEqual([v.c, v.v, v.n, v.other, v.f], ["4111", "123", "", "123", ""]);
-});
-
-await scenario("an element named host does not hang the walk up the tree", "namedHost", async (page) => {
-  await fill(page);
-  assert.equal((await values(page)).p, "pa55word");
-  await cardFill(page);
-});
-
-await scenario("data-label names a field", "dataLabel", async (page) => {
-  await cardFill(page);
-  assert.equal((await values(page)).c, "4111");
-});
-
-await scenario("another form's text is not a label", "otherForm", async (page) => {
-  assert.deepEqual(await cardFill(page), { filled: false, reason: "noFields" });
-});
-
-await scenario("a label outside the input's shadow root names it", "shadowLabel", async (page) => {
-  assert.deepEqual(await cardFill(page), { filled: true });
-  assert.equal(await page.evaluate(() => document.querySelector("x-a").shadowRoot.querySelector("input").value), "4111");
-});
-
-await scenario("invisible text is not a label", "hiddenLabel", async (page) => {
-  assert.deepEqual(await cardFill(page), { filled: false, reason: "noFields" });
-});
-
-await scenario("a framework-controlled input sees the fill", "controlled", async (page) => {
-  await fill(page);
-  assert.deepEqual(await page.evaluate(() => window.state), { u: "user@example.com", p: "pa55word" });
-});
-
-await scenario("a filled field is marked for its background until it is edited", "dark", async (page) => {
-  await fill(page);
-  const mark = (id) => page.evaluate((id) => document.getElementById(id).getAttribute("data-warren-autofilled"), id);
-  assert.deepEqual([await mark("u"), await mark("p")], ["dark", "light"]);
-  await page.type("#u", "x");
-  assert.equal(await mark("u"), null);
-  assert.equal(await page.evaluate(() => document.getElementById("u").style.outline), "");
-  // A second fill marks it again, with one listener left.
-  await fill(page);
-  assert.equal(await mark("u"), "dark");
-});
-
-await scenario("a textarea takes an address, and nothing else", "address", async (page) => {
-  await formFill(page, { "street-address": "1 Main St", email: "a@b.c", name: "Ada" });
-  const v = await values(page);
-  assert.deepEqual([v.a, v.e], ["1 Main St", ""]);
-});
-
-await scenario("search, coupon and aria-hidden boxes never take the username", "avoid", async (page) => {
-  await fill(page);
-  const v = await values(page);
-  assert.deepEqual([v.q, v.coupon, v.trap, v.p], ["", "", "", "pa55word"]);
-  assert.equal((await analyzed(page, "q")).avoid, true);
-});
-
-await scenario("autocomplete=off does not stop a fill", "acOff", async (page) => {
-  await fill(page);
-  const v = await values(page);
-  assert.deepEqual([v.u, v.p], ["user@example.com", "pa55word"]);
-});
-
-const isSignup = async (page, id = "u") => !!(await analyzed(page, id)).signup;
-
-await scenario("a registration form is recognised and its confirm field filled", "register", async (page) => {
-  assert.equal(await isSignup(page), true);
-  assert.deepEqual(await fill(page), { filled: true });
-  const v = await values(page);
-  assert.deepEqual([v.u, v.p, v.p2], ["user@example.com", "pa55word", "pa55word"]);
-});
-
-await scenario("a submit button can name a registration form, in Turkish too", "signupButton", async (page) => {
-  assert.equal(await isSignup(page), true);
-});
-
-await scenario("a login form that links to sign up is not a registration form", "loginLink", async (page) => {
-  assert.equal(await isSignup(page), false);
-});
-
-await scenario("a newsletter box is not a registration form", "newsletter", async (page) => {
-  assert.equal(await isSignup(page), false);
-});
-
-await scenario("a lone email box that continues is a login step, and takes the username", "emailFirst", async (page) => {
-  assert.equal((await analyzed(page, "u")).menu, "login");
-  await focusOn(page, "u");
-  assert.deepEqual(await fill(page), { filled: true });
-  assert.equal((await values(page)).u, "user@example.com");
-});
-
-await scenario("new-password marks registration, current-password a login or change form", "signup", async (page) => {
-  assert.equal(await isSignup(page, "su-email"), true);
-  assert.equal(await isSignup(page), false);
-});
-
-await scenario("a change-password form leaves the new password alone", "change", async (page) => {
-  assert.equal(await isSignup(page), false);
-  await fill(page);
-  const v = await values(page);
-  assert.deepEqual([v.cur, v.new, v.rep], ["pa55word", "", ""]);
-});
-
-await scenario("autocomplete=off in a login form opens the menu and says so", "acOff", async (page) => {
-  const f = await analyzed(page, "u");
-  assert.deepEqual([f.menu, f.correctAutocompleteOff, f.requiresInteractionForMenu], ["login", true, true]);
-});
-
-await scenario("a lone one-time-code box takes the code of the login, only when it is focused", "otp", async (page) => {
-  assert.equal((await analyzed(page, "code")).menu, "login");
-  assert.deepEqual(await fill(page, { totp: "123456" }), { filled: false, reason: "noFields" });
-  await focusOn(page, "code");
-  assert.deepEqual(await fill(page, { totp: "123456", autosubmit: true }), { filled: true });
-  assert.equal((await values(page)).code, "123456");
-  assert.equal(await page.evaluate(() => window.submitted ?? false), false);
-});
-
-await scenario("a hidden password waits: only the username of a two-step form is filled", "twoStep", async (page) => {
-  await fill(page);
-  const v = await values(page);
-  assert.deepEqual([v.u, v.p], ["user@example.com", ""]);
-  assert.deepEqual(await page.evaluate(() => {
-    document.getElementById("step2").style.display = "block";
-    return warren.hasPasswordField();
-  }), true);
-  await fill(page);
-  assert.equal((await values(page)).p, "pa55word");
-});
-
-await scenario("a page that hides a field after collection does not get a value there", "decoy", async (page) => {
-  const details = await collect(page);
-  const plan = planFill(details, { kind: "login" });
-  await page.evaluate(() => (document.getElementById("p").style.display = "none"));
-  const ops = plan.ops.map((o) => ({ fieldId: o.fieldId, value: "secret" }));
-  await page.evaluate((ops) => warren.execute({ origin: location.origin, ops }), ops);
-  const v = await values(page);
-  assert.deepEqual([v.u, v.p], ["secret", ""]);
-});
-
-await scenario("autosubmit clicks the login button", "autosubmit", async (page) => {
-  await fill(page, { autosubmit: true });
-  assert.equal(await page.evaluate(() => window.submitted), "button");
-});
-
-await scenario("without a login button autosubmit presses Enter and submits the form", "autosubmitEnter", async (page) => {
-  await fill(page, { autosubmit: true });
-  assert.equal(await page.evaluate(() => window.submitted), "enter");
-});
-
-await scenario("a login button that went away during the fill is not replaced by Enter", "autosubmitGone", async (page) => {
-  assert.deepEqual(await fill(page, { autosubmit: true }), { filled: true });
-  assert.equal(await page.evaluate(() => window.submitted ?? false), false);
-});
-
-await scenario("a page with more buttons than the report gets no Enter", "manyButtons", async (page) => {
-  assert.equal((await collect(page)).buttonsTruncated, true);
-  assert.deepEqual(await fill(page, { autosubmit: true }), { filled: true });
-  assert.equal(await page.evaluate(() => window.submitted ?? false), false);
-});
-
-await scenario("a fill that writes nothing is no fill", "autosubmitEnter", async (page) => {
-  const intent = { kind: "login", onlyEmpty: false, passwordOnly: false, hasTotp: false, autosubmit: false, customFields: [] };
-  const plan = planFill(await collect(page), intent);
-  // Disabled between the plan and the write: nothing takes a value, so the popup stays open and no code is copied.
-  await page.evaluate(() => document.querySelectorAll("input").forEach((i) => (i.disabled = true)));
-  const ops = plan.ops.map((o) => ({ fieldId: o.fieldId, value: "x" }));
-  assert.deepEqual(await page.evaluate((ops) => warren.execute({ ops, origin: location.origin }), ops), { filled: false, reason: "noFields" });
-});
-
-await scenario("autosubmit stays off unless asked for, and never on page load", "autosubmit", async (page) => {
-  await fill(page);
-  assert.equal(await page.evaluate(() => window.submitted ?? false), false);
-  await page.evaluate(() => (document.getElementById("p").value = ""));
-  await fill(page, { autosubmit: true, onlyEmpty: true });
-  assert.equal(await page.evaluate(() => window.submitted ?? false), false);
-});
-
-await scenario("card values take the shape their field asks for", "cardShapes", async (page) => {
-  await formFill(page, { "cc-number": "4111 1111 1111 1111", "cc-exp": "12/30", "cc-exp-year": "2030" });
-  const v = await values(page);
-  assert.deepEqual([v.c, v.compact, v.long, v.year], ["4111111111111111", "1230", "12/2030", "30"]);
-});
-
-await scenario("a page details oversized string is truncated before it leaves the frame", "long", async (page) => {
-  const details = await collect(page);
-  assert.equal(details.fields[0].htmlName.length, 300);
-  assert.equal(details.forms[0].text.length, 2000);
-});
-
-await scenario("custom fields fill by label, name and id, and tick checkboxes", "custom", async (page) => {
-  const custom = [
-    { name: "Customer PIN", value: "9876" },
-    { name: "name=plan", value: "gold" },
-    { name: "id=plan", value: "gold" },
-    { name: "remember", value: "true" },
-    { name: "news", value: "false" },
-    { name: "choice", value: "true" },
-    { name: "doc", value: "x" },
-    { name: "trap", value: "secret" },
-    { name: "regex=^user", value: "custom-user" },
-  ];
-  assert.deepEqual(await fill(page, { custom }), { filled: true });
-  const v = await values(page);
-  assert.deepEqual([v.pin, v.siteSearch, v.plan, v.trap, v.u, v.p], ["9876", "", "gold", "", "custom-user", "pa55word"]);
-  const checked = await page.evaluate(() => ["remember", "news", "r"].map((id) => document.getElementById(id).checked));
-  assert.deepEqual(checked, [true, false, true]);
-  assert.equal(await page.evaluate(() => document.getElementById("remember").value), "on", "a checkbox's value is not the field's");
-});
-
-await scenario("page load keeps what is there, a ticked box too", "custom", async (page) => {
-  await page.evaluate(() => (document.getElementById("pin").value = "typed"));
-  await fill(page, { onlyEmpty: true, custom: [{ name: "Customer PIN", value: "9876" }, { name: "news", value: "false" }, { name: "remember", value: "true" }] });
-  const v = await values(page);
-  assert.equal(v.pin, "typed");
-  assert.deepEqual(await page.evaluate(() => ["news", "remember"].map((id) => document.getElementById(id).checked)), [true, true]);
-});
-
-await scenario("a numeric id is the username, gets the menu, and is read back", "numericId", async (page) => {
+scenario("e-Devlet numeric id is the username, skips captcha, and reads back", "numericId", async (page) => {
   const id = await analyzed(page, "u");
   assert.deepEqual([id.menu, id.designation.autofillType], ["login", "Username"]);
-  assert.equal((await analyzed(page, "p")).designation.autofillType, "CurrentPassword");
   assert.equal((await analyzed(page, "cap")).designation.autofillType, "None");
   await fill(page, { username: "12345678901" });
   const v = await values(page);
   assert.deepEqual([v.u, v.p, v.cap], ["12345678901", "pa55word", ""]);
   assert.equal((await read(page)).username, "12345678901");
 });
+scenario("search, coupon and aria-hidden boxes never take the username", "avoid", async (page) => {
+  await fill(page);
+  const v = await values(page);
+  assert.deepEqual([v.q, v.coupon, v.trap, v.p], ["", "", "", "pa55word"]);
+  assert.equal((await analyzed(page, "q")).avoid, true);
+});
+scenario("a page-wide subscribe box is never the username", "nouser", async (page) => {
+  assert.deepEqual(await fill(page), { filled: true });
+  const v = await values(page);
+  assert.deepEqual([v.news, v.p], ["", "pa55word"]);
+});
+scenario("form-less login blocks are paired, page-wide boxes are not", "modal", async (page) => {
+  assert.deepEqual(await fill(page), { filled: true });
+  const v = await values(page);
+  assert.deepEqual([v.news, v.u, v.p], ["", "user@example.com", "pa55word"]);
+});
+scenario("a lone email box that continues is a login step, and takes the username", "emailFirst", async (page) => {
+  assert.equal((await analyzed(page, "u")).menu, "login");
+  await focusOn(page, "u");
+  assert.deepEqual(await fill(page), { filled: true });
+  assert.equal((await values(page)).u, "user@example.com");
+});
 
-await scenario("a page's field values are not part of what it reports", "signup", async (page) => {
+// Security / origin / truncation / post-collection visibility invariants (checked by tools/mutate.mjs).
+scenario("a frame on another origin is refused", "decoy", async (page) => {
+  assert.deepEqual(await fill(page, { origin: "https://elsewhere.example", username: "u", password: "p" }), { filled: false, reason: "origin" });
+  const v = await values(page);
+  assert.deepEqual([v.u, v.p], ["", ""]);
+});
+scenario("a write for another origin is refused, even with a plan made in this frame", "decoy", async (page) => {
+  const plan = planFill(await collect(page), { kind: "login" });
+  const ops = plan.ops.map((o) => ({ fieldId: o.fieldId, value: "secret" }));
+  assert.deepEqual(await page.evaluate((ops) => warren.execute({ origin: "https://elsewhere.example", ops }), ops), { filled: false, reason: "origin" });
+  const v = await values(page);
+  assert.deepEqual([v.u, v.p], ["", ""]);
+});
+scenario("a page that hides a field after collection does not get a value there", "decoy", async (page) => {
+  const plan = planFill(await collect(page), { kind: "login" });
+  await page.evaluate(() => (document.getElementById("p").style.display = "none"));
+  const ops = plan.ops.map((o) => ({ fieldId: o.fieldId, value: "secret" }));
+  await page.evaluate((ops) => warren.execute({ origin: location.origin, ops }), ops);
+  const v = await values(page);
+  assert.deepEqual([v.u, v.p], ["secret", ""]);
+});
+scenario("a page's field values are not part of what it reports", "decoy", async (page) => {
   await page.fill("#p", "typed-secret");
   assert.ok(!JSON.stringify(await collect(page)).includes("typed-secret"));
 });
+scenario("a page details oversized string is truncated before it leaves the frame", "long", async (page) => {
+  const details = await collect(page);
+  assert.equal(details.fields[0].htmlName.length, 300);
+  assert.equal(details.forms[0].text.length, 2000);
+});
 
-await scenario("a revealed password (type=text + current-password) fills and reads back without leaking into username", "revealedPass", async (page) => {
-  assert.equal((await analyzed(page, "p")).designation.autofillType, "CurrentPassword");
-  assert.equal((await analyzed(page, "p")).menu, "login");
+// CSS visibility, clip-path, -webkit-text-security, dark background marking.
+scenario("a zero-size password decoy is skipped", "decoy", async (page) => {
+  assert.deepEqual(await fill(page), { filled: true });
+  const v = await values(page);
+  assert.deepEqual([v.decoy, v.u, v.p], ["", "user@example.com", "pa55word"]);
+});
+scenario("clip-path: inset(0) does not hide real login inputs", "clipZero", async (page) => {
   assert.deepEqual(await fill(page), { filled: true });
   const v = await values(page);
   assert.deepEqual([v.u, v.p], ["user@example.com", "pa55word"]);
-  const login = await read(page);
-  assert.deepEqual([login.username, login.password], ["user@example.com", "pa55word"]);
 });
-
-await scenario("a CSS -webkit-text-security masked input is detected as a password", "maskedCss", async (page) => {
+scenario("clip-path: inset(0 100% 0 0) decoy is rejected before the real password", "clipFullInset", async (page) => {
+  assert.deepEqual(await fill(page), { filled: true });
+  const v = await values(page);
+  assert.deepEqual([v.decoy, v.u, v.p], ["", "user@example.com", "pa55word"]);
+});
+scenario("a CSS -webkit-text-security masked input is detected as a password", "maskedCss", async (page) => {
   const a = await analyzed(page, "p");
   assert.deepEqual([a.designation.autofillType, a.menu], ["CurrentPassword", "login"]);
   assert.deepEqual(await fill(page), { filled: true });
   const v = await values(page);
   assert.deepEqual([v.u, v.p], ["user@example.com", "pa55word"]);
 });
-
-await scenario("masked CVV, OTP and 1-char PIN boxes are never mistaken for login passwords", "maskedCvvOtp", async (page) => {
-  assert.deepEqual([(await analyzed(page, "cvv")).menu, (await analyzed(page, "cvv")).designation.autofillType], ["card", "CcCsc"]);
-  assert.equal((await analyzed(page, "otp")).designation.autofillType, "OneTimeCode");
-  assert.equal((await analyzed(page, "d1")).designation.autofillType, "OneTimeCode");
-  assert.deepEqual(await fill(page), { filled: false, reason: "noFields" });
+scenario("a filled field is marked for its background until it is edited", "dark", async (page) => {
+  await fill(page);
+  const mark = (id) => page.evaluate((id) => document.getElementById(id).getAttribute("data-warren-autofilled"), id);
+  assert.deepEqual([await mark("u"), await mark("p")], ["dark", "light"]);
+  await page.type("#u", "x");
+  assert.equal(await mark("u"), null);
+  await fill(page);
+  assert.equal(await mark("u"), "dark");
+});
+scenario("a hidden password waits: only the username of a two-step form is filled", "twoStep", async (page) => {
+  await fill(page);
+  assert.deepEqual([(await values(page)).u, (await values(page)).p], ["user@example.com", ""]);
+  assert.equal(await page.evaluate(() => ((document.getElementById("step2").style.display = "block"), warren.hasPasswordField())), true);
+  await fill(page);
+  assert.equal((await values(page)).p, "pa55word");
 });
 
-await scenario("form-less SPA two-step email + webauthn token and form-less signup are recognised", "formlessStep", async (page) => {
-  const a = await analyzed(page, "u");
-  assert.deepEqual([a.menu, a.webauthn, a.designation.autofillType], ["login", true, "Email"]);
-});
-
-await scenario("form-less SPA signup detects registration from block button text", "formlessSignup", async (page) => {
-  assert.equal(await isSignup(page, "p"), true);
-});
-
-await scenario("uppercase Turkish labels (İ) match password and login clues", "turkishUpper", async (page) => {
+// Shadow DOM & DOM label walking.
+scenario("fields inside an open shadow root are filled and read back", "shadow", async (page) => {
   assert.deepEqual(await fill(page), { filled: true });
-  const v = await values(page);
-  assert.deepEqual([v.u, v.p], ["user@example.com", "pa55word"]);
+  const login = await read(page);
+  assert.deepEqual([login.username, login.password], ["user@example.com", "pa55word"]);
 });
-
-await scenario("symbolic bullet placeholder and multi-span label preserve NewPassword detection", "symbolicPlaceholder", async (page) => {
-  const a = await analyzed(page, "p");
-  assert.match(a.field.labelBefore, /New Password/);
-  assert.equal(a.designation.autofillType, "NewPassword");
-});
-
-await scenario("clip-path: inset(0) does not hide real login inputs", "clipZero", async (page) => {
+scenario("a login split over two shadow roots is paired", "splitShadow", async (page) => {
   assert.deepEqual(await fill(page), { filled: true });
+  const v = await page.evaluate(() => ["x-a", "x-b"].map((t) => document.querySelector(t).shadowRoot.querySelector("input").value));
+  assert.deepEqual(v, ["user@example.com", "pa55word"]);
+});
+scenario("a label outside the input's shadow root names it", "shadowLabel", async (page) => {
+  assert.deepEqual(await formFill(page, { "cc-number": "4111" }), { filled: true });
+  assert.equal(await page.evaluate(() => document.querySelector("x-a").shadowRoot.querySelector("input").value), "4111");
+});
+scenario("DOM label walking handles asterisks, trailing labels, data-label and hidden text", "bareLabels", async (page) => {
+  assert.deepEqual(await formFill(page, { "cc-number": "4111", "cc-csc": "123" }), { filled: true });
   const v = await values(page);
-  assert.deepEqual([v.u, v.p], ["user@example.com", "pa55word"]);
+  assert.deepEqual([v.c, v.v, v.n, v.other, v.dl, v.hl], ["4111", "123", "", "123", "4111", ""]);
+  assert.match((await analyzed(page, "tu")).field.labelBefore, /E-posta/);
+});
+scenario("an element named host does not hang the walk up the tree", "namedHost", async (page) => {
+  await fill(page);
+  assert.equal((await values(page)).p, "pa55word");
 });
 
-await scenario("clip-path: inset(0 100% 0 0) decoy is rejected before the real password", "clipFullInset", async (page) => {
+// React value tracker, DOM reading, autosubmit, custom fields, disabled inputs.
+scenario("a framework-controlled input sees the fill", "controlled", async (page) => {
+  await fill(page);
+  assert.deepEqual(await page.evaluate(() => window.state), { u: "user@example.com", p: "pa55word" });
+});
+scenario("a read-only account field, change-password and revealed password read back cleanly", "readonly", async (page) => {
+  await page.fill("#p", "typed-pass");
+  assert.deepEqual([(await read(page)).username, (await read(page)).password], ["shown@example.com", "typed-pass"]);
+});
+scenario("a change-password form reports the new password", "change", async (page) => {
+  for (const [id, value] of [["u", "bar-user"], ["cur", "old-pass"], ["new", "new-pass"], ["rep", "new-pass"]]) await page.fill(`#${id}`, value);
+  assert.deepEqual([(await read(page)).username, (await read(page)).password], ["bar-user", "new-pass"]);
+});
+scenario("a revealed password (type=text + current-password) fills and reads back", "revealedPass", async (page) => {
   assert.deepEqual(await fill(page), { filled: true });
+  assert.deepEqual([(await read(page)).username, (await read(page)).password], ["user@example.com", "pa55word"]);
+});
+scenario("autosubmit clicks the login button", "autosubmit", async (page) => {
+  await fill(page, { autosubmit: true });
+  assert.equal(await page.evaluate(() => window.submitted), "button");
+});
+scenario("without a login button autosubmit presses Enter and submits the form", "autosubmitEnter", async (page) => {
+  await fill(page, { autosubmit: true });
+  assert.equal(await page.evaluate(() => window.submitted), "enter");
+});
+scenario("a login button that went away during the fill is not replaced by Enter", "autosubmitGone", async (page) => {
+  assert.deepEqual(await fill(page, { autosubmit: true }), { filled: true });
+  assert.equal(await page.evaluate(() => window.submitted ?? false), false);
+});
+scenario("a fill that writes nothing is no fill", "autosubmitEnter", async (page) => {
+  const plan = planFill(await collect(page), { kind: "login", onlyEmpty: false, passwordOnly: false, hasTotp: false, autosubmit: false, customFields: [] });
+  await page.evaluate(() => document.querySelectorAll("input").forEach((i) => (i.disabled = true)));
+  const ops = plan.ops.map((o) => ({ fieldId: o.fieldId, value: "x" }));
+  assert.deepEqual(await page.evaluate((ops) => warren.execute({ ops, origin: location.origin }), ops), { filled: false, reason: "noFields" });
+});
+scenario("custom fields fill by label, name and id, and tick checkboxes", "custom", async (page) => {
+  const custom = [
+    { name: "Customer PIN", value: "9876" }, { name: "id=plan", value: "gold" }, { name: "remember", value: "true" },
+    { name: "news", value: "false" }, { name: "choice", value: "true" }, { name: "doc", value: "x" },
+    { name: "trap", value: "secret" }, { name: "regex=^user", value: "custom-user" },
+  ];
+  assert.deepEqual(await fill(page, { custom }), { filled: true });
   const v = await values(page);
-  assert.deepEqual([v.decoy, v.u, v.p], ["", "user@example.com", "pa55word"]);
+  assert.deepEqual([v.pin, v.siteSearch, v.plan, v.trap, v.u, v.p], ["9876", "", "gold", "", "custom-user", "pa55word"]);
+  assert.deepEqual(await page.evaluate(() => ["remember", "news", "r"].map((id) => document.getElementById(id).checked)), [true, false, true]);
 });
 
-await scenario("aria-describedby help text does not disqualify a username field", "describedByHelp", async (page) => {
-  assert.deepEqual(await fill(page), { filled: true });
-  const v = await values(page);
-  assert.deepEqual([v.u, v.p], ["user@example.com", "pa55word"]);
-  const read = await page.evaluate(() => globalThis.warren.readLogin());
-  assert.deepEqual([read?.username, read?.password], ["user@example.com", "pa55word"]);
-});
-
+const concurrency = Math.min(6, queue.length);
+let cursor = 0;
+async function worker() {
+  const page = await context.newPage();
+  let current = "";
+  page.on("pageerror", (e) => errors.push(`${current}: ${e.message}`));
+  // Establish HTTP origin once per worker; setContent keeps the origin without extra network navigations.
+  await page.goto(base, { waitUntil: "domcontentloaded" });
+  while (cursor < queue.length) {
+    const job = queue[cursor++];
+    current = job.name;
+    await page.setContent(`<!doctype html><meta charset="utf-8"><title>${job.key}</title><body>${fixtures[job.key] ?? ""}</body>`, { waitUntil: "domcontentloaded" });
+    await page.evaluate(bundle);
+    try {
+      await job.fn(page);
+      pass++;
+    } catch (e) {
+      console.log(`✘ ${job.name}`);
+      throw e;
+    }
+  }
+  await page.close();
+}
+await Promise.all(Array.from({ length: concurrency }, worker));
+await context.close();
 await browser.close();
 server.close();
 assert.deepEqual(errors, []);
-console.log(`\n${pass} autofill scenarios passed`);
+console.log(`${pass} autofill DOM scenarios passed`);
