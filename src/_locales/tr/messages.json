@@ -866,7 +866,7 @@
     "message": "Bu giriş Warren'a kaydedilsin mi?"
   },
   "barSaveGeneratedTitle": {
-    "message": "Üretilen şifre Warren'a kaydedilsin mi?"
+    "message": "Üretilen parola Warren'a kaydedilsin mi?"
   },
   "barAddUsernameTitle": {
     "message": "Kullanıcı adı bu girişe eklensin mi?"
@@ -1344,10 +1344,10 @@
     "message": "Rastgele sözcük"
   },
   "usernamePlus": {
-    "message": "Artı adresli e-posta"
+    "message": "Artı adres"
   },
   "usernameCatchAll": {
-    "message": "Tümünü yakalayan e-posta"
+    "message": "Tümünü yakala"
   },
   "domain": {
     "message": "Alan adı"
@@ -1909,7 +1909,7 @@
     "message": "PIN"
   },
   "usernameSubdomain": {
-    "message": "Alt alan adlı e-posta"
+    "message": "Alt alan adı"
   },
   "suggestions": {
     "message": "Öneriler"

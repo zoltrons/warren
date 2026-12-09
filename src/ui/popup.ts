@@ -5,7 +5,7 @@ import { createBiometricCredential, getBiometricPrf, platformAuthenticatorAvaila
 import { h, inPanel, isRecord, motionOff, newSession, t, targetEl } from "./dom.ts";
 import { emergencyOpen, emergencyScreen } from "./emergency.ts";
 import { headsUp } from "./notices.ts";
-import { generatorScreen } from "./generator.ts";
+import { generatorScreen, generatorSubScreen } from "./generator.ts";
 import { icon, type IconName } from "./icons.ts";
 import { navMotion } from "./motion.ts";
 import { passkeyRequestId, passkeyScreen, resetPasskey } from "./passkey.ts";
@@ -24,7 +24,7 @@ import {
   type Ui,
   ui,
 } from "./popup-state.ts";
-import { resetSend, sendScreen, startTextSend } from "./send.ts";
+import { resetSend, sendScreen, sendSubScreen, startTextSend } from "./send.ts";
 import { retryLoginPasskeys, settingsTab } from "./settings.ts";
 import { stashEdits } from "./vault-edit.ts";
 import { type Ctx, refreshPageMatches, reloadList, resetVault, setIconBase, toastEl, vaultRouteKey } from "./vault-shared.ts";
@@ -60,10 +60,16 @@ function tabContent(s: Extract<State, { phase: "unlocked" }>): HTMLElement {
   return vaultScreen(vaultCtx);
 }
 
+const subScreenOf: Record<Ui["tab"], () => boolean> = {
+  vault: () => vaultRouteKey() !== "list",
+  generator: generatorSubScreen,
+  send: sendSubScreen,
+  settings: emergencyOpen,
+};
+
 function unlockedView(s: Extract<State, { phase: "unlocked" }>): DocumentFragment {
-  // Detail screens (item, editor, folders, passkey approval, emergency) drop the tab bar: they are a
-  // drill-down with their own back action, exactly like the reference app.
-  const detail = !!passkeyRequestId || (ui.tab === "vault" && vaultRouteKey() !== "list") || (ui.tab === "settings" && emergencyOpen());
+  // Detail screens (item, editor, folders, passkey approval, send form, generator history, emergency) drop the tab bar.
+  const detail = !!passkeyRequestId || subScreenOf[ui.tab]();
   const frag = document.createDocumentFragment();
   frag.append(
     (!detail && headsUp(vaultCtx)) || "",
@@ -193,8 +199,8 @@ function screenKey(s: State): string {
   if (s.phase !== "unlocked") return s.phase;
   if (passkeyRequestId) return "passkey";
   if (s.loginRequests && ui.requestsOpen) return "loginRequest";
-  if (ui.tab === "settings" && emergencyOpen()) return "settings:sub";
-  return ui.tab === "vault" ? `vault:${vaultRouteKey()}` : ui.tab;
+  if (ui.tab === "vault") return `vault:${vaultRouteKey()}`;
+  return subScreenOf[ui.tab]() ? `${ui.tab}:sub` : ui.tab;
 }
 
 function buildView(s: State): Node {

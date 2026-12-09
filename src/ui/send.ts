@@ -4,7 +4,9 @@ import type { SendItem } from "../shared/messages.ts";
 import { ci } from "../shared/validate.ts";
 import { checkedOf, type Child, day, firstFile, h, inputVal, plural, type Props, send, sessionNow, switchOf, t, withChevron } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
-import { copy, type Ctx, iconButton, str, toast } from "./vault-shared.ts";
+import { copy, type Ctx, iconButton, progress, str, toast } from "./vault-shared.ts";
+
+export const sendSubScreen = (): boolean => Boolean(sd.draft);
 
 const DELETION_DAYS = [1, 2, 3, 7, 14, 30] as const;
 const MAX_FILE_BYTES = 25 * 1024 * 1024; // keep in sync with MAX_SEND_FILE_BYTES in background/vault.ts
@@ -161,7 +163,7 @@ function sendRow(ctx: Ctx, s: SendItem): HTMLElement {
 }
 
 function listBody(ctx: Ctx, items: SendItem[]): HTMLElement {
-  if (sd.loading && !sd.list) return h("div", { class: "progress" });
+  if (sd.loading && !sd.list) return progress();
   if (items.length) return h("div", { class: "group", role: "list" }, ...items.map((s) => sendRow(ctx, s)));
   return h(
     "div",
@@ -185,6 +187,7 @@ function listView(ctx: Ctx): HTMLElement {
       h("button", { type: "button", class: "icon-btn sm add", hidden: !(sd.loading && !sd.list) && !items.length, "aria-label": t("newSend"), title: t("newSend"), onclick: () => ((sd.draft = newDraft()), (sd.error = undefined), ctx.rerender()) }, icon("plus")),
     ),
     errorBox(),
+    sd.busy ? progress() : null,
     listBody(ctx, items),
   );
 }
@@ -250,7 +253,7 @@ async function create(ctx: Ctx, d: Draft) {
 }
 
 function sendField(id: string, label: string, control: HTMLElement): HTMLElement {
-  control.id = id;
+  (control.querySelector("select") ?? control).id = id;
   return h("div", { class: "field" }, h("label", { for: id }, h("span", {}, label), control));
 }
 
@@ -274,7 +277,7 @@ function removePasswordRow(ctx: Ctx, d: Draft): Child {
   if (!d.id || !d.originalHasPassword) return null;
   return h(
     "label",
-    { class: "row" },
+    { class: "row form-row" },
     icon("lock"),
     h("div", { class: "body" }, h("span", { class: "title" }, t("removePassword")), h("span", { class: "sub wrap" }, t("removeSendPasswordHint"))),
     switchOf(h("input", { type: "checkbox", checked: d.removePassword, "aria-label": t("removePassword"), onchange: (e: Event) => ((d.removePassword = checkedOf(e)), (d.password = ""), ctx.rerender()) })),
@@ -307,9 +310,9 @@ function createView(ctx: Ctx, d: Draft): HTMLElement {
     sendField("send-password", t(pwLabel), input("password", { type: "password", autocomplete: "new-password", disabled: d.removePassword })),
     sendField("send-max", t("maxAccessOptional"), input("maxAccess", { type: "number", min: 1, inputMode: "numeric" })),
     removePasswordRow(ctx, d),
-    isNew ? toggleRow("eyeOff", t("hideEmail"), d.hideEmail, (on) => (d.hideEmail = on)) : toggleRow("lock", t("disableSend"), d.disabled, (on) => (d.disabled = on), "row"),
+    isNew ? toggleRow("eyeOff", t("hideEmail"), d.hideEmail, (on) => (d.hideEmail = on)) : toggleRow("lock", t("disableSend"), d.disabled, (on) => (d.disabled = on)),
     errorBox(),
-    sd.busy ? h("div", { class: "progress" }) : null,
+    sd.busy ? progress() : null,
     h("button", { type: "submit", class: "btn filled wide", disabled: sd.busy }, t(isNew ? "createSendCopyLink" : "save")),
   );
 }

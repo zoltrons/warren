@@ -5,7 +5,7 @@ import { type Child, errMsg, h, isRecord, motionOff, plural, send, t, when } fro
 import { icon } from "./icons.ts";
 import { type FakeIdentity, fakeIdentity, type IdentityData } from "./identity-gen.ts";
 import { strength } from "./vault-schema.ts";
-import { charKind, copy, copyOnClick, type Ctx, iconButton, str, topBar } from "./vault-shared.ts";
+import { charKind, copyButton, copyOnClick, type Ctx, iconButton, str, topBar } from "./vault-shared.ts";
 
 export type Json = Record<string, unknown>;
 
@@ -248,6 +248,7 @@ export async function generateAliasNow(ctx: Ctx) {
   const alias = gst.alias;
   if (!alias || gst.aliasBusy || missingAliasFields(alias).length) return;
   gst.aliasBusy = true;
+  ctx.rerender();
   try {
     const r = await send<string>({ type: "generateAlias", vendor: alias.vendor });
     if (gst.alias?.vendor !== alias.vendor) return;
@@ -338,8 +339,13 @@ export function historyScreen(ctx: Ctx, list: HistoryEntry[]): HTMLElement {
       ? h(
           "div",
           { class: "group", role: "list" },
-          ...list.map((e) =>
-            h("div", { class: "row", role: "listitem" }, h("div", copyOnClick(ctx, "", () => e.value, e.value), h("span", { class: "title mono" }, e.value), h("span", { class: "sub" }, when(e.date))), iconButton("copy", t("copyField", e.value), () => void copy(ctx, e.value))),
+          ...list.map((e, i) =>
+            h(
+              "div",
+              { class: "row", role: "listitem" },
+              h("div", copyOnClick(ctx, `hist.${i}`, () => e.value, t("generatedValue")), h("span", { class: "title mono break" }, e.value), h("span", { class: "sub" }, when(e.date))),
+              copyButton(ctx, `hist.${i}`, e.value, t("copyField", t("generatedValue"))),
+            ),
           ),
         )
       : h("div", { class: "empty" }, icon("history"), h("strong", {}, t("generatorHistoryEmpty"))),

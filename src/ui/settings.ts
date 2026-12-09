@@ -100,7 +100,7 @@ function autofillSection(s: Unlocked): HTMLElement {
       boolRow(cfg, "savePrompt", "savePrompt", "savePromptHint"),
       row(t("signupUsernames"), t(SIGNUP_LABELS[cfg.signupUsernames][1]), signupSelect),
       cfg.neverSave.length
-        ? row(plural("neverSaveSites", cfg.neverSave.length), cfg.neverSave.join(", "), h("button", { type: "button", class: "btn text small", onclick: () => void act({ type: "setSettings", clearNeverSave: true }) }, t("clear")))
+        ? row(plural("neverSaveSites", cfg.neverSave.length), undefined, h("button", { type: "button", class: "btn text small", onclick: () => void act({ type: "setSettings", clearNeverSave: true }) }, t("clear")))
         : null,
       ...cfg.neverSave.map((h0) => row(h0, undefined, iconButton("close", t("removeNeverSave", h0), (e) => leave(rowOf(e), () => void act({ type: "setSettings", removeNeverSave: h0 }))))),
       cfg.savePrompt ? hostForm(t("addNeverSave"), (h0) => ({ type: "setSettings", addNeverSave: h0 })) : null,
@@ -195,8 +195,8 @@ function accountSection(s: Unlocked): HTMLElement {
       { class: "group" },
       row(s.email, t("loggedIn")),
       row(host(s.serverUrl), s.serverVersion ? t("serverVersion", s.serverVersion) : undefined),
-      s.weakKdf ? h("div", { class: "notice warn" }, icon("shield"), h("div", {}, t("weakKdf"))) : null,
     ),
+    s.weakKdf ? h("div", { class: "notice warn" }, icon("shield"), h("div", {}, t("weakKdf"))) : null,
     h(
       "div",
       { class: "group" },

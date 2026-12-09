@@ -99,7 +99,7 @@ const formValue = (f: HTMLFormElement, name: string): string => {
 };
 
 const pkForm = (onsubmit: (f: HTMLFormElement) => void, ...children: Child[]) =>
-  h("form", { class: "row", onsubmit: (e: Event) => { e.preventDefault(); if (e.currentTarget instanceof HTMLFormElement) onsubmit(e.currentTarget); } }, ...children);
+  h("form", { class: "row stack", onsubmit: (e: Event) => { e.preventDefault(); if (e.currentTarget instanceof HTMLFormElement) onsubmit(e.currentTarget); } }, ...children);
 
 function addPasskeyRow(list: LoginPasskey[]): Child {
   if (pk.adding) {
@@ -107,7 +107,12 @@ function addPasskeyRow(list: LoginPasskey[]): Child {
       (f) => void addLoginPasskey(formValue(f, "name").trim() || "Warren", formValue(f, "password")),
       h("input", { name: "name", type: "text", maxLength: 50, autocomplete: "off", value: "Warren", "aria-label": t("name"), placeholder: t("name") }),
       pkPasswordInput(),
-      h("button", { type: "submit", class: "btn tonal small", disabled: ui.busy }, t("add")),
+      h(
+        "div",
+        { class: "row-actions" },
+        h("button", { type: "button", class: "btn text small", disabled: ui.busy, onclick: () => ((pk.adding = false), render()) }, t("cancel")),
+        h("button", { type: "submit", class: "btn tonal small", disabled: ui.busy }, t("add")),
+      ),
     );
   }
   return pk.canAdd && list.length < 5 ? row(t("addLoginPasskey"), undefined, icon("plus"), { type: "button", onclick: () => ((pk.adding = true), render()) }, "button") : null;
@@ -119,7 +124,8 @@ export function loginPasskeySection(): Child {
     const asked = pk;
     asked.loading = true;
     void Promise.all([send<LoginPasskey[]>({ type: "loginPasskeys" }), send({ type: "passkeyLoginStart" })]).then(([r, login]) => {
-      Object.assign(asked, { loading: false, canAdd: login.ok, ...(r.ok ? { list: r.data } : { failed: true }) });
+      // Guard against non-array payloads so an unexpected answer cannot trigger an infinite render loop.
+      Object.assign(asked, { loading: false, canAdd: login.ok, ...(r.ok && Array.isArray(r.data) ? { list: r.data } : { failed: true }) });
       render();
     });
   }
@@ -131,9 +137,9 @@ export function loginPasskeySection(): Child {
       "div",
       { class: "group" },
       ...pk.list.flatMap((p) => [
-        row(p.name, t(p.prfStatus === 0 ? "loginPasskeyUnlocks" : "loginPasskeyNoUnlock"), iconButton("close", t("removeLoginPasskey", p.name), () => ((pk.removing = p.id), render()))),
+        row(p.name, t(p.prfStatus === 0 ? "loginPasskeyUnlocks" : "loginPasskeyNoUnlock"), iconButton("close", t("removeLoginPasskey", p.name), () => ((pk.removing = pk.removing === p.id ? "" : p.id), render()))),
         pk.removing === p.id
-          ? pkForm((f) => void passkeyRequest({ type: "loginPasskeyRemove", id: p.id, password: formValue(f, "password") }), pkPasswordInput(), h("button", { type: "submit", class: "btn tonal small", disabled: ui.busy }, t("delete")))
+          ? pkForm((f) => void passkeyRequest({ type: "loginPasskeyRemove", id: p.id, password: formValue(f, "password") }), pkPasswordInput(), h("div", { class: "row-actions" }, h("button", { type: "button", class: "btn text small", disabled: ui.busy, onclick: () => ((pk.removing = ""), render()) }, t("cancel")), h("button", { type: "submit", class: "btn tonal small", disabled: ui.busy }, t("delete"))))
           : null,
       ]),
       addPasskeyRow(pk.list),

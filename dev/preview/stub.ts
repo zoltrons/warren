@@ -35,6 +35,9 @@ const settings = {
   showIdentitiesOnTab: true,
   quickActionMenus: false,
   badgeCounter: true,
+  signupUsernames: "private" as const,
+  autosubmit: false,
+  leakWatch: false,
   blocked: [],
 };
 
@@ -239,6 +242,8 @@ function respond(req: Request): Response<unknown> {
       };
     case "inlineList":
       return { ok: true, data: menuData };
+    case "loginPasskeys":
+      return { ok: true, data: [] };
     case "barInfo":
       return { ok: true, data: { kind: "add", host: "github.com", username: "octo" } };
     default:

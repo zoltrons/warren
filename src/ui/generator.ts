@@ -9,9 +9,10 @@ import {
 import { icon } from "./icons.ts";
 import { startEdit } from "./vault-edit.ts";
 import { actionRow } from "./vault-item-parts.ts";
-import { colorize, copy, copyButton, copyOnClick, type Ctx, iconButton, sectionTitle, st, str, topBar } from "./vault-shared.ts";
+import { colorize, copy, copyButton, copyOnClick, type Ctx, iconButton, progress, sectionTitle, st, str, topBar } from "./vault-shared.ts";
 
 export { type GeneratorPick, resetGenerator, startGeneratorPick } from "./generator-state.ts";
+export const generatorSubScreen = (): boolean => Boolean(gst.history);
 
 const CHAR_SETS = [["uppercase", "A–Z"], ["lowercase", "a–z"], ["numbers", "0–9"], ["special", "!@#$%"]] as const;
 const GEN_TYPES = [
@@ -20,7 +21,7 @@ const GEN_TYPES = [
 ] as const;
 
 /** A generated email address (an alias, a plus or catch-all address) or a plain username. */
-const customFieldName = (value: string) => (value.includes("@") ? "Email" : "Username");
+const customFieldName = (value: string) => (value.includes("@") ? t("email") : t("username"));
 
 // `sub` names what the option does in the characters themselves, set in the secret face so they look as they would.
 const toggleOpt = (set: SetOpt, k: string, label: string, sub?: string) =>
@@ -247,7 +248,7 @@ function usernameOptions(set: SetOpt): HTMLElement {
   else fields = [toggleOpt(set, "capitalize", t("capitalize")), toggleOpt(set, "includeNumber", t("includeNumber"))];
   return h(
     "div",
-    {},
+    { class: "stack" },
     h("div", { class: "chips segmented", role: "group", "aria-label": t("usernameType") }, chip("word", t("usernameWord")), chip("plus", t("usernamePlus")), chip("catchall", t("usernameCatchAll")), chip("subdomain", t("usernameSubdomain"))),
     h("div", { class: "group" }, ...fields),
   );
@@ -266,7 +267,7 @@ function optionsPanel(ctx: Ctx, set: SetOpt, aliasVendor: AliasVendor, onLengthP
 
 function generatedMeta(copied: boolean): Child {
   if (!gst.generated) return null;
-  const plain = copied || gst.gen.type === "alias" || gst.gen.type === "identity";
+  const plain = copied || gst.gen.type === "username" || gst.gen.type === "alias" || gst.gen.type === "identity";
   return h(
     "div",
     { class: `generated-meta${copied ? " done" : ""}`, "aria-live": "polite" },
@@ -293,6 +294,7 @@ function generatedCard(ctx: Ctx, output: HTMLElement, chunked: boolean, copyGene
           role: "button",
           tabindex: gst.generated ? "0" : "-1",
           "aria-disabled": String(!gst.generated),
+          "aria-label": gst.generated ? t("copyField", t("generatedValue")) : t("generatedValue"),
           // Not on a value drawn in cells: its hover badge names the character's position there instead.
           title: gst.generated && !chunked ? t("copyField", t("generatedValue")) : undefined,
           onclick: () => { if (gst.generated && !getSelection()?.toString()) copyGenerated(); },
@@ -304,7 +306,7 @@ function generatedCard(ctx: Ctx, output: HTMLElement, chunked: boolean, copyGene
         },
         output,
       ),
-      iconButton("refresh", t("regenerate"), () => void (g.type === "alias" ? generateAliasNow(ctx) : regenerate(ctx)), { class: "icon-btn sm" }),
+      iconButton("refresh", t("regenerate"), () => void (g.type === "alias" ? generateAliasNow(ctx) : regenerate(ctx)), { class: "icon-btn sm", disabled: gst.aliasBusy }),
     ),
     generatedMeta(st.copied === "generated"),
   );
@@ -342,7 +344,7 @@ function generatorFooter(ctx: Ctx, pick: GeneratorPick | undefined, keep: (v: st
 
 function aliasGenerateRow(ctx: Ctx, vendor: AliasVendor): Child {
   if (gst.gen.type !== "alias" || gst.generated) return null;
-  if (aliasReadyFor(vendor)) return h("button", { type: "button", class: "btn filled wide", onclick: () => void generateAliasNow(ctx) }, t("generateEmail"));
+  if (aliasReadyFor(vendor)) return h("button", { type: "button", class: "btn filled wide", disabled: gst.aliasBusy, onclick: () => void generateAliasNow(ctx) }, t("generateEmail"));
   return h("p", { class: "caption" }, t("aliasNotConfigured"));
 }
 
@@ -350,7 +352,7 @@ function suggestionsSection(ctx: Ctx): Child {
   if (!gst.suggestions.length) return null;
   return h(
     "div",
-    {},
+    { class: "stack" },
     sectionTitle(t("suggestions")),
     h(
       "div",
@@ -399,6 +401,7 @@ export function generatorScreen(ctx: Ctx, pick?: GeneratorPick): HTMLElement {
     generatedCard(ctx, output, chunked, copyGenerated),
     optionsPanel(ctx, set, aliasVendor, (n) => { if (chunked && gst.generated) previewLength(output, n); }),
     aliasGenerateRow(ctx, aliasVendor),
+    gst.aliasBusy ? progress() : null,
     suggestionsSection(ctx),
     generatorFooter(ctx, pick, keep),
     genErrorBox(),

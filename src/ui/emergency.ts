@@ -2,9 +2,9 @@
 // with a read-only view of a grantor's vault and a takeover. The worker does every key operation (background/emergency.ts).
 import type { VaultItem } from "../shared/messages.ts";
 import type { Grant } from "../transport/emergency.ts";
-import { type Child, day, errMsg, h, inputVal, isRecord, plural, send, t } from "./dom.ts";
+import { type Child, day, errMsg, h, inputVal, isRecord, plural, send, t, withChevron } from "./dom.ts";
 import { icon } from "./icons.ts";
-import { copyButton, type Ctx, iconButton, section, spacer, str, topBar } from "./vault-shared.ts";
+import { copyButton, type Ctx, iconButton, progress, section, spacer, str, topBar } from "./vault-shared.ts";
 
 type Json = Record<string, unknown>;
 const WAIT_DAYS = [1, 2, 3, 4, 5, 6, 7, 14, 30, 90];
@@ -125,18 +125,27 @@ function inviteForm(ctx: Ctx, s: State): HTMLElement {
       },
     },
     h("input", { type: "email", required: true, "data-autofocus": "1", "aria-label": t("email"), placeholder: t("email"), value: s.email, oninput: (e: Event) => (s.email = inputVal(e)) }),
-    h(
-      "select",
-      { "aria-label": t("emAccess"), onchange: (e: Event) => (s.kind = inputVal(e) === "1" ? 1 : 0) },
-      ...[0, 1].map((k) => h("option", { value: String(k), selected: s.kind === k }, kindLabel(k))),
+    withChevron(
+      h(
+        "select",
+        { "aria-label": t("emAccess"), onchange: (e: Event) => ((s.kind = inputVal(e) === "1" ? 1 : 0), ctx.rerender()) },
+        ...[0, 1].map((k) => h("option", { value: String(k), selected: s.kind === k }, kindLabel(k))),
+      ),
     ),
-    h(
-      "select",
-      { "aria-label": t("emWait"), onchange: (e: Event) => (s.wait = Number(inputVal(e))) },
-      ...WAIT_DAYS.map((d) => h("option", { value: String(d), selected: s.wait === d }, plural("days", d))),
+    withChevron(
+      h(
+        "select",
+        { "aria-label": t("emWait"), onchange: (e: Event) => (s.wait = Number(inputVal(e))) },
+        ...WAIT_DAYS.map((d) => h("option", { value: String(d), selected: s.wait === d }, plural("days", d))),
+      ),
     ),
     h("p", { class: "caption" }, t(s.kind === 1 ? "emKindTakeoverHint" : "emKindViewHint")),
-    h("button", { type: "submit", class: "btn tonal small", disabled: s.busy }, t("emInvite")),
+    h(
+      "div",
+      { class: "row-actions" },
+      h("button", { type: "button", class: "btn text small", disabled: s.busy, onclick: () => ((s.inviting = false), ctx.rerender()) }, t("cancel")),
+      h("button", { type: "submit", class: "btn tonal small", disabled: s.busy }, t("emInvite")),
+    ),
   );
 }
 
@@ -151,7 +160,7 @@ function confirmView(ctx: Ctx, s: State, c: NonNullable<State["confirm"]>): HTML
     h("div", { class: "field" }, h("label", {}, h("span", {}, t("fingerprintPhrase")), h("output", { class: "phrase" }, c.phrase))),
     h(
       "div",
-      { class: "actions" },
+      { class: "actions row-actions" },
       btn(t("cancel"), close),
       btn(
         t("emConfirm"),
@@ -258,23 +267,30 @@ function takeoverView(ctx: Ctx, s: State, o: NonNullable<State["takeover"]>): HT
             },
           },
           h("p", {}, t("emTakeoverHint", o.email)),
-          h("input", { type: "password", autocomplete: "new-password", required: true, minlength: 12, "data-autofocus": "1", "aria-label": t("emNewPassword"), placeholder: t("emNewPassword"), oninput: (e: Event) => (o.password = inputVal(e)) }),
-          h("button", { type: "submit", class: "btn tonal small", disabled: s.busy }, t("emTakeover")),
+          h("div", { class: "field" }, h("label", { for: "em-new-password" }, h("span", {}, t("emNewPassword")), h("input", { id: "em-new-password", type: "password", autocomplete: "new-password", required: true, minlength: 12, spellcheck: false, "data-autofocus": "1", oninput: (e: Event) => (o.password = inputVal(e)) }))),
+          h("button", { type: "submit", class: "btn filled wide", disabled: s.busy }, t("emTakeover")),
         ),
   );
+}
+
+function emergencySubView(ctx: Ctx, s: State): HTMLElement | undefined {
+  if (s.confirm) return confirmView(ctx, s, s.confirm);
+  if (s.view) return vaultView(ctx, s, s.view);
+  if (s.takeover) return takeoverView(ctx, s, s.takeover);
+  return undefined;
 }
 
 export function emergencyScreen(ctx: Ctx): HTMLElement {
   const s = em;
   if (!s) return h("div", { class: "page" });
-  if (s.confirm) return confirmView(ctx, s, s.confirm);
-  if (s.view) return vaultView(ctx, s, s.view);
-  if (s.takeover) return takeoverView(ctx, s, s.takeover);
+  const sub = emergencySubView(ctx, s);
+  if (sub) return sub;
   return h(
     "div",
     { class: "page" },
     topBar(iconButton("back", t("back"), () => ((em = undefined), ctx.rerender())), h("h1", { class: "grow" }, t("emergencyAccess"))),
     errAlert(s),
+    s.busy ? progress() : null,
     h("p", { class: "caption" }, t("emergencyAccessHint")),
     ...section(
       t("emTrusted"),
