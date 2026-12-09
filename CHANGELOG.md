@@ -4,6 +4,34 @@ All notable changes to Warren. Versions match the `v*` release tags.
 
 ## Unreleased
 
+### Security
+
+- The WASM core uses serde_json 1.0.157, which fixes RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659.
+
+### Added
+
+- "Change this password on the site" in a login's view, for a weak, reused or year-old password. It opens the site's
+  `/.well-known/change-password`, fills the current password and a new one into the change form, and offers the update
+  in the save bar only after you submit. An https login's password never goes to an http page.
+- "Add a passkey on this site" in a login's view, for a login without a passkey. It opens the page the site lists in
+  its `/.well-known/passkey-endpoints`.
+- Context menu entries on a page while the vault is unlocked:
+  - "Copy a new password" generates a password with your generator settings and keeps it in the generator history.
+    A shortcut for it can be set on the browser's extension shortcuts page.
+  - "Paste here" types the clipboard into the field you right-clicked, for fields that block pasting.
+  - "Make up a security-question answer" types three random words into the field and keeps them as a hidden field
+    on the site's only login.
+  - "Save selection to Warren" saves selected text, such as recovery codes, to the site's login notes as a
+    checklist with one box per code. Without exactly one login for the site, it saves to a new secure note.
+- Address bar: type `w`, then a space and words, to open a matching login's website.
+- Search filters `is:passkey`, `is:nopassword`, `is:readonly`, `is:insecure`, `is:duplicate` (same site and
+  username), `is:old` (password unchanged for a year) and `is:expired` (cards past their expiry month). A pasted web
+  address finds the site's logins whatever its path.
+- Expired cards are marked in the vault list.
+- `- [ ]` items in notes show as checkboxes. Ticking one saves the note.
+- When you edit a login, the QR button first reads a two-step setup QR code from the open page, then falls back to
+  picking an image. This uses the new `activeTab` permission, which is granted only when you open the popup.
+
 ### Fixed
 
 - With website icons on, the popup no longer stalls for seconds after unlock on a large vault: icons load as their
