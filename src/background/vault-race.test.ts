@@ -482,3 +482,22 @@ test("ensureLoaded reloads the vault after the offscreen document is replaced wi
   assert.ok(ops.includes("loadVault"), "ensureLoaded must reload the cached vault into the new offscreen document");
   session.session = before;
 });
+
+// Last: it logs the account out.
+test("a sync with the account's KDF changed on another device logs out; the same KDF keeps the session", async () => {
+  offscreen = true;
+  session.session = { unlocked: true, accessToken: "token", accessExpiresAt: Date.now() + 3_600_000 };
+  const withKdf = (kdf: object) => ({ ...syncBody([]), userDecryption: { masterPasswordUnlock: { kdf } } });
+  const same = sync(true);
+  await answer("/api/accounts/revision-date", 10);
+  await answer("/api/sync", withKdf({ kdfType: 0, iterations: 600_000, memory: null, parallelism: null }));
+  await same;
+  assert.ok(local.account, "an unchanged KDF keeps the account");
+
+  const changed = sync(true);
+  await answer("/api/accounts/revision-date", 11);
+  await answer("/api/sync", withKdf({ kdfType: 1, iterations: 3, memory: 64, parallelism: 4 }));
+  await assert.rejects(changed, (e: { code?: string }) => e.code === "sessionExpired");
+  assert.equal(local.account, undefined, "logged out");
+  assert.equal(local.vault, undefined, "the vault cache went with it");
+});
