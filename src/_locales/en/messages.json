@@ -497,6 +497,12 @@
   "copyCustomFieldName": {
     "message": "Copy custom field name"
   },
+  "omniboxHint": {
+    "message": "Open the best matching login's website"
+  },
+  "omniboxLocked": {
+    "message": "Unlock Warren to search your logins"
+  },
   "ctxNewPassword": {
     "message": "Copy a new password"
   },

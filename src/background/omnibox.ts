@@ -24,6 +24,8 @@ export async function omniboxMatches(text: string): Promise<{ item: VaultItem; u
 }
 
 export async function omniboxSuggest(text: string, suggest: (s: chrome.omnibox.SuggestResult[]) => void): Promise<void> {
+  // The grey first row says what Enter does, or why nothing is listed.
+  await chrome.omnibox.setDefaultSuggestion({ description: xml(chrome.i18n.getMessage((await isUnlocked()) ? "omniboxHint" : "omniboxLocked")) });
   const hits = await omniboxMatches(text);
   // `content` must be unique per row: a second login on the same site gets its id as a fragment.
   const seen = new Set<string>();
