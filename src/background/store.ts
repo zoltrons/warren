@@ -118,7 +118,7 @@ export async function clearPendingSaves(alsoNames = false): Promise<void> {
   await chrome.storage.session.remove(keys);
 }
 
-export const clearTabState = (tabId: number) => chrome.storage.session.remove([`inline:${tabId}`, `save:${tabId}`, `filled:${tabId}`, `ident:${tabId}`, `suggest:${tabId}`]);
+export const clearTabState = (tabId: number) => chrome.storage.session.remove([`inline:${tabId}`, `save:${tabId}`, `filled:${tabId}`, `ident:${tabId}`, `suggest:${tabId}`, `change:${tabId}`]);
 
 /** Biometric unlock: the user key wrapped with a key derived from the authenticator's PRF output. */
 export interface Biometric {
