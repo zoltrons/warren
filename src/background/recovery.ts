@@ -1,10 +1,14 @@
-// "Save selection to Warren": recovery codes (or any text) selected on a site's page go into that site's login notes.
+// Page text into the vault: selected recovery codes into the site's login notes, and made-up answers to security
+// questions kept on the site's login.
 import type { VaultItem } from "../shared/messages.ts";
 import { asChecklist } from "../shared/markdown.ts";
 import { coreCall } from "./core.ts";
+import { fillActiveField } from "./engine.ts";
+import { lockEpoch } from "./lock.ts";
+import { withWordlist } from "./private.ts";
 import { msg } from "./errors.ts";
 import { repromptPending } from "./reprompt.ts";
-import { save } from "./vault.ts";
+import { addGeneratorHistory, save } from "./vault.ts";
 
 /** Selection text is page-controlled: kept to what a page of recovery codes needs. */
 const MAX_SELECTION = 4000;
@@ -13,13 +17,40 @@ const MAX_SELECTION = 4000;
  * Appends the selection as a checklist to the site's one editable login; with none or several, a new secure note
  * named for the site holds it instead (no guessing which account the codes belong to).
  */
+const notify = (title: string, message: string) => chrome.notifications.create({ type: "basic", iconUrl: "icons/warren-128.png", title, message });
+
+/** The site's one login the user can change, or none when there is no such login or several (which account?). */
+function onlyEditable(logins: VaultItem[]): VaultItem | undefined {
+  const editable = logins.filter((i) => i.type === 1 && !i.readOnly && !repromptPending(i));
+  return editable.length === 1 ? editable[0] : undefined;
+}
+
+/**
+ * "Make up a security answer": three random words for a "mother's maiden name" box, which then guards nothing a
+ * search can find. Kept first (generator history, and a hidden custom field named for the question on the site's
+ * one login), then typed into the right-clicked field.
+ */
+export async function securityAnswer(tab: { id: number; url: URL }, frameId: number, logins: VaultItem[]): Promise<void> {
+  const asked: unknown = await chrome.tabs.sendMessage(tab.id, { type: "clickedFieldName" }, { frameId }).catch(() => "");
+  const question = (typeof asked === "string" && asked.trim().slice(0, 200)) || msg("securityAnswer");
+  const answer = await coreCall<string>({ op: "generate", options: await withWordlist({ type: "passphrase", numWords: 3, wordSeparator: " ", capitalize: false, includeNumber: false }) });
+  await addGeneratorHistory(answer);
+  const login = onlyEditable(logins);
+  if (login) {
+    const item = await coreCall<Record<string, unknown>>({ op: "getCipher", id: login.id });
+    const fields: unknown[] = Array.isArray(item.fields) ? item.fields : [];
+    await save({ ...item, fields: [...fields, { name: question, value: answer, type: 1, linkedId: null }] });
+  }
+  await fillActiveField(tab.id, frameId, { origin: tab.url.origin, value: answer, epoch: lockEpoch(), password: true });
+  await notify(msg(login ? "answerSaved" : "answerInHistory"), login ? `${login.name}: ${question}` : question);
+}
+
 export async function saveSelection(url: URL, text: string, logins: VaultItem[]): Promise<void> {
   if (!text.trim()) return;
   const block = `${msg("savedFromPage", url.hostname, new Date().toLocaleDateString(chrome.i18n.getUILanguage()))}\n${asChecklist(text.slice(0, MAX_SELECTION))}`;
-  const editable = logins.filter((i) => i.type === 1 && !i.readOnly && !repromptPending(i));
-  const [only] = editable;
+  const only = onlyEditable(logins);
   let name = msg("notesFor", url.hostname);
-  if (editable.length === 1 && only) {
+  if (only) {
     const item = await coreCall<Record<string, unknown>>({ op: "getCipher", id: only.id });
     const notes = typeof item.notes === "string" && item.notes ? `${item.notes}\n\n${block}` : block;
     await save({ ...item, notes });
@@ -27,5 +58,5 @@ export async function saveSelection(url: URL, text: string, logins: VaultItem[])
   } else {
     await save({ type: 2, name, notes: block, secureNote: { type: 0 } });
   }
-  await chrome.notifications.create({ type: "basic", iconUrl: "icons/warren-128.png", title: msg("selectionSaved"), message: name });
+  await notify(msg("selectionSaved"), name);
 }

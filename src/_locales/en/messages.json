@@ -534,6 +534,18 @@
   "selectionSaved": {
     "message": "Saved to Warren"
   },
+  "ctxSecurityAnswer": {
+    "message": "Make up a security-question answer"
+  },
+  "securityAnswer": {
+    "message": "Security question"
+  },
+  "answerSaved": {
+    "message": "Answer saved to the login"
+  },
+  "answerInHistory": {
+    "message": "Answer kept in the generator history"
+  },
   "ctxPaste": {
     "message": "Paste here (for fields that block pasting)"
   },

@@ -534,6 +534,18 @@
   "selectionSaved": {
     "message": "Warren'a kaydedildi"
   },
+  "ctxSecurityAnswer": {
+    "message": "Güvenlik sorusu için cevap uydur"
+  },
+  "securityAnswer": {
+    "message": "Güvenlik sorusu"
+  },
+  "answerSaved": {
+    "message": "Cevap girişe kaydedildi"
+  },
+  "answerInHistory": {
+    "message": "Cevap üretici geçmişinde saklandı"
+  },
   "ctxPaste": {
     "message": "Buraya yapıştır (yapıştırmayı engelleyen alanlar için)"
   },
