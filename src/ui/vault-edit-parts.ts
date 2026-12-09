@@ -249,9 +249,9 @@ export function uriEditor(ctx: Ctx, d: EditDraft): Child[] {
           : null,
       ),
       isOpen ? h("div", { class: "field-card-bottom" }, uriMatchSelect(ctx, u)) : null,
-      isOpen ? h("p", { class: "caption" }, t("uriMatchHint")) : null,
+      isOpen ? h("p", { class: "field-card-hint" }, t("uriMatchHint")) : null,
       isOpen && u.match !== null && URI_MATCH_ADVANCED.includes(u.match)
-        ? h("p", { class: "caption warn" }, t(u.match === URI_MATCH.RegularExpression ? "uriMatchRegExHint" : "uriMatchStartsWithHint"))
+        ? h("p", { class: "field-card-hint warn" }, t(u.match === URI_MATCH.RegularExpression ? "uriMatchRegExHint" : "uriMatchStartsWithHint"))
         : null,
     );
   });

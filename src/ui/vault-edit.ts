@@ -21,7 +21,7 @@ import {
 } from "./vault-edit-parts.ts";
 import { twoTap } from "./vault-item-parts.ts";
 import { label, SCHEMA, type Spec, TYPE_LABEL } from "./vault-schema.ts";
-import { type Ctx, type EditDraft, errorBox, iconButton, type Json, obj, open, progress, refreshPageMatches, sectionTitle, settingsOf, spacer, st, str, toast, topBar } from "./vault-shared.ts";
+import { type Ctx, type EditDraft, errorBox, iconButton, type Json, obj, open, progress, refreshPageMatches, sectionTitle, settingsOf, st, str, toast, topBar } from "./vault-shared.ts";
 import { collectionPicker, writableOrgs } from "./vault-tools.ts";
 
 export { newItem, type Prefill, returnFromPicker, sitePrefill, startEdit, stashEdits, uriMatchLabel } from "./vault-edit-parts.ts";
@@ -65,7 +65,7 @@ function qrScanButton(ctx: Ctx, d: EditDraft): HTMLElement {
   return h(
     "label",
     { class: "icon-btn", title: t("scanQrImage"), onclick: pick },
-    icon("search"),
+    icon("qr"),
     h("span", { class: "sr-only" }, t("scanQrImage")),
     h("input", {
       type: "file",
@@ -312,12 +312,30 @@ function autoPageLoadField(d: EditDraft): Child {
 }
 
 function notesEditorNodes(ctx: Ctx, d: EditDraft): Child[] {
-  const markup = hasMarkup(d.notes);
-  return [
-    editField("edit-notes", t("notes"), editText(() => d.notes, (v) => (d.notes = v), { area: true, rows: 3 })),
-    markup ? h("button", { type: "button", class: "chip small", "aria-pressed": String(st.notesPreview), onclick: () => ((st.notesPreview = !st.notesPreview), ctx.rerender()) }, t("previewNotes")) : null,
-    st.notesPreview && markup ? renderMarkdown(d.notes) : null,
-  ];
+  const previewWrap = h("div", { hidden: !(st.notesPreview && hasMarkup(d.notes)) });
+  const renderPreview = () => {
+    const show = st.notesPreview && hasMarkup(d.notes);
+    previewWrap.hidden = !show;
+    if (show) previewWrap.replaceChildren(renderMarkdown(d.notes));
+  };
+  const toggleBtn = h(
+    "button",
+    {
+      type: "button",
+      class: "chip small",
+      hidden: !hasMarkup(d.notes),
+      "aria-pressed": String(st.notesPreview),
+      onclick: () => ((st.notesPreview = !st.notesPreview), ctx.rerender()),
+    },
+    t("previewNotes"),
+  );
+  renderPreview();
+  const onNotes = (v: string) => {
+    d.notes = v;
+    toggleBtn.hidden = !hasMarkup(v);
+    renderPreview();
+  };
+  return [editField("edit-notes", t("notes"), editText(() => d.notes, onNotes, { area: true, rows: 3 })), toggleBtn, previewWrap];
 }
 
 export function editView(ctx: Ctx, isNew: boolean): HTMLElement {
@@ -327,7 +345,7 @@ export function editView(ctx: Ctx, isNew: boolean): HTMLElement {
   // Edits are not dropped on one click: the first says so and offers Discard; a second click within 4 s leaves.
   const back = () => {
     if (JSON.stringify(st.draft) === st.draftAtOpen) return exit();
-    if (!(st.confirmDelete && st.armed === "discard")) toast(ctx, t("unsavedChanges"), { action: { label: t("discard"), run: exit } });
+    if (!(st.confirmDelete && st.armed === "discard")) toast(ctx, t("unsavedChanges"), { action: { label: t("discard"), run: exit, shortcut: false } });
     twoTap(ctx, exit, "discard");
   };
   const visibleSpecs = (SCHEMA[d.type]?.fields ?? []).filter((f) => !(d.base.viewPassword === false && f.key === "password"));
@@ -335,7 +353,7 @@ export function editView(ctx: Ctx, isNew: boolean): HTMLElement {
   return h(
     "form",
     { class: "page editor", onsubmit: (e: Event) => (e.preventDefault(), void saveEdit(ctx, d, isNew)) },
-    topBar(iconButton("back", t("cancel"), back), h("h1", {}, t(isNew ? "newItem" : "editItem")), spacer()),
+    topBar(iconButton("back", t("cancel"), back), h("h1", {}, t(isNew ? "newItem" : "editItem"))),
     errorBox(),
     isNew ? typePickerRow(ctx, d) : null,
     editField("edit-name", t("name"), editText(() => d.name, (v) => (d.name = v), { required: true, "data-autofocus": "1" })),

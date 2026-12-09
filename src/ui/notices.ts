@@ -25,7 +25,7 @@ function attentionRow(ctx: Ctx): Child {
   return h(
     "div",
     { class: "row", role: "listitem" },
-    h("button", { type: "button", class: "row-main", onclick: () => open(ctx, { kind: "report" }) }, icon("shield"), h("div", { class: "body" }, h("span", { class: "title" }, t("attentionTitle", String(n))), h("span", { class: "sub" }, t("attentionBody")))),
+    h("button", { type: "button", class: "row-main", onclick: () => open(ctx, { kind: "report" }) }, icon("shield"), h("div", { class: "body" }, h("span", { class: "title" }, t("attentionTitle", String(n))), h("span", { class: "sub wrap" }, t("attentionBody")))),
     iconButton("close", t("noticeDismiss"), () => (setUiPref("attentionSeen", String(n)), ctx.rerender())),
   );
 }
@@ -69,7 +69,7 @@ function describe(ctx: Ctx, n: Notice): { ic: IconName; title: string; sub: stri
 
 function noticeRow(ctx: Ctx, n: Notice): HTMLElement {
   const d = describe(ctx, n);
-  const body = [icon(d.ic), h("div", { class: "body" }, h("span", { class: "title" }, d.title), h("span", { class: "sub" }, [d.sub, ago(n.at)].filter(Boolean).join(" · ")))];
+  const body = [icon(d.ic), h("div", { class: "body" }, h("span", { class: "title" }, d.title), h("span", { class: "sub wrap" }, [d.sub, ago(n.at)].filter(Boolean).join(" · ")))];
   return h(
     "div",
     { class: "row", role: "listitem" },
@@ -196,8 +196,9 @@ function noticeBanner(ctx: Ctx, n: Notice): HTMLElement {
     hideTimer = setTimeout(later, HEADS_UP_MS);
   }
   const go = d.go;
-  // The time never breaks across lines ("10 / minutes ago").
-  const sub = [d.sub, ago(n.at).replaceAll(" ", "\u00a0")].filter(Boolean).join(" · ");
+  // The separator stays attached to the time so a line never ends with an orphaned "·".
+  const time = ago(n.at).replaceAll(" ", "\u00a0");
+  const sub = d.sub ? `${d.sub} ·\u00a0${time}` : time;
   return banner(ctx, n.id, { ...d, sub }, { close: seen, ...(go ? { go: () => (seen(), go()) } : {}) });
 }
 

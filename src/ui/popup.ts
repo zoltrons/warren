@@ -61,9 +61,9 @@ function tabContent(s: Extract<State, { phase: "unlocked" }>): HTMLElement {
 }
 
 function unlockedView(s: Extract<State, { phase: "unlocked" }>): DocumentFragment {
-  // Detail screens (item, editor, folders, passkey approval) drop the tab bar: they are a
+  // Detail screens (item, editor, folders, passkey approval, emergency) drop the tab bar: they are a
   // drill-down with their own back action, exactly like the reference app.
-  const detail = !!passkeyRequestId || (ui.tab === "vault" && vaultRouteKey() !== "list");
+  const detail = !!passkeyRequestId || (ui.tab === "vault" && vaultRouteKey() !== "list") || (ui.tab === "settings" && emergencyOpen());
   const frag = document.createDocumentFragment();
   frag.append(
     (!detail && headsUp(vaultCtx)) || "",
@@ -193,6 +193,7 @@ function screenKey(s: State): string {
   if (s.phase !== "unlocked") return s.phase;
   if (passkeyRequestId) return "passkey";
   if (s.loginRequests && ui.requestsOpen) return "loginRequest";
+  if (ui.tab === "settings" && emergencyOpen()) return "settings:sub";
   return ui.tab === "vault" ? `vault:${vaultRouteKey()}` : ui.tab;
 }
 
@@ -224,6 +225,7 @@ export function render(): void {
   if (s.phase !== "twoFactor") ui.webauthnPaused = false;
   setIconBase(s.settings.favicons && s.serverUrl ? `${s.serverUrl}/icons` : undefined);
   if (s.phase !== "unlocked") {
+    for (const d of document.querySelectorAll<HTMLDialogElement>("dialog[open]")) d.close();
     ui.tab = "vault"; // a new session always starts on the vault
     resetVault(); // and holds no decrypted data from the previous one
     resetSend();
@@ -282,7 +284,8 @@ setRenderer(render);
 // unsaved-changes check still applies. An open menu takes the Escape itself, and a search box clears first.
 document.addEventListener("keydown", (e) => {
   // The heads-up is an open popover too, but no menu: Escape still goes back while it shows.
-  if (e.key !== "Escape" || e.defaultPrevented || document.querySelector(":popover-open:not(.heads-wrap)")) return;
+  // An open modal dialog (confirmFill) handles its own Escape and must not navigate the screen behind it.
+  if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open], :popover-open:not(.heads-wrap)")) return;
   const back = app.querySelector<HTMLElement>(".top > button.icon-btn:first-child");
   if (!back) return;
   e.preventDefault();

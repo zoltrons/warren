@@ -53,7 +53,7 @@ export function repromptView(ctx: Ctx, id: string): HTMLElement {
   };
   return h(
     "form",
-    { class: "page center", onsubmit },
+    { class: "page", onsubmit },
     topBar(
       iconButton("back", t("back"), () =>
         st.route.kind === "edit" ? ((st.overlay = undefined), (st.error = undefined), ctx.rerender()) : open(ctx, { kind: "list" }),
@@ -192,16 +192,17 @@ export function totpRow(ctx: Ctx, id: string, secret: string, name: string): HTM
     return h("div", { class: "row" }, icon("timer"), h("div", { class: "body" }, h("span", { class: "label" }, t("oneTimeCode")), h("span", { class: "value" }, "…")));
   }
   const { code, next, remaining, period } = st.totp;
+  const authUri = otpauthUri(secret, name);
+  const canShowAuthQr = new TextEncoder().encode(authUri).length <= MAX_QR_BYTES;
   return h(
     "div",
     { class: `row field-row totp-row elevated${remaining <= TOTP_SOON ? " soon" : ""}` },
     icon("timer"),
     h(
       "div",
-      copyOnClick(ctx, "totp", () => st.totp?.code ?? code, t("oneTimeCode")),
-      h("span", { class: "label" }, t("oneTimeCode")),
-      h("span", { class: "value mono totp", "data-totp": "1" }, ...splitCode(code)),
-      // The pill copies the next code: a click on it would otherwise copy the current one (the row's own click).
+      { class: "body" },
+      h("div", copyOnClick(ctx, "totp", () => st.totp?.code ?? code, t("oneTimeCode")), h("span", { class: "label" }, t("oneTimeCode")), h("span", { class: "value mono totp", "data-totp": "1" }, ...splitCode(code))),
+      // Sibling of the copyable block (not nested inside role="button") so screen readers expose both actions cleanly.
       next
         ? h("button", { type: "button", class: "totp-next", title: t("copyNextCode"), "aria-label": `${t("copyNextCode")}: ${next}`, onclick: () => void copy(ctx, next) }, t("nextCode"), " ", h("span", { class: "mono" }, ...splitCode(next)))
         : null,
@@ -214,7 +215,7 @@ export function totpRow(ctx: Ctx, id: string, secret: string, name: string): HTM
       moreButton(ctx, code, [
         ...(next ? [{ label: t("copyNextCode"), icon: "copy" as const, onClick: () => void copy(ctx, next) }] : []),
         { label: t("copyAuthKey"), icon: "copy", onClick: () => void copy(ctx, secret) },
-        { label: t("showAuthQr"), icon: "qr", onClick: () => ((st.overlay = { kind: "qr", text: otpauthUri(secret, name), note: t("authQrNote") }), ctx.rerender()) },
+        ...(canShowAuthQr ? [{ label: t("showAuthQr"), icon: "qr" as const, onClick: () => ((st.overlay = { kind: "qr", text: authUri, note: t("authQrNote") }), ctx.rerender()) }] : []),
       ]),
     ),
   );

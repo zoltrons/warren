@@ -2,7 +2,7 @@
 import { clipboardDigest } from "../shared/digest.ts";
 import { website } from "../shared/url.ts";
 import { cardMark } from "./card-mark.ts";
-import { type Child, h, type Props, send, t, targetEl, whenNear } from "./dom.ts";
+import { type Child, h, type Props, send, t, targetEl, UI_LOCALE, whenNear } from "./dom.ts";
 import { cachedFavicon, type Favicon, loadFavicon } from "./favicon.ts";
 import { icon, type IconName } from "./icons.ts";
 import { type Ctx, settingsOf, st } from "./vault-shared.ts";
@@ -32,9 +32,11 @@ export function iconUrl(uris: string[]): string | undefined {
 const INKS = ["red", "green", "blue", "violet", "aqua", "yellow"] as const;
 const TYPE_ICON: Record<number, IconName> = { 2: "note", 3: "card", 4: "user", 5: "key", 6: "landmark", 7: "card", 8: "globe" };
 
+const firstGrapheme = (name: string) => (Array.from(name.trim())[0] ?? "").toLocaleUpperCase(UI_LOCALE);
+
 /** A tinted letter tile; logins with a website get the server's favicon, cards their network's mark. */
 export function tile(name: string, type: number, uris: string[] = [], brand = ""): HTMLElement {
-  const letter = name.trim().slice(0, 1).toUpperCase();
+  const letter = firstGrapheme(name);
   const fallback: IconName = TYPE_ICON[type] ?? "key";
   const ink = INKS[hue(name) % INKS.length] ?? "blue";
   const el = h("span", { class: "tile", style: `--tile:var(--ink-${ink})`, "aria-hidden": "true" }, letter || icon(fallback));
@@ -81,7 +83,7 @@ export function colorize(value: string, cells = false): (Node | string)[] {
 export let toastId = 0;
 export let toastShown = 0;
 /** A short note above the tab bar. An error says so in its icon; an action (undo) keeps it up longer. */
-export function toast(ctx: Ctx, text: string, opts: { error?: boolean; action?: { label: string; run: () => void } } = {}) {
+export function toast(ctx: Ctx, text: string, opts: { error?: boolean; action?: { label: string; run: () => void; shortcut?: boolean } } = {}) {
   const id = ++toastId;
   Object.assign(st, { toast: text, toastError: !!opts.error, toastAction: opts.action, toastLeaving: false });
   ctx.rerender();
@@ -136,7 +138,7 @@ export const errorBox = (): Child => (st.error ? h("div", { class: "error", role
 // In a text field the browser's own undo wins.
 document.addEventListener("keydown", (e) => {
   const action = st.toastAction;
-  if (!action || e.key.toLowerCase() !== "z" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+  if (!action || action.shortcut === false || e.key.toLowerCase() !== "z" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
   if (targetEl(e)?.closest("input, textarea, [contenteditable]")) return;
   e.preventDefault();
   Object.assign(st, { toast: "", toastAction: undefined });
@@ -156,7 +158,7 @@ export function toastEl(): Child {
     icon(st.toastError ? "error" : "check"),
     h("span", {}, st.toast),
     action
-      ? h("button", { type: "button", class: "btn text small toast-action", "aria-keyshortcuts": "Control+Z Meta+Z", onclick: () => (Object.assign(st, { toast: "", toastAction: undefined }), toastId++, action.run()) }, action.label)
+      ? h("button", { type: "button", class: "btn text small toast-action", ...(action.shortcut === false ? {} : { "aria-keyshortcuts": "Control+Z Meta+Z" }), onclick: () => (Object.assign(st, { toast: "", toastAction: undefined }), toastId++, action.run()) }, action.label)
       : null,
   );
 }
@@ -168,7 +170,7 @@ export function section(title: string, ...rows: Child[]): Child[] {
   const present = rows.filter(Boolean);
   return present.length ? [sectionTitle(title), h("div", { class: "group" }, ...present)] : [];
 }
-export const progress = (): HTMLElement => h("div", { class: "progress" }, h("span", { class: "sr-only" }, t("loading", "")));
+export const progress = (): HTMLElement => h("div", { class: "progress", role: "status" }, h("span", { class: "sr-only" }, t("loading", "")));
 
 // ---------- popover menu ----------
 
@@ -214,10 +216,18 @@ export function menu(anchor: HTMLElement, label: string, items: MenuItem[], radi
   document.body.append(el);
   openMenuEl = el;
   el.addEventListener("toggle", (e) => {
-    if ("newState" in e && e.newState === "closed" && openMenuEl === el) openMenuEl = undefined;
+    if ("newState" in e && e.newState === "closed") {
+      if (openMenuEl === el) openMenuEl = undefined;
+      el.remove();
+      if (anchor.isConnected && (!document.activeElement || document.activeElement === document.body)) anchor.focus();
+    }
   });
-  // The ARIA menu contract: arrows move between items (wrapping), Home/End jump; Escape is the popover's own.
+  // The ARIA menu contract: arrows move between items (wrapping), Home/End jump, Tab closes; Escape is the popover's own.
   el.addEventListener("keydown", (e) => {
+    if (e.key === "Tab") {
+      el.hidePopover();
+      return;
+    }
     const all = [...el.querySelectorAll<HTMLElement>(".menu-item")];
     const at = document.activeElement instanceof HTMLElement ? all.indexOf(document.activeElement) : -1;
     const moves: Record<string, number> = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 };

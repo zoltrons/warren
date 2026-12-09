@@ -178,7 +178,7 @@ interface VaultState {
   draftAtOpen: string;
   toast: string;
   toastError: boolean;
-  toastAction: { label: string; run: () => void } | undefined;
+  toastAction: { label: string; run: () => void; shortcut?: boolean } | undefined;
   toastLeaving: boolean;
   notesPreview: boolean;
   pwned: { text: string; bad: boolean } | undefined;
@@ -256,11 +256,11 @@ export function resetVault(): void {
 /** Which screen the vault tab is showing; the popup remembers a scroll position per key. */
 export function vaultRouteKey(): string {
   const r = st.route;
+  const ov = st.overlay && st.overlay.kind !== "memory" ? `:overlay:${st.overlay.kind}` : "";
   if (r.kind === "list") return "list";
-  if (r.kind === "item") return `item:${r.id}`;
-  if (r.kind === "edit") return `edit:${st.picking ?? (r.isNew ? "new" : "item")}`;
-  if (r.kind === "notices") return "notices";
-  return "folders";
+  if (r.kind === "item") return `item:${r.id}${ov}`;
+  if (r.kind === "edit") return `edit:${st.picking ?? (r.isNew ? "new" : "item")}${ov}`;
+  return r.kind;
 }
 
 /** The vault screen's context, for code that runs outside a render (a list reload, settings lookups). */

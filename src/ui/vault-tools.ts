@@ -175,7 +175,7 @@ function emailBreachBlock(rep: ReportState): Child[] {
   if (emails.results.length) {
     out.push(
       sectionTitle(`${t("reportEmailsFound")} (${emails.results.length})`),
-      h("div", { class: "group" }, ...emails.results.map((x) => h("div", { class: "row" }, icon("mail"), h("div", { class: "body" }, h("span", { class: "title" }, x.email), h("span", { class: "sub" }, x.names.join(", ")))))),
+      h("div", { class: "group" }, ...emails.results.map((x) => h("div", { class: "row" }, icon("mail"), h("div", { class: "body" }, h("span", { class: "title" }, x.email), h("span", { class: "sub wrap" }, x.names.join(", ")))))),
     );
   } else if (!emails.stopped) {
     out.push(h("p", { class: "caption" }, t("reportEmailsNone")));
@@ -220,7 +220,7 @@ export function reportView(ctx: Ctx): HTMLElement {
   const sections: Child[] = [];
   if (rep && d) {
     const clean = !rows(d.reused).length && !rows(d.weak).length && !rows(d.insecure).length && !rows(d.noTotp).length;
-    if (clean && !rep.exposed) sections.push(h("div", { class: "empty" }, icon("shield"), h("p", { class: "title" }, t("reportClean")), h("p", { class: "caption" }, t("reportCleanHint"))));
+    if (clean && !rep.exposed) sections.push(h("div", { class: "empty" }, icon("shield"), h("strong", {}, t("reportClean")), h("p", {}, t("reportCleanHint"))));
     sections.push(...block(t("reportReused"), d.reused), ...block(t("reportWeak"), d.weak), ...block(t("reportInsecure"), d.insecure), ...block(t("reportNoTotp"), d.noTotp), ...reportChecks(ctx, rep, d, block));
   }
   return h("div", { class: "page" }, topBar(iconButton("back", t("back"), () => open(ctx, { kind: "list" })), h("h1", {}, t("securityReport"))), errorBox(), d ? null : progress(), ...sections);
@@ -234,18 +234,25 @@ export function foldersView(ctx: Ctx): HTMLElement {
   // One compact row per folder: the name edits in place, the actions sit next to it.
   const folderRow = (id: string) =>
     h(
-      "div",
-      { class: "row" },
+      "form",
+      {
+        class: "row",
+        onsubmit: (e: Event) => {
+          e.preventDefault();
+          const name = nameOf(id).trim();
+          if (name) save(id, { type: "saveFolder", id, name });
+        },
+      },
       icon("folder"),
       h("input", { class: "row-input", value: nameOf(id), "aria-label": t("folderName"), spellcheck: false, oninput: (e: Event) => typed.set(id, inputVal(e)) }),
       h(
         "span",
         { class: "field-actions" },
-        iconButton("edit", t("rename"), () => save(id, { type: "saveFolder", id, name: nameOf(id) }), { class: "icon-btn sm" }),
+        h("button", { type: "submit", class: "icon-btn sm", "aria-label": t("rename"), title: t("rename"), disabled: st.busy }, icon("check")),
         // Two clicks, like the other deletes that cannot be undone: the folder and every item's place in it go.
         st.confirmDelete && st.armed === `folder:${id}`
-          ? iconButton("trash", t("tapAgainToDelete"), (e) => twoTap(ctx, () => leave(rowOf(e), () => void vaultAction(ctx, { type: "deleteFolder", id }, "deleted", false)), `folder:${id}`), { class: "icon-btn sm danger" })
-          : iconButton("trash", t("deleteFolder"), () => twoTap(ctx, () => {}, `folder:${id}`), { class: "icon-btn sm delete" }),
+          ? iconButton("trash", t("tapAgainToDelete"), (e) => twoTap(ctx, () => leave(rowOf(e), () => void vaultAction(ctx, { type: "deleteFolder", id }, "deleted", false)), `folder:${id}`), { class: "icon-btn sm danger", disabled: st.busy })
+          : iconButton("trash", t("deleteFolder"), () => twoTap(ctx, () => {}, `folder:${id}`), { class: "icon-btn sm delete", disabled: st.busy }),
       ),
     );
   return h(

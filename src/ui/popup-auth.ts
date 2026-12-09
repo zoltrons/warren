@@ -60,13 +60,14 @@ export function setupView(): HTMLElement {
 }
 
 function serverChip() {
+  const h0 = host(getState()?.serverUrl);
   return h(
     "button",
     {
       type: "button",
       class: "btn text small server-link",
       disabled: ui.busy,
-      "aria-label": t("changeServer"),
+      "aria-label": `${h0}, ${t("changeServer")}`,
       onclick: () => {
         draft.server = getState()?.serverUrl ?? "";
         ui.editServer = true;
@@ -74,7 +75,7 @@ function serverChip() {
         render();
       },
     },
-    host(getState()?.serverUrl),
+    h0,
     icon("chevronDown"),
   );
 }
@@ -195,7 +196,7 @@ export function loginRequestView(s: Extract<State, { phase: "unlocked" }>): HTML
     errorBox(),
     busyBar(),
     r
-      ? h("div", { class: "actions" }, h("button", { type: "button", class: "btn filled wide", disabled: ui.busy, onclick: answerLoginRequest(r, true) }, t("confirmLogin")), h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: answerLoginRequest(r, false) }, t("denyLogin")))
+      ? h("div", { class: "actions" }, h("button", { type: "button", class: "btn approve wide", disabled: ui.busy, onclick: answerLoginRequest(r, true) }, t("confirmLogin")), h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: answerLoginRequest(r, false) }, t("denyLogin")))
       : null,
   );
 }
@@ -232,7 +233,7 @@ function webauthnBox(s: Extract<State, { phase: "twoFactor" }>): Child {
     { class: "actions" },
     webauthnFrame,
     // The OS security-key dialog takes focus, which closes the action popup; a tab survives it.
-    inPanel ? null : h("button", { type: "button", class: "btn text", onclick: () => void chrome.tabs.create({ url: location.href }) }, t("openInTab")),
+    !inPanel && !inTab ? h("button", { type: "button", class: "btn text", onclick: () => void chrome.tabs.create({ url: location.href }) }, t("openInTab")) : null,
   );
 }
 
@@ -261,10 +262,10 @@ async function submitWebAuthn(token: string) {
 const PROVIDER_ORDER: readonly number[] = [TWO_FACTOR.Authenticator, TWO_FACTOR.Email, TWO_FACTOR.YubiKey, TWO_FACTOR.WebAuthn, TWO_FACTOR.Duo, TWO_FACTOR.OrganizationDuo];
 
 const providerChip = (p: number, label: string, ic: IconName) =>
-  h("button", { type: "button", class: "chip", "aria-pressed": String(ui.provider === p), disabled: ui.busy, onclick: () => ((ui.provider = p), render()) }, icon(ic), label);
+  h("button", { type: "button", class: "chip", "aria-pressed": String(ui.provider === p), disabled: ui.busy, onclick: () => ((ui.provider = p), (ui.info = undefined), (ui.error = undefined), render()) }, icon(ic), label);
 
 function twoFactorChips(s: Extract<State, { phase: "twoFactor" }>, supported: number[], duo: number | undefined): HTMLElement {
-  if (!supported.length) return h("div", { class: "error" }, icon("error"), h("div", {}, t("twoFactorUnsupported")));
+  if (!supported.length) return h("div", { class: "error", role: "alert" }, icon("error"), h("div", {}, t("twoFactorUnsupported")));
   const offered = s.twoFactor.providers;
   return h(
     "div",
@@ -328,7 +329,7 @@ export function twoFactorView(s: Extract<State, { phase: "twoFactor" }>): HTMLEl
     h("p", { class: "caption" }, t("twoFactorSubtitle", s.email)),
     twoFactorChips(s, supported, duo),
     ...twoFactorMethodBody(s, duo, typed),
-    supported.length ? h("label", { class: "check check-card", for: "remember" }, h("div", { class: "body" }, t("rememberDevice")), switchOf(remember)) : null,
+    supported.length ? h("label", { class: "row check-card", for: "remember" }, h("div", { class: "body" }, t("rememberDevice")), switchOf(remember)) : null,
     errorBox(),
     busyBar(),
     typed ? submitButton(t("continue")) : null,
@@ -366,6 +367,6 @@ export function lockedView(s: Extract<State, { phase: "locked" }>): HTMLElement 
       s.pinUnlock ? h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => ((ui.usePassword = !ui.usePassword), (ui.error = undefined), render()) }, t(withPin ? "useMasterPassword" : "usePin")) : null,
     ),
     // Leaving the account is not an unlock method: set apart and quieter.
-    h("div", { class: "actions apart" }, h("button", { type: "button", class: "btn text small quiet", disabled: ui.busy, onclick: armedLogout }, ui.armLogout ? t("confirmLogOut") : t("logOut"))),
+    h("div", { class: "actions apart" }, h("button", { type: "button", class: `btn text small ${ui.armLogout ? "danger" : "quiet"}`, disabled: ui.busy, onclick: armedLogout }, ui.armLogout ? t("confirmLogOut") : t("logOut"))),
   );
 }

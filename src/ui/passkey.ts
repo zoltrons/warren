@@ -50,14 +50,13 @@ async function decide(ctx: Ctx, action: "use" | "fallback", itemId?: string, cre
 const list = (ctx: Ctx, candidates: PasskeyCandidate[]) =>
   h(
     "div",
-    { class: "group", role: "list" },
+    { class: "group" },
     ...candidates.map((c) =>
       h(
         "button",
         {
           type: "button",
           class: "row",
-          role: "listitem",
           disabled: pk.busy,
           // A login that holds a passkey is only replaced after the user confirms it.
           onclick: () => (c.replaces ? ((pk.confirm = c), ctx.rerender()) : void decide(ctx, "use", c.itemId, c.credentialId)),
@@ -74,13 +73,13 @@ function promptBody(ctx: Ctx, p: PasskeyPrompt | undefined): HTMLElement | null 
     const target = pk.confirm;
     return h(
       "div",
-      { class: "actions", role: "alertdialog", "aria-label": t("passkeyReplaceTitle") },
-      h("p", { class: "note" }, t("passkeyReplaceConfirm", target.name)),
-      h("button", { type: "button", class: "btn filled wide", disabled: pk.busy, onclick: () => void decide(ctx, "use", target.itemId, "", true) }, t("passkeyReplace")),
+      { class: "actions", role: "alertdialog", "aria-label": t("passkeyReplaceTitle"), "aria-describedby": "passkey-replace-desc" },
+      h("p", { id: "passkey-replace-desc", class: "note" }, t("passkeyReplaceConfirm", target.name)),
+      h("button", { type: "button", class: "btn filled wide", disabled: pk.busy, "data-autofocus": "1", onclick: () => void decide(ctx, "use", target.itemId, "", true) }, t("passkeyReplace")),
       h("button", { type: "button", class: "btn text", disabled: pk.busy, onclick: () => ((pk.confirm = undefined), ctx.rerender()) }, t("cancel")),
     );
   }
-  if (!p) return pk.error ? null : h("div", { class: "progress" });
+  if (!p) return pk.error ? null : h("div", { class: "progress", role: "status" });
   if (p.kind === "create") {
     return h(
       "div",
@@ -110,7 +109,7 @@ export function passkeyScreen(ctx: Ctx): HTMLElement {
     h("div", { class: "brand" }, h("img", { class: "logo", src: "icons/warren-128.png", alt: "" }), h("h1", {}, t(p?.kind === "create" ? "passkeySaveTitle" : "passkeySignInTitle")), p ? h("p", {}, p.origin) : null),
     pk.error ? h("div", { class: "error", role: "alert" }, icon("error"), h("div", {}, pk.error)) : null,
     promptBody(ctx, p),
-    pk.busy ? h("div", { class: "progress" }) : null,
-    h("button", { type: "button", class: "btn text", disabled: pk.busy, onclick: () => void decide(ctx, "fallback") }, t("passkeyUseBrowser")),
+    pk.busy ? h("div", { class: "progress", role: "status" }) : null,
+    pk.confirm ? null : h("button", { type: "button", class: "btn text", disabled: pk.busy, onclick: () => void decide(ctx, "fallback") }, t("passkeyUseBrowser")),
   );
 }

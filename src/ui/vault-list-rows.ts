@@ -2,7 +2,7 @@
 import type { FillResult, PageLogin } from "../autofill/types.ts";
 import { type Clause, duplicateIds, folded, itemFlags, matchesQuery, type Searchable } from "../shared/search.ts";
 import type { VaultItem } from "../shared/messages.ts";
-import { type Child, h, type Props, send, t } from "./dom.ts";
+import { type Child, h, type Props, send, t, UI_LOCALE } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
 import { sitePrefill, startEdit } from "./vault-edit.ts";
 import { vaultAction } from "./vault-item-parts.ts";
@@ -86,7 +86,7 @@ export const matches = (i: VaultItem, clauses: Clause[]): boolean =>
   matchesFolder(i, st.folder) && (!clauses.length || matchesQuery(clauses, searchable(i)));
 
 /** One collator for every comparison: localeCompare with options builds one per call, slow over thousands of items. */
-const collator = new Intl.Collator(undefined, { sensitivity: "base" });
+const collator = new Intl.Collator(UI_LOCALE, { sensitivity: "base" });
 const cmpId = (a: string, b: string) => (a < b ? -1 : Number(a > b));
 const byName = (a: VaultItem, b: VaultItem) => collator.compare(a.name, b.name) || cmpId(a.id, b.id);
 
@@ -153,7 +153,7 @@ function copyMenuItems(ctx: Ctx, i: VaultItem): MenuItem[] {
   if (i.type === 1) {
     const out: MenuItem[] = [];
     if (i.sub) out.push({ label: t("copyField", label("username")), icon: "user", onClick: () => void copy(ctx, i.sub) });
-    if (!i.hidesPassword) out.push({ label: t("copyField", label("password")), icon: "key", onClick: () => void copyOf(ctx, i.id, pickField("login", "password")) });
+    if (!i.noPassword && !i.hidesPassword) out.push({ label: t("copyField", label("password")), icon: "key", onClick: () => void copyOf(ctx, i.id, pickField("login", "password")) });
     if (i.hasTotp) out.push({ label: t("copyField", t("oneTimeCode")), icon: "timer", onClick: () => void copyTotp(ctx, i.id) });
     return out;
   }

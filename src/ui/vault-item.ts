@@ -107,9 +107,9 @@ export function memoryForm(ctx: Ctx, password: string, verdict: boolean | undefi
         ctx.rerender();
       },
     },
-    h("p", { class: "caption" }, t("memoryHint")),
+    h("p", { class: "field-card-hint" }, t("memoryHint")),
     h("div", { class: "field-card-bottom" }, input, h("button", { type: "submit", class: "btn tonal small" }, t("check"))),
-    verdict === undefined ? null : h("div", { class: `notice ${verdict ? "info" : "warn"}` }, icon(verdict ? "check" : "error"), h("div", {}, t(verdict ? "memoryMatch" : "memoryMismatch"))),
+    verdict === undefined ? null : h("div", { class: `notice ${verdict ? "info" : "warn"}`, role: "status" }, icon(verdict ? "check" : "error"), h("div", {}, t(verdict ? "memoryMatch" : "memoryMismatch"))),
   );
 }
 
@@ -230,7 +230,12 @@ function notesSection(ctx: Ctx, item: Json, editable: boolean, inTrash: boolean)
       "div",
       { class: "section-head" },
       sectionTitle(t("notes")),
-      hasMarkup(notes) ? h("button", { type: "button", class: "chip small", "aria-pressed": String(formatted), onclick: () => (localStorage.setItem(NOTES_KEY, formatted ? "0" : "1"), ctx.rerender()) }, t("formatNotes")) : null,
+      h(
+        "span",
+        { class: "field-actions" },
+        hasMarkup(notes) ? h("button", { type: "button", class: "chip small", "aria-pressed": String(formatted), onclick: () => (localStorage.setItem(NOTES_KEY, formatted ? "0" : "1"), ctx.rerender()) }, t("formatNotes")) : null,
+        copyButton(ctx, "notes", notes, t("copyField", t("notes"))),
+      ),
     ),
     formatted ? renderMarkdown(notes, onToggle) : h("div", { class: "notes" }, notes),
   ];
@@ -253,10 +258,14 @@ function attachmentsSection(ctx: Ctx, id: string, attachments: Json[], canEdit: 
       { class: "row" },
       icon("attach"),
       h("div", actOnClick(t("downloadNamed", str(a.fileName)), () => void download(ctx, id, aid)), h("span", { class: "title ellipsis" }, str(a.fileName) || t("untitled")), h("span", { class: "sub" }, str(a.sizeName))),
-      iconButton("download", t("downloadNamed", str(a.fileName)), () => void download(ctx, id, aid)),
-      canEdit
-        ? iconButton("trash", armed ? t("tapAgainToDelete") : t("deleteNamed", str(a.fileName)), () => twoTap(ctx, () => void vaultAction(ctx, { type: "deleteAttachment", cipherId: id, attachmentId: aid }, "deleted", false), aid), armed ? { class: "icon-btn danger" } : {})
-        : null,
+      h(
+        "span",
+        { class: "field-actions" },
+        iconButton("download", t("downloadNamed", str(a.fileName) || t("untitled")), () => void download(ctx, id, aid), { disabled: st.busy }),
+        canEdit
+          ? iconButton("trash", armed ? t("tapAgainToDelete") : t("deleteNamed", str(a.fileName) || t("untitled")), () => twoTap(ctx, () => void vaultAction(ctx, { type: "deleteAttachment", cipherId: id, attachmentId: aid }, "deleted", false), aid), { class: armed ? "icon-btn danger" : "icon-btn delete", disabled: st.busy })
+          : null,
+      ),
     );
   });
   const addRow = canEdit
@@ -276,7 +285,7 @@ function detailsSection(ctx: Ctx, item: Json): Child[] {
     collections.length ? h("div", { class: "row" }, icon("folder"), h("div", { class: "body" }, h("span", { class: "label" }, t("collections")), h("span", { class: "value" }, collections.join(", ")))) : null,
     // A click on the folder lists its items, as its chip in the list does.
     folder
-      ? h("div", { class: "row" }, icon("folder"), h("div", actOnClick(t("showFolderItems", folder.name), () => ((st.folder = folder.id), (st.query = ""), open(ctx, { kind: "list" }))), h("span", { class: "label" }, t("folder")), h("span", { class: "value" }, folder.name)), icon("chevron"))
+      ? h("button", { type: "button", class: "row", "aria-label": t("showFolderItems", folder.name), onclick: () => ((st.folder = folder.id), (st.query = ""), open(ctx, { kind: "list" })) }, icon("folder"), h("div", { class: "body" }, h("span", { class: "label" }, t("folder")), h("span", { class: "value" }, folder.name)), icon("chevron"))
       : null,
     item.revisionDate ? h("div", { class: "row" }, icon("edit"), h("div", { class: "body" }, h("span", { class: "label" }, t("lastEdited")), h("span", { class: "value" }, fmtDate(item.revisionDate)))) : null,
   );
@@ -289,7 +298,7 @@ function orgActionRow(ctx: Ctx, id: string, item: Json, editable: boolean): Chil
   return null;
 }
 
-function itemFooterActions(ctx: Ctx, id: string, item: Json, flags: { inTrash: boolean; inArchive: boolean; editable: boolean; canArchive: boolean }): HTMLElement {
+function itemFooterActions(ctx: Ctx, id: string, item: Json, flags: { inTrash: boolean; inArchive: boolean; editable: boolean; canArchive: boolean }): Child {
   const { inTrash, inArchive, editable, canArchive } = flags;
   const confirm = st.confirmDelete > 0 && st.armed === "item";
   const rows: Child[] = [orgActionRow(ctx, id, item, editable && !inTrash)];
@@ -312,7 +321,8 @@ function itemFooterActions(ctx: Ctx, id: string, item: Json, flags: { inTrash: b
       actionRow("trash", t("moveToTrash"), () => void vaultAction(ctx, { type: "deleteItem", id }, "movedToTrash", true, () => void vaultAction(ctx, { type: "restoreItem", id }, "restored", false)), true),
     );
   }
-  return h("div", { class: "group" }, ...rows);
+  const present = rows.filter(Boolean);
+  return present.length ? h("div", { class: "group" }, ...present) : null;
 }
 
 function loadingItemView(ctx: Ctx, id: string): HTMLElement {
@@ -349,7 +359,7 @@ function passwordTools(ctx: Ctx, id: string, password: string): Child[] {
   return [
     // Password tools come after what the user opened the item for: the credentials and where they go.
     h("div", { class: "group" }, actionRow("shield", t("checkBreaches"), () => void checkBreach(ctx, id, password)), actionRow("memory", t("memoryTest"), () => ((st.overlay = mem ? undefined : { kind: "memory" }), ctx.rerender()))),
-    st.pwned ? h("div", { class: `notice ${st.pwned.bad ? "warn" : "info"}` }, icon(st.pwned.bad ? "error" : "info"), h("div", {}, st.pwned.text)) : null,
+    st.pwned ? h("div", { class: `notice ${st.pwned.bad ? "warn" : "info"}`, role: "status" }, icon(st.pwned.bad ? "error" : "info"), h("div", {}, st.pwned.text)) : null,
     mem ? memoryForm(ctx, password, mem.ok) : null,
   ];
 }
@@ -372,7 +382,7 @@ function loginMetaNodes(ctx: Ctx, item: Json, login: Json | undefined, summary: 
     void vaultAction(ctx, { type: "saveItem", item: { ...item, login: { ...login, uris: rawUris.map((x) => (str(x.uri) === from ? { ...x, uri: to } : x)) } } }, "saved", false);
   return [
     reused
-      ? h("div", { class: "notice warn" }, icon("error"), h("div", {}, plural("reusedNotice", reused)), h("button", { type: "button", class: "btn text small", onclick: () => ((st.folder = "reused"), open(ctx, { kind: "list" })) }, t("showReused")))
+      ? h("div", { class: "notice warn" }, icon("error"), h("div", { class: "grow" }, plural("reusedNotice", reused)), h("button", { type: "button", class: "btn text small", onclick: () => ((st.folder = "reused"), open(ctx, { kind: "list" })) }, t("showReused")))
       : null,
     login?.passwordRevisionDate ? h("p", { class: "caption" }, t("passwordChanged", fmtDate(login.passwordRevisionDate))) : null,
     ...siteActions(ctx, summary, uriEntries.map((u) => u.uri)),
