@@ -258,15 +258,21 @@ export function updateTabUi(): Promise<void> {
   return tabUi;
 }
 
+/** The context menu's tool entries (not a login): what each does with the tab, the clicked frame and the selection. */
+const MENU_TOOLS: Record<string, (tab: chrome.tabs.Tab | undefined, frameId: number, selected: string) => Promise<unknown>> = {
+  [COPY_FIELD_NAME_ID]: (tab, frameId) => copyFieldName(tab, frameId),
+  [NEW_PASSWORD_ID]: () => copyNewPassword(),
+  [PASTE_ID]: (tab, frameId) => pasteInto(tab, frameId),
+  [ANSWER_ID]: (tab, frameId) => answerFor(tab, frameId),
+  [SAVE_SELECTION_ID]: (tab, frameId, selected) => saveSelectionFrom(tab, frameId, selected),
+};
+
 /** Context menu: the parent entry fills the first match; a child entry fills that login. */
 export async function onContextMenu(info: chrome.contextMenus.OnClickData, tab?: chrome.tabs.Tab) {
   if (!(await getSettings()).contextMenu) return undefined;
   const id = String(info.menuItemId);
-  if (id === COPY_FIELD_NAME_ID) return copyFieldName(tab, info.frameId);
-  if (id === NEW_PASSWORD_ID) return copyNewPassword();
-  if (id === PASTE_ID) return pasteInto(tab, info.frameId);
-  if (id === ANSWER_ID) return answerFor(tab, info.frameId ?? 0);
-  if (id === SAVE_SELECTION_ID) return saveSelectionFrom(tab, info.selectionText ?? "");
+  const tool = MENU_TOOLS[id];
+  if (tool) return tool(tab, info.frameId ?? 0, info.selectionText ?? "");
   if (id === MORE_ID) return chrome.action.openPopup().catch(() => undefined);
   if (id === CONTEXT_MENU_ID) return autofillFromGesture(tab);
   if (id.startsWith(`${CONTEXT_MENU_ID}:`)) return autofillFromGesture(tab, id.slice(CONTEXT_MENU_ID.length + 1));
@@ -291,9 +297,16 @@ async function answerFor(tab: chrome.tabs.Tab | undefined, frameId: number) {
     chrome.notifications.create({ type: "basic", iconUrl: "icons/warren-128.png", title: msg("selectionNotSaved"), message: e instanceof Error ? e.message : String(e) }));
 }
 
-async function saveSelectionFrom(tab: chrome.tabs.Tab | undefined, text: string) {
+/** The selection with its line breaks, which the menu's selectionText turns into spaces (codes in a grid would split). */
+async function selectionOf(tabId: number, frameId: number, fallback: string): Promise<string> {
+  const [res] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, func: () => getSelection()?.toString() ?? "" }).catch(() => []);
+  return typeof res?.result === "string" && res.result.trim() ? res.result : fallback;
+}
+
+async function saveSelectionFrom(tab: chrome.tabs.Tab | undefined, frameId: number, selected: string) {
   const url = httpUrl(tab);
-  if (!url || !(await isUnlocked())) return;
+  if (tab?.id === undefined || !url || !(await isUnlocked())) return;
+  const text = await selectionOf(tab.id, frameId, selected);
   // Nothing on screen shows a context-menu action failing: a notification says why (too long a note, offline, ...).
   await saveSelection(url, text, await matches(url)).catch((e: unknown) =>
     chrome.notifications.create({ type: "basic", iconUrl: "icons/warren-128.png", title: msg("selectionNotSaved"), message: e instanceof Error ? e.message : String(e) }));
