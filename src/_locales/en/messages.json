@@ -549,6 +549,9 @@
   "securityAnswer": {
     "message": "Security question"
   },
+  "answerNotTyped": {
+    "message": "The answer could not be typed into the field: click the field, then try again. It is in the generator history."
+  },
   "answerSaved": {
     "message": "Answer saved to the login"
   },

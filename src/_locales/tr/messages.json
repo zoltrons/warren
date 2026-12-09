@@ -549,6 +549,9 @@
   "securityAnswer": {
     "message": "Güvenlik sorusu"
   },
+  "answerNotTyped": {
+    "message": "Cevap alana yazılamadı: alana tıklayıp yeniden dene. Cevap üretici geçmişinde duruyor."
+  },
   "answerSaved": {
     "message": "Cevap girişe kaydedildi"
   },

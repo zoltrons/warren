@@ -27,21 +27,23 @@ function onlyEditable(logins: VaultItem[]): VaultItem | undefined {
 
 /**
  * "Make up a security answer": three random words for a "mother's maiden name" box, which then guards nothing a
- * search can find. Kept first (generator history, and a hidden custom field named for the question on the site's
- * one login), then typed into the right-clicked field.
+ * search can find. Kept in the generator history, typed into the right-clicked field, and then saved as a hidden
+ * custom field named for the question on the site's one login.
  */
 export async function securityAnswer(tab: { id: number; url: URL }, frameId: number, logins: VaultItem[]): Promise<void> {
   const asked: unknown = await chrome.tabs.sendMessage(tab.id, { type: "clickedFieldName" }, { frameId }).catch(() => "");
   const question = (typeof asked === "string" && asked.trim().slice(0, 200)) || msg("securityAnswer");
   const answer = await coreCall<string>({ op: "generate", options: await withWordlist({ type: "passphrase", numWords: 3, wordSeparator: " ", capitalize: false, includeNumber: false }) });
   await addGeneratorHistory(answer);
+  // Typed first: an answer the site never got must not be saved as the answer (it stays in the generator history).
+  const typed = await fillActiveField(tab.id, frameId, { origin: tab.url.origin, value: answer, epoch: lockEpoch(), password: true });
+  if (!typed.filled) throw new Error(msg("answerNotTyped"));
   const login = onlyEditable(logins);
   if (login) {
     const item = await coreCall<Record<string, unknown>>({ op: "getCipher", id: login.id });
     const fields: unknown[] = Array.isArray(item.fields) ? item.fields : [];
     await save({ ...item, fields: [...fields, { name: question, value: answer, type: 1, linkedId: null }] });
   }
-  await fillActiveField(tab.id, frameId, { origin: tab.url.origin, value: answer, epoch: lockEpoch(), password: true });
   await notify(msg(login ? "answerSaved" : "answerInHistory"), login ? `${login.name}: ${question}` : question);
 }
 
