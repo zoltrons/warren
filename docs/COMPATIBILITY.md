@@ -258,7 +258,7 @@ the e2e `vectors` group (registration, login, list, edit) on every server that c
   served without a token. Warren never reads it: it downloads through `GET /api/ciphers/<id>/attachment/<attId>`,
   which returns a signed URL.
 
-## Vaultwarden main after 1.37.5-baff1cab (reviewed up to e8ad85f7, 2026-12-03)
+## Vaultwarden main after 1.37.5-baff1cab (reviewed up to 1139c2c3, 2026-12-09)
 
 * Sends (#7363): `POST /api/sends`, `/api/sends/file/v2` and `PUT /api/sends/<id>` require `authType` (0 email codes,
   1 password, 2 none; a missing one is a 422) and apply it on every save: `2` drops a stored password, `1` without a
@@ -290,6 +290,27 @@ the e2e `vectors` group (registration, login, list, edit) on every server that c
   supportsPrf, encryptedUserKey, encryptedPublicKey, encryptedPrivateKey}` (at most 5, names up to 50), `POST
   /api/webauthn/<id>/delete {masterPasswordHash}`. e2e `webauthn` adds one in the settings and logs in with it
   (`testing`; `latest` has no such routes and the step is left out).
+* KDF change (#8046): `POST /api/accounts/kdf` no longer resets the security stamp, so every session survives it
+  (a refresh no longer fails with 400). Instead the server pushes `LogOut` with `Payload.Reason = 0` (KdfChange)
+  to every device, the one that made the change included, then a settings sync. Warren logs out on that push as on
+  any `LogOut`; if it missed it, the next sync compares `userDecryption.masterPasswordUnlock.kdf` with the stored
+  KDF and logs out on a difference (`endIfKdfChanged`, `background/vault.ts`), since a master password hash made
+  with the stale KDF is refused.
+* SSO refresh (#7785): when the identity provider cannot be reached, `/identity/connect/token` with a refresh token
+  answers 503 (or the provider's own 5xx) instead of 400 `invalid_grant`. Warren logs out only on 400/401 and keeps
+  the session on a 5xx.
+* Trusted device encryption (#7769): the token response's `UserDecryptionOptions` is now camelCase
+  (`hasMasterPassword`, `masterPasswordUnlock.kdf.kdfType`, …, also `userKeyId`, `v2UpgradeToken`,
+  `webAuthnPrfOptions`), and after an SSO login with `SSO_TRUSTED_DEVICE_ENCRYPTION` it carries `trustedDeviceOption`
+  for accounts with a master password. A passkey login still adds `WebAuthnPrfOption` in PascalCase, the only member
+  Warren reads. Warren doesn't trust devices (no `PUT /api/devices/<id>/keys`) and unlocks with the master password.
+* Sends (#8066): a send that isn't the user's (`GET`, `PUT`, `DELETE /api/sends/<id>`, file upload, remove password)
+  is a 404 "Resource not found." instead of a 400.
+* Server side only: registration can no longer claim an SSO-linked account without a master password (security fix,
+  edcbb6a2); Custom members' limits on groups and account recovery (#8027, #8059); WebSocket connections that stop
+  reading are closed (Warren's hub always reads).
+* Not used by Warren: the organization key id and the V2 upgrade token in account recovery details (#8068), the
+  `ssh-ecdsa` feature flag (#8053), `lastActivityDate` on devices (#8030), the events continuation token (#8058).
 * Not used by Warren: the `shared-folders` cipher routes (#8025), which only rename the `collections` routes Warren
   uses (and `latest` lacks them); turning on encryption for an existing passkey (`PUT /api/webauthn`); email-verified
   Sends (#7363); the server-side KDF iteration upgrade (#7855); the sync-unlock flags.
