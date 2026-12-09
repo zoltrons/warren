@@ -33,6 +33,7 @@ import { generatorPrefs, hostOf, readPrivate, setGeneratorPrefs, setWordlist, up
 import { handleFrame, handlePage, resumeSaves, showBar } from "./inline.ts";
 import { ensurePasskeyScripts, onPasskeyPort, onWindowRemoved, passkeyDecision, passkeyPrompt, resumePasskeys } from "./passkey.ts";
 import { startFieldPicker, takeFieldPick } from "./picker.ts";
+import { omniboxOpen, omniboxSuggest } from "./omnibox.ts";
 import { AUTOFILL_COMMAND, autofillFromGesture, copyNewPassword, fillShownTab, onContextMenu, pageMatches, readPageLogin, resumeFill, updateTabUi } from "./autofill.ts";
 import { generateAlias, getAliasSettings, saveAliasSettings } from "./alias.ts";
 import {
@@ -417,6 +418,8 @@ chrome.commands.onCommand.addListener((command, tab) => {
   if (command === "new-password") void copyNewPassword().catch((e: unknown) => console.error(e));
   if (command === "lock-vault") void lockNow().then(updateTabUi, (e: unknown) => console.error(e));
 });
+chrome.omnibox.onInputChanged.addListener((text, suggest) => void omniboxSuggest(text, suggest).catch(() => suggest([])));
+chrome.omnibox.onInputEntered.addListener((text, how) => void omniboxOpen(text, how).catch((e: unknown) => console.error(e)));
 chrome.contextMenus.onClicked.addListener((info, tab) => void onContextMenu(info, tab));
 chrome.runtime.onInstalled.addListener(() => { void restrictStorageAccess(); void ensurePasskeyScripts(); void updateTabUi(); });
 declare const E2E: boolean;
