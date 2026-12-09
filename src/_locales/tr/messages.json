@@ -497,6 +497,9 @@
   "copyCustomFieldName": {
     "message": "Özel alan adını kopyala"
   },
+  "ctxNewPassword": {
+    "message": "Yeni bir parola kopyala"
+  },
   "ctxAutofill": {
     "message": "Warren ile doldur"
   },

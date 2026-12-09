@@ -11,13 +11,14 @@ import { customFieldsOf, type FillRequest, fillInFrames, pageCall, parsePageLogi
 import { lockEpoch, touchAutoLock } from "./lock.ts";
 import { getLocal, getSession, getSettings, updateSession } from "./store.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
-import { copyToClipboard, ensureLoaded, isUnlocked, markUsed } from "./vault.ts";
-import { isBlocked, readPrivate } from "./private.ts";
+import { addGeneratorHistory, copyToClipboard, ensureLoaded, isUnlocked, markUsed } from "./vault.ts";
+import { generatorPrefs, isBlocked, readPrivate, withWordlist } from "./private.ts";
 
 const CONTEXT_MENU_ID = "warren-autofill";
 export const AUTOFILL_COMMAND = "autofill-login";
 const COPY_FIELD_NAME_ID = "warren-copy-field-name";
 const MORE_ID = "warren-more";
+const NEW_PASSWORD_ID = "warren-new-password";
 /** A shared sign-in domain can match hundreds of logins: the menu lists these many, the popup the rest. */
 const MAX_MENU_LOGINS = 20;
 
@@ -204,7 +205,18 @@ function rebuildContextMenu(items: VaultItem[], unlocked: boolean): void {
   if (items.length > MAX_MENU_LOGINS)
     chrome.contextMenus.create({ id: MORE_ID, parentId: CONTEXT_MENU_ID, title: chrome.i18n.getMessage("ctxMore", String(items.length - MAX_MENU_LOGINS)), contexts }, ignoreError);
   // A child turns the parent into a plain submenu, so a locked vault keeps the entry that opens the popup.
-  if (unlocked) chrome.contextMenus.create({ id: COPY_FIELD_NAME_ID, parentId: CONTEXT_MENU_ID, title: chrome.i18n.getMessage("copyCustomFieldName"), contexts }, ignoreError);
+  if (!unlocked) return;
+  chrome.contextMenus.create({ id: NEW_PASSWORD_ID, parentId: CONTEXT_MENU_ID, title: chrome.i18n.getMessage("ctxNewPassword"), contexts }, ignoreError);
+  chrome.contextMenus.create({ id: COPY_FIELD_NAME_ID, parentId: CONTEXT_MENU_ID, title: chrome.i18n.getMessage("copyCustomFieldName"), contexts }, ignoreError);
+}
+
+/** A password (or passphrase) from the user's generator settings onto the clipboard, kept in the generator history. */
+export async function copyNewPassword(): Promise<void> {
+  if (!(await isUnlocked())) return;
+  const { options } = await generatorPrefs();
+  const value = await coreCall<string>({ op: "generate", options: await withWordlist(options.type === "passphrase" ? options : { ...options, type: "password" }) });
+  await addGeneratorHistory(value);
+  await copyToClipboard(value);
 }
 
 async function syncActionIcon(unlocked: boolean): Promise<void> {
@@ -244,6 +256,7 @@ export async function onContextMenu(info: chrome.contextMenus.OnClickData, tab?:
   if (!(await getSettings()).contextMenu) return undefined;
   const id = String(info.menuItemId);
   if (id === COPY_FIELD_NAME_ID) return copyFieldName(tab, info.frameId);
+  if (id === NEW_PASSWORD_ID) return copyNewPassword();
   if (id === MORE_ID) return chrome.action.openPopup().catch(() => undefined);
   if (id === CONTEXT_MENU_ID) return autofillFromGesture(tab);
   if (id.startsWith(`${CONTEXT_MENU_ID}:`)) return autofillFromGesture(tab, id.slice(CONTEXT_MENU_ID.length + 1));

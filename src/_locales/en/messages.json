@@ -497,6 +497,9 @@
   "copyCustomFieldName": {
     "message": "Copy custom field name"
   },
+  "ctxNewPassword": {
+    "message": "Copy a new password"
+  },
   "ctxAutofill": {
     "message": "Fill with Warren"
   },
