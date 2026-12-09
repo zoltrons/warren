@@ -27,6 +27,10 @@ function weaker(next: KdfParams, floor: KdfParams): boolean {
   return next.type === KDF_ARGON2ID ? next.memory * next.iterations < floor.memory * floor.iterations : next.iterations < floor.iterations;
 }
 
+/** The same setting (PBKDF2 has no memory or parallelism). */
+export const sameKdf = (a: KdfParams, b: KdfParams): boolean =>
+  a.type === b.type && a.iterations === b.iterations && (a.type !== KDF_ARGON2ID || (a.memory === b.memory && a.parallelism === b.parallelism));
+
 /** True when `next` must be refused against the account's `floor` (none yet: anything the server-side range checks allow). */
 export const kdfDowngrade = (next: KdfParams, floor: KdfParams | undefined): boolean => !!floor && weaker(next, floor) && !safeKdf(next);
 

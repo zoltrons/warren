@@ -5,7 +5,7 @@ import { passwordToken, prelogin, sendEmailLogin, TwoFactorRequired } from "../t
 import { ApiError } from "../transport/http.ts";
 import { CoreError, coreAlive, coreCall } from "./core.ts";
 import { UserError, msg } from "./errors.ts";
-import { PIN_ONLY_MIN, pinOnlyStrong } from "./kdf.ts";
+import { PIN_ONLY_MIN, pinOnlyStrong, sameKdf } from "./kdf.ts";
 import { assertOwner, lockEpoch, ownerEpoch } from "./lock.ts";
 import { BLOCK, seal } from "./seal.ts";
 import { type Account, getDeviceId, getLocal, getSession, setLocal, updateSession } from "./store.ts";
@@ -262,4 +262,19 @@ export async function unlockWithPin(pin: string): Promise<void> {
     throw new UserError("wrongPassword", msg("errWrongPin"));
   }
   await afterUnlock(account, epoch); // also resets the wrong-PIN count
+}
+
+type WireKdf = { kdfType: 0 | 1; iterations: number; memory?: number; parallelism?: number };
+
+/**
+ * Another client changed the KDF: Vaultwarden keeps the sessions and pushes a logout, which this may have missed. The
+ * stored KDF then makes a master password hash the server refuses, so end the session as that push would.
+ */
+export async function endIfKdfChanged(owner: number, wire: WireKdf | undefined): Promise<void> {
+  const account = await getLocal("account");
+  if (!wire || !account || owner !== ownerEpoch()) return;
+  const kdf = { type: wire.kdfType, iterations: wire.iterations, memory: wire.memory ?? 0, parallelism: wire.parallelism ?? 0 };
+  if (sameKdf(account.kdf, kdf)) return;
+  await logout();
+  throw new UserError("sessionExpired", msg("errYourSessionExpiredPleaseLog"));
 }

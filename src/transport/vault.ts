@@ -1,5 +1,5 @@
 // Vault endpoints (mirrors vaultwarden src/api/core/ciphers.rs, see upstream-map.yaml).
-import { arr, asString, ci, obj, opt, parse, record, str, unknownValue } from "../shared/validate.ts";
+import { arr, asString, ci, literal, obj, opt, parse, record, str, u32, unknownValue } from "../shared/validate.ts";
 import { ApiError, call, NetworkError, readBytes, STALL_MS, stallTimeout } from "./http.ts";
 
 const syncResponse = obj({
@@ -8,6 +8,10 @@ const syncResponse = obj({
   sends: opt(arr(unknownValue)),
   collections: opt(arr(unknownValue)),
   profile: obj({ organizations: opt(arr(obj({ id: str, key: opt(str), name: opt(str) }))) }),
+  // The account's current KDF (null without a master password); older servers leave it out.
+  userDecryption: opt(obj({
+    masterPasswordUnlock: opt(obj({ kdf: obj({ kdfType: literal(0, 1), iterations: u32, memory: opt(u32), parallelism: opt(u32) }) })),
+  })),
 });
 type SyncResponse = ReturnType<typeof syncResponse>;
 

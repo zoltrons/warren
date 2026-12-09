@@ -31,7 +31,7 @@ import {
 } from "../transport/vault.ts";
 import { ApiError } from "../transport/http.ts";
 import { asObject, asString, ci } from "../shared/validate.ts";
-import { auth, requireServer, UserError, verifyMasterPassword } from "./account.ts";
+import { auth, endIfKdfChanged, requireServer, UserError, verifyMasterPassword } from "./account.ts";
 import { msg } from "./errors.ts";
 import { coreAlive, coreCall, coreCalls, coreGeneration, coreInflight } from "./core.ts";
 import { assertEpoch, lockEpoch, ownerEpoch } from "./lock.ts";
@@ -90,6 +90,7 @@ let syncStored = 0;
 /** Full sync when the server's revision date moved (or `force`). Returns true if data changed. */
 export async function sync(force: boolean): Promise<boolean> {
   const epoch = lockEpoch();
+  const owner = ownerEpoch();
   const seen = changes;
   const ticket = ++syncsStarted;
   const { base, token } = await auth();
@@ -101,6 +102,7 @@ export async function sync(force: boolean): Promise<boolean> {
     return false;
   }
   const r = await fullSync(base, token);
+  await endIfKdfChanged(owner, r.userDecryption?.masterPasswordUnlock?.kdf);
   const orgKeys = Object.fromEntries((r.profile.organizations ?? []).flatMap((o) => (o.key ? [[o.id, o.key]] : [])));
   // shortcut: whole vault in one storage.local key (no quota: unlimitedStorage); move to IndexedDB if one set() of it gets slow.
   const orgs = (r.profile.organizations ?? []).map((o) => ({ id: o.id, name: o.name ?? "" }));

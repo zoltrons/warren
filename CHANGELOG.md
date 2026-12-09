@@ -2,6 +2,14 @@
 
 All notable changes to Warren. Versions match the `v*` release tags.
 
+## Unreleased
+
+### Fixed
+
+- After the KDF settings changed on another device while Warren was not listening for server updates, Warren stayed
+  logged in and actions that check the master password with the server failed as "wrong password". The next sync
+  now notices the change and asks you to log in again.
+
 ## 0.1.3 — 2026-12-09
 
 ### Security
