@@ -3,7 +3,7 @@
 import type { VaultItem } from "../shared/messages.ts";
 import { asChecklist } from "../shared/markdown.ts";
 import { coreCall } from "./core.ts";
-import { fillActiveField } from "./engine.ts";
+import { fillActiveField, focusClickedField } from "./engine.ts";
 import { lockEpoch } from "./lock.ts";
 import { withWordlist } from "./private.ts";
 import { msg } from "./errors.ts";
@@ -47,8 +47,8 @@ export async function securityAnswer(tab: { id: number; url: URL }, frameId: num
   const answer = await coreCall<string>({ op: "generate", options: await withWordlist({ type: "passphrase", numWords: 3, wordSeparator: " ", capitalize: false, includeNumber: false }) });
   await addGeneratorHistory(answer);
   // Typed first: an answer the site never got must not be saved as the answer (it stays in the generator history).
-  const typed = await fillActiveField(tab.id, frameId, { origin: tab.url.origin, value: answer, epoch: lockEpoch(), password: true });
-  if (!typed.filled) throw new Error(msg("answerNotTyped"));
+  const typed = (await focusClickedField(tab.id, frameId)) && (await fillActiveField(tab.id, frameId, { origin: tab.url.origin, value: answer, epoch: lockEpoch(), password: true })).filled;
+  if (!typed) throw new Error(msg("answerNotTyped"));
   const login = onlyEditable(logins);
   if (login) {
     const item = await coreCall<Record<string, unknown>>({ op: "getCipher", id: login.id });

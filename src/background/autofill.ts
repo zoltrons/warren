@@ -7,7 +7,7 @@ import { httpUrl } from "../shared/url.ts";
 import { UserError } from "./account.ts";
 import { msg } from "./errors.ts";
 import { coreCall } from "./core.ts";
-import { customFieldsOf, fillActiveField, type FillRequest, fillInFrames, pageCall, parsePageLogin } from "./engine.ts";
+import { customFieldsOf, fillActiveField, type FillRequest, focusClickedField, fillInFrames, pageCall, parsePageLogin } from "./engine.ts";
 import { lockEpoch, touchAutoLock } from "./lock.ts";
 import { getLocal, getSession, getSettings, updateSession } from "./store.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
@@ -283,11 +283,11 @@ export async function onContextMenu(info: chrome.contextMenus.OnClickData, tab?:
  * "Paste here" for forms that block pasting (a confirm-e-mail or confirm-password box): the clipboard's text is
  * written into the right-clicked field through the fill executor, with the same origin and visibility checks.
  */
-async function pasteInto(tab: chrome.tabs.Tab | undefined, frameId: number | undefined) {
+async function pasteInto(tab: chrome.tabs.Tab | undefined, frameId: number) {
   const url = httpUrl(tab);
   if (tab?.id === undefined || !url) return;
   const value = (await coreCall<string>({ op: "readClipboard" })).slice(0, 4096);
-  if (value) await fillActiveField(tab.id, frameId ?? 0, { origin: url.origin, value, epoch: lockEpoch(), password: true });
+  if (value && (await focusClickedField(tab.id, frameId))) await fillActiveField(tab.id, frameId, { origin: url.origin, value, epoch: lockEpoch(), password: true });
 }
 
 async function answerFor(tab: chrome.tabs.Tab | undefined, frameId: number) {
