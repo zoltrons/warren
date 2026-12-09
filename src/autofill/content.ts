@@ -144,12 +144,15 @@ function anchorBox(a: HTMLElement): Box {
 }
 
 function menuLayout(r: Box, f: HTMLIFrameElement | undefined) {
+  const vw = document.documentElement.clientWidth || innerWidth;
+  const vh = document.documentElement.clientHeight || innerHeight;
   const height = f ? parseFloat(f.style.height) || 0 : 0;
-  const width = clamp(r.width, 300, 420);
-  // Under the field, like Chrome's dropdown; above it when only there it fits.
+  const width = Math.min(clamp(r.width, 300, 420), Math.max(vw - 8, 200));
+  // Under the field, like Chrome's dropdown; above it when it would clip below and fits better above.
   const below = r.bottom + 4;
-  const y = below + height > innerHeight && r.top - 4 - height >= 0 ? r.top - 4 - height : below;
-  return { top: `${y}px`, left: `${Math.max(4, Math.min(r.left, innerWidth - width - 4))}px`, width: `${width}px` };
+  const preferAbove = below + height > vh && (r.top - 4 - height >= 0 || r.top > vh - r.bottom);
+  const y = preferAbove ? Math.max(4, r.top - 4 - height) : below;
+  return { top: `${y}px`, left: `${Math.max(4, Math.min(r.left, vw - width - 4))}px`, width: `${width}px` };
 }
 
 const isBoxOffscreen = (r: Box) => !r.width || r.bottom < 0 || r.top > innerHeight;
@@ -206,8 +209,8 @@ function close() {
 /** The menu frame under `a` (the field, or a child frame's <iframe>), `height` px tall, for the document with `secret`. */
 function draw(a: HTMLElement, height: number, secret: string) {
   anchor = a;
-  // Radius and shadow are Chrome's menu ones (8 px, Material elevation 2).
-  const frameCss = `all:initial;display:block;width:100%;height:${height}px;border:0;border-radius:8px;box-shadow:0 0 0 1px rgba(128,128,128,.16),0 1px 2px rgba(0,0,0,.3),0 2px 6px 2px rgba(0,0,0,.15);color-scheme:normal`;
+  // Concentric radius (8 px row + 4 px frame padding = 12 px) and Material elevation 2 shadow.
+  const frameCss = `all:initial;display:block;width:100%;height:${height}px;border:0;border-radius:12px;box-shadow:0 0 0 1px rgba(128,128,128,.16),0 1px 2px rgba(0,0,0,.3),0 2px 6px 2px rgba(0,0,0,.15);color-scheme:normal`;
   const ui = mountOverlay({ tag: "warren-menu", hostCss: "", src: `${chrome.runtime.getURL("menu.html")}#${secret}`, frameCss, container: containerOf(a), allow: "clipboard-write" });
   host = ui.host;
   frame = ui.frame;
@@ -361,7 +364,7 @@ addEventListener("message", (e) => {
   const d: unknown = e.data;
   // The save bar reports its content height (bar.ts) so the frame fits it, as Chrome's bubble does.
   if (barFrame && e.source === barFrame.contentWindow && isRecord(d) && typeof d.barHeight === "number") {
-    barFrame.style.height = `${clamp(d.barHeight, 64, 240)}px`;
+    barFrame.style.height = `${clamp(d.barHeight, 64, 340)}px`;
     return;
   }
   if (!frame || e.source !== frame.contentWindow || d !== "warren:back") return;

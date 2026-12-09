@@ -25,7 +25,7 @@ set("addEventListener", (type: string, fn: (e: unknown) => void) => (listeners[t
 
 let now = 1000;
 Date.now = () => now;
-const { ago, guardClicks, leave, plural, wordsStartWith, when } = await import("./dom.ts");
+const { ago, guardClicks, h, leave, plural, wordsStartWith, when } = await import("./dom.ts");
 guardClicks();
 
 /** True when the guard let the click through to the buttons. */
@@ -98,6 +98,21 @@ test("plural picks the _one message for a count of one only", () => {
   assert.equal(plural("days", 1), "days_one");
   assert.equal(plural("days", 0), "days");
   assert.equal(plural("days", 2), "days");
+});
+
+test("h() preserves spellcheck: false and sets novalidate as an attribute", () => {
+  const attrs: Record<string, string> = {};
+  const fakeEl: Record<string, unknown> = {
+    spellcheck: true,
+    setAttribute: (k: string, v: string) => (attrs[k] = v),
+    addEventListener: () => undefined,
+    append: () => undefined,
+  };
+  (document as unknown as { createElement: () => unknown }).createElement = () => fakeEl;
+  h("form", { novalidate: true, spellcheck: false, disabled: false });
+  assert.equal(fakeEl.spellcheck, false);
+  assert.equal(attrs.novalidate, "");
+  assert.equal(fakeEl.disabled, undefined);
 });
 
 test("ago: minutes, hours and days in words; the date once a week has passed", () => {

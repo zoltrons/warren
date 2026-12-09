@@ -1,7 +1,7 @@
 // Save / update bar (bar.html), framed by the content script at the top of the page after a login
 // was submitted. The credentials stay in the service worker; this page only shows host and username.
 import type { BarInfo } from "../shared/messages.ts";
-import { guardClicks, h, send as ask, t } from "./dom.ts";
+import { guardClicks, h, send as ask, t, withChevron } from "./dom.ts";
 import { icon } from "./icons.ts";
 
 const app = document.getElementById("app") ?? document.body;
@@ -17,12 +17,17 @@ let usernameInput: HTMLInputElement | undefined;
 /** Which login an update is for, when the page did not say. */
 let choiceSelect: HTMLSelectElement | undefined;
 
+const setButtonsDisabled = (disabled: boolean) => {
+  for (const b of app.querySelectorAll("button")) b.disabled = disabled;
+};
+
 async function act(action: "save" | "never" | "close" | "unlock") {
-  for (const b of app.querySelectorAll("button")) b.disabled = true;
+  setButtonsDisabled(true);
   const r = await ask({ type: "barAction", action, token, ...(action === "save" && usernameInput ? { username: usernameInput.value } : {}), ...(action === "save" && choiceSelect ? { itemId: choiceSelect.value } : {}) });
-  // Unlocking happens in the popup; the bar comes back as a save or update prompt once it is done.
-  if (r.ok && action === "unlock") for (const b of app.querySelectorAll("button")) b.disabled = false;
+  // Unlocking happens in the popup; on error re-enable so the user can retry or dismiss the bar.
+  if (!r.ok || action === "unlock") setButtonsDisabled(false);
   if (!r.ok) {
+    app.querySelector(".error")?.remove();
     (app.firstElementChild ?? app).append(h("p", { class: "error", role: "alert" }, icon("error"), r.error));
     fit();
   }
@@ -54,7 +59,7 @@ function barTitle(d: UnlockedBar): string {
 function accountRow(d: UnlockedBar): HTMLElement | null {
   if (d.choices) {
     choiceSelect = h("select", { class: "value" }, ...d.choices.map((c) => h("option", { value: c.id }, c.sub ? `${c.name} (${c.sub})` : c.name)));
-    return h("label", { class: "row" }, h("span", { class: "label" }, t("barWhichLogin")), choiceSelect);
+    return h("label", { class: "row" }, h("span", { class: "label" }, t("barWhichLogin")), withChevron(choiceSelect));
   }
   if (d.kind === "add" || d.addUsername) {
     // The form's other values and the user's usual account names drop down from the box, as in Chrome's bubble.

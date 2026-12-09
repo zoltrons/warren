@@ -43,7 +43,7 @@ function passkeyRows(d: OpenMenu): HTMLElement[] {
 
 function actionRows(d: OpenMenu): (HTMLElement | null)[] {
   const generate = d.generate
-    ? opt(icon("generator"), t("inlineGenerate"), d.suggested ?? t("inlineGenerateSub"), fire({ type: "inlineGenerate", nonce }), [t("inlineGenerate"), d.suggested].filter(Boolean).join(", "))
+    ? opt(icon("generator"), t("inlineGenerate"), d.suggested ?? t("inlineGenerateSub"), fire({ type: "inlineGenerate", nonce }), t("inlineGenerate"))
     : null;
   // The password it fills, in the type that tells 0 from O; the row's name stays "Use a strong password".
   if (d.suggested) generate?.querySelector(".sub")?.classList.add("mono");
@@ -96,9 +96,16 @@ addEventListener("focusin", () => {
   for (const r of rows()) if (r.getAttribute("role") === "option") r.setAttribute("aria-selected", String(r === document.activeElement));
 });
 addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    e.preventDefault();
+    return parent.postMessage("warren:back", "*");
+  }
   const list = rows();
   const at = document.activeElement instanceof HTMLElement ? list.indexOf(document.activeElement) : -1;
-  const moves: Record<string, number> = { Escape: -1, ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: list.length - 1 };
+  // When focus is on the footer's icon button (not a button.row), ArrowUp returns to the list instead of closing.
+  const moves: Record<string, number> = at < 0
+    ? { ArrowDown: 0, ArrowUp: list.length - 1, Home: 0, End: list.length - 1 }
+    : { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: list.length - 1 };
   const next = moves[e.key];
   if (next === undefined) return;
   e.preventDefault();

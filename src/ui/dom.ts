@@ -172,9 +172,17 @@ export function switchOf(input: HTMLInputElement): HTMLElement {
 }
 
 // Attributes, not properties: `el.tabindex` (the property is tabIndex) would silently set nothing.
-const ATTRS = new Set(["class", "style", "for", "role", "tabindex"]);
+const ATTRS = new Set(["class", "style", "for", "role", "tabindex", "novalidate"]);
 const isAttr = (k: string) => ATTRS.has(k) || k.startsWith("aria-") || k.startsWith("data-");
 const attrStr = (v: unknown) => (typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : "");
+
+function applyProp(el: HTMLElement, k: string, v: Props[string]): void {
+  // Boolean false skips absent attributes/properties (disabled, hidden, checked), except spellcheck which defaults true.
+  if (v === undefined || (v === false && k !== "spellcheck")) return;
+  if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), (e) => { v(e); });
+  else if (isAttr(k)) el.setAttribute(k, k === "novalidate" && v === true ? "" : attrStr(v));
+  else Reflect.set(el, k, v);
+}
 
 export function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -182,12 +190,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   ...children: Child[]
 ): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (v === undefined || v === false) continue;
-    if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), (e) => { v(e); });
-    else if (isAttr(k)) el.setAttribute(k, attrStr(v));
-    else Reflect.set(el, k, v);
-  }
+  for (const [k, v] of Object.entries(props)) applyProp(el, k, v);
   for (const c of children) if (c) el.append(c);
   return el;
 }
