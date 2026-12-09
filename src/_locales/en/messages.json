@@ -506,6 +506,9 @@
   "omniboxLocked": {
     "message": "Unlock Warren to search your logins"
   },
+  "ctxPaste": {
+    "message": "Paste here (for fields that block pasting)"
+  },
   "ctxNewPassword": {
     "message": "Copy a new password"
   },

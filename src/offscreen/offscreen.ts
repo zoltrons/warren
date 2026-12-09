@@ -67,6 +67,10 @@ function handleLocal(req: CoreRequest, reply: (r: CoreResult) => void): boolean 
     reply({ ok: true, value: false });
     return false;
   }
+  if (req.op === "readClipboard") {
+    reply({ ok: true, value: readClipboard() ?? "" });
+    return false;
+  }
   if (req.op !== "writeClipboard" && req.op !== "clearClipboard") return undefined;
   const p = req.op === "writeClipboard" ? writeClipboard(req.text) : clearClipboard(req.hash);
   void p.then(

@@ -506,6 +506,9 @@
   "omniboxLocked": {
     "message": "Girişlerinde aramak için Warren'ın kilidini aç"
   },
+  "ctxPaste": {
+    "message": "Buraya yapıştır (yapıştırmayı engelleyen alanlar için)"
+  },
   "ctxNewPassword": {
     "message": "Yeni bir parola kopyala"
   },

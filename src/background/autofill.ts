@@ -7,7 +7,7 @@ import { httpUrl } from "../shared/url.ts";
 import { UserError } from "./account.ts";
 import { msg } from "./errors.ts";
 import { coreCall } from "./core.ts";
-import { customFieldsOf, type FillRequest, fillInFrames, pageCall, parsePageLogin } from "./engine.ts";
+import { customFieldsOf, fillActiveField, type FillRequest, fillInFrames, pageCall, parsePageLogin } from "./engine.ts";
 import { lockEpoch, touchAutoLock } from "./lock.ts";
 import { getLocal, getSession, getSettings, updateSession } from "./store.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
@@ -19,6 +19,7 @@ export const AUTOFILL_COMMAND = "autofill-login";
 const COPY_FIELD_NAME_ID = "warren-copy-field-name";
 const MORE_ID = "warren-more";
 const NEW_PASSWORD_ID = "warren-new-password";
+const PASTE_ID = "warren-paste";
 /** A shared sign-in domain can match hundreds of logins: the menu lists these many, the popup the rest. */
 const MAX_MENU_LOGINS = 20;
 
@@ -206,6 +207,7 @@ function rebuildContextMenu(items: VaultItem[], unlocked: boolean): void {
     chrome.contextMenus.create({ id: MORE_ID, parentId: CONTEXT_MENU_ID, title: chrome.i18n.getMessage("ctxMore", String(items.length - MAX_MENU_LOGINS)), contexts }, ignoreError);
   // A child turns the parent into a plain submenu, so a locked vault keeps the entry that opens the popup.
   if (!unlocked) return;
+  chrome.contextMenus.create({ id: PASTE_ID, parentId: CONTEXT_MENU_ID, title: chrome.i18n.getMessage("ctxPaste"), contexts }, ignoreError);
   chrome.contextMenus.create({ id: NEW_PASSWORD_ID, parentId: CONTEXT_MENU_ID, title: chrome.i18n.getMessage("ctxNewPassword"), contexts }, ignoreError);
   chrome.contextMenus.create({ id: COPY_FIELD_NAME_ID, parentId: CONTEXT_MENU_ID, title: chrome.i18n.getMessage("copyCustomFieldName"), contexts }, ignoreError);
 }
@@ -257,10 +259,22 @@ export async function onContextMenu(info: chrome.contextMenus.OnClickData, tab?:
   const id = String(info.menuItemId);
   if (id === COPY_FIELD_NAME_ID) return copyFieldName(tab, info.frameId);
   if (id === NEW_PASSWORD_ID) return copyNewPassword();
+  if (id === PASTE_ID) return pasteInto(tab, info.frameId);
   if (id === MORE_ID) return chrome.action.openPopup().catch(() => undefined);
   if (id === CONTEXT_MENU_ID) return autofillFromGesture(tab);
   if (id.startsWith(`${CONTEXT_MENU_ID}:`)) return autofillFromGesture(tab, id.slice(CONTEXT_MENU_ID.length + 1));
   return undefined;
+}
+
+/**
+ * "Paste here" for forms that block pasting (a confirm-e-mail or confirm-password box): the clipboard's text is
+ * written into the right-clicked field through the fill executor, with the same origin and visibility checks.
+ */
+async function pasteInto(tab: chrome.tabs.Tab | undefined, frameId: number | undefined) {
+  const url = httpUrl(tab);
+  if (tab?.id === undefined || !url) return;
+  const value = (await coreCall<string>({ op: "readClipboard" })).slice(0, 4096);
+  if (value) await fillActiveField(tab.id, frameId ?? 0, { origin: url.origin, value, epoch: lockEpoch(), password: true });
 }
 
 /** What to call a custom field for the field the user right-clicked. The frame says, the user picked it. */

@@ -275,6 +275,7 @@ const coreRequestSchema = taggedUnion(
     passkeyCreate: { input: passkeyCreateInput, itemId: opt(str) },
     writeClipboard: { text: str },
     clearClipboard: { hash: opt(str) },
+    readClipboard: {},
   },
   "unknown core op",
 );
