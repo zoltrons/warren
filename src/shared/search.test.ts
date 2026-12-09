@@ -54,3 +54,8 @@ test("duplicates share a site and a username; other types and other users are no
   const ids = duplicateIds([l("a", "Ada", "https://www.github.com/login"), l("b", "ada", "github.com"), l("c", "bob", "github.com"), l("d", "ada", "github.com", 2), l("e", "", "")]);
   assert.deepEqual([...ids].toSorted(), ["a", "b"]);
 });
+
+test("a pasted address matches the site, not the whole text", () => {
+  assert.deepEqual(parseQuery("https://www.GitHub.com/login?return_to=x"), [{ not: false, field: "domain", value: "github.com" }]);
+  assert.ok(matchesQuery(parseQuery("https://github.com/settings/keys"), item()));
+});

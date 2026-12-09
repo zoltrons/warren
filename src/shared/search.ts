@@ -45,7 +45,10 @@ export function parseQuery(query: string): Clause[] {
     // An unknown "word:" prefix belongs to the text (a URL scheme, a time like 10:30, ...).
     const text = fold(field ? raw : `${m[2] ? `${m[2]}:` : ""}${raw}`);
     if (!text) continue;
-    out.push({ not: m[1] === "-", ...(field ? { field } : {}), value: text });
+    // A pasted address finds its site whatever the path: its host as domain:. "https://git" (no dot) is still being typed.
+    const pasted = !field && /^https?:\/\/[^/]+\.[^/]/.test(text) ? hostOf(text).replace(/^www\./, "") : "";
+    if (pasted) out.push({ not: m[1] === "-", field: "domain", value: pasted });
+    else out.push({ not: m[1] === "-", ...(field ? { field } : {}), value: text });
   }
   return out;
 }
