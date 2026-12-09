@@ -17,6 +17,17 @@ const MAX_SELECTION = 4000;
  * Appends the selection as a checklist to the site's one editable login; with none or several, a new secure note
  * named for the site holds it instead (no guessing which account the codes belong to).
  */
+/**
+ * The login's custom fields with `name` holding `value` as a hidden field. A field of that name is replaced, not
+ * joined: a fill uses the first field a page box matches, so a second answer to the same question would never be
+ * typed. The old answer stays in the generator history.
+ */
+export function withAnswer(fields: unknown, name: string, value: string): unknown[] {
+  const list: unknown[] = Array.isArray(fields) ? fields : [];
+  const kept = list.filter((f) => !(typeof f === "object" && f !== null && Reflect.get(f, "name") === name));
+  return [...kept, { name, value, type: 1, linkedId: null }];
+}
+
 const notify = (title: string, message: string) => chrome.notifications.create({ type: "basic", iconUrl: "icons/warren-128.png", title, message });
 
 /** The site's one login the user can change, or none when there is no such login or several (which account?). */
@@ -41,8 +52,7 @@ export async function securityAnswer(tab: { id: number; url: URL }, frameId: num
   const login = onlyEditable(logins);
   if (login) {
     const item = await coreCall<Record<string, unknown>>({ op: "getCipher", id: login.id });
-    const fields: unknown[] = Array.isArray(item.fields) ? item.fields : [];
-    await save({ ...item, fields: [...fields, { name: question, value: answer, type: 1, linkedId: null }] });
+    await save({ ...item, fields: withAnswer(item.fields, question, answer) });
   }
   await notify(msg(login ? "answerSaved" : "answerInHistory"), login ? `${login.name}: ${question}` : question);
 }
