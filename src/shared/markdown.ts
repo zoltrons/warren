@@ -27,3 +27,7 @@ export function parseInline(line: string): Inline[] {
 
 /** True when `text` has anything the renderer would change (so the view can offer the toggle). */
 export const hasMarkup = (text: string): boolean => text.split(/\r?\n/).some((l) => /^\s*[-*]\s|^#{1,3}\s/.test(l) || parseInline(l).some((i) => i.kind !== "text"));
+
+/** `text` with the checklist box on line `at` ticked or cleared. */
+export const toggleTask = (text: string, at: number): string =>
+  text.split(/(?<=\n)/).map((l, i) => (i === at ? l.replace(/^(\s*[-*]\s+\[)([ xX])\]/, (_, pre: string, mark: string) => `${pre}${mark === " " ? "x" : " "}]`) : l)).join("");

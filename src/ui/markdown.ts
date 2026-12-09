@@ -15,17 +15,20 @@ function inlineNode(i: Inline): Node | string {
   }
 }
 
-/** Renders `text` block by block: `# heading`, `- item` runs and plain paragraphs. */
-export function renderMarkdown(text: string): HTMLElement {
+/**
+ * Renders `text` block by block: `# heading`, `- item` runs and plain paragraphs. With `onToggle`, a checklist box
+ * can be clicked and reports its line.
+ */
+export function renderMarkdown(text: string, onToggle?: (line: number) => void): HTMLElement {
   const root = h("div", { class: "notes md" });
   let list: HTMLElement | undefined;
-  for (const raw of text.split(/\r?\n/)) {
+  for (const [at, raw] of text.split(/\r?\n/).entries()) {
     const bullet = /^\s*[-*]\s+(.*)$/.exec(raw);
     if (bullet?.[1] !== undefined) {
       list ??= root.appendChild(h("ul"));
-      // "- [ ] task" / "- [x] done": a checklist item, shown with a read-only box.
+      // "- [ ] task" / "- [x] done": a checklist item with a box, read-only unless the caller saves a click.
       const task = /^\[([ xX])\]\s+(.*)$/.exec(bullet[1]);
-      const box = task ? h("input", { type: "checkbox", disabled: true, checked: task[1] !== " " }) : null;
+      const box = task ? h("input", { type: "checkbox", disabled: !onToggle, checked: task[1] !== " ", onchange: () => onToggle?.(at) }) : null;
       list.append(h("li", task ? { class: "task" } : {}, box, ...parseInline(task?.[2] ?? bullet[1]).map(inlineNode)));
       continue;
     }
