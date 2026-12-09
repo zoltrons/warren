@@ -946,4 +946,7 @@ await step("guided password change: the site's change form gets the current and 
   assert.equal((await toolsLogin())?.passwordHistory?.[0]?.password, "password");
   await tab.close();
   toolSite.close();
+  // The groups after this one work on the login page as the front tab, as they found it.
+  await toolsPage.close();
+  await loginPage.bringToFront();
 });
