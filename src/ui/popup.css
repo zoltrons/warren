@@ -1365,6 +1365,8 @@ html[data-compact="on"]:not(.frame) .page { gap: 8px; }
 .notes.md p:last-child { margin-bottom: 0; }
 .notes.md h3 { margin: 0 0 8px; font-size: var(--fs-body-medium); font-weight: 500; }
 .notes.md ul { margin: 0 0 8px; padding-inline-start: 18px; }
+.notes.md li.task { list-style: none; margin-inline-start: -18px; }
+.notes.md li.task input { margin: 0 6px 0 0; vertical-align: -2px; accent-color: var(--primary); }
 .notes.md code { font-family: var(--mono); font-size: var(--fs-body-small); background: var(--state-hover); padding: 0 4px; border-radius: var(--corner-extra-small); }
 .notes.md a { color: var(--link); }
 .qr-box { display: grid; place-items: center; padding: 8px 0; }

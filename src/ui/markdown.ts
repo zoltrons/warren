@@ -23,7 +23,10 @@ export function renderMarkdown(text: string): HTMLElement {
     const bullet = /^\s*[-*]\s+(.*)$/.exec(raw);
     if (bullet?.[1] !== undefined) {
       list ??= root.appendChild(h("ul"));
-      list.append(h("li", {}, ...parseInline(bullet[1]).map(inlineNode)));
+      // "- [ ] task" / "- [x] done": a checklist item, shown with a read-only box.
+      const task = /^\[([ xX])\]\s+(.*)$/.exec(bullet[1]);
+      const box = task ? h("input", { type: "checkbox", disabled: true, checked: task[1] !== " " }) : null;
+      list.append(h("li", task ? { class: "task" } : {}, box, ...parseInline(task?.[2] ?? bullet[1]).map(inlineNode)));
       continue;
     }
     list = undefined;
