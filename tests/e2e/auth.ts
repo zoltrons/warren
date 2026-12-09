@@ -99,11 +99,22 @@ await step("no secrets in extension storage", async () => {
   assert.ok(!dump.includes(authHash(pbkdf2)), "auth hash found in storage");
 });
 
-await step("auto-lock alarm locks the vault", async () => {
-  // Flush any post-unlock popup requests so touchAutoLock() cannot push our short alarm back.
-  await page.evaluate(() => chrome.runtime.sendMessage({ type: "setSettings" }));
+/** Triggers the real autolock alarm without letting an in-flight post-unlock touchAutoLock() push it 15 min out. */
+async function triggerAutolock(what: string, done: () => Promise<boolean>) {
+  await page.goto("about:blank");
   await sw.evaluate(() => chrome.alarms.create("autolock", { when: Date.now() + 50 }));
-  await poll("vault locked by alarm", () => sw.evaluate(async () => !(await chrome.storage.session.get("session")).session?.unlocked));
+  await poll(what, async () => {
+    if (await done()) return true;
+    await sw.evaluate(async () => {
+      const a = await chrome.alarms.get("autolock");
+      if (!a || a.scheduledTime > Date.now() + 1000) await chrome.alarms.create("autolock", { when: Date.now() + 50 });
+    });
+    return false;
+  });
+}
+
+await step("auto-lock alarm locks the vault", async () => {
+  await triggerAutolock("vault locked by alarm", () => sw.evaluate(async () => !(await chrome.storage.session.get("session")).session?.unlocked));
   await open();
   await page.getByRole("heading", { name: "Vault locked" }).waitFor();
   await fill("PIN", "4826");
@@ -114,12 +125,10 @@ await step("auto-lock alarm locks the vault", async () => {
 await step("timeout action 'log out' forgets the account; login Argon2id 3/64MiB/4", async () => {
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByLabel("Timeout action").selectOption("logout");
-  // Requests run in order and each re-arms the auto-lock alarm before replying: once this no-op
-  // answers, the select's request has done so too and cannot push our short alarm back.
+  // Requests run in order: once this no-op answers, the select's setSettings has been stored.
   await page.evaluate(() => chrome.runtime.sendMessage({ type: "setSettings" }));
   assert.equal(await sw.evaluate(async () => (await chrome.storage.local.get("settings")).settings?.timeoutAction), "logout");
-  await sw.evaluate(() => chrome.alarms.create("autolock", { when: Date.now() + 50 }));
-  await poll("account forgotten by alarm", () => sw.evaluate(async () => Object.keys(await chrome.storage.local.get(["account", "vault"])).length === 0));
+  await triggerAutolock("account forgotten by alarm", () => sw.evaluate(async () => Object.keys(await chrome.storage.local.get(["account", "vault"])).length === 0));
   await open();
   await page.getByRole("heading", { name: "Log in" }).waitFor();
   await sw.evaluate(async () => {
