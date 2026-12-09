@@ -24,6 +24,7 @@ import {
   vaultAction,
 } from "./vault-item-parts.ts";
 import { fill } from "./vault-list.ts";
+import { passwordIsOld } from "./vault-list-rows.ts";
 import { label, SCHEMA, type Spec, strength, TYPE_LABEL } from "./vault-schema.ts";
 import {
   actOnClick,
@@ -362,6 +363,17 @@ function itemHeader(ctx: Ctx, item: Json, editable: boolean): HTMLElement {
   return topBar(iconButton("back", t("back"), () => open(ctx, { kind: "list" })), spacer(), favBtn, editable ? iconButton("edit", t("edit"), () => startEdit(ctx, item)) : null);
 }
 
+/**
+ * A weak, reused or old password: a link to the site's own change-password page, found through the standard
+ * /.well-known/change-password address (the site redirects it; one that does not support it shows its 404).
+ */
+function changeOnSite(summary: VaultItem | undefined, uris: string[]): Child {
+  const site = uris.map(webUrl).find(Boolean);
+  if (!site || !summary || !(summary.weak || summary.reused || passwordIsOld(summary))) return null;
+  const url = new URL("/.well-known/change-password", site).href;
+  return h("button", { type: "button", class: "btn text small", onclick: () => void chrome.tabs.create({ url }) }, icon("external"), t("changeOnSite"));
+}
+
 function loginMetaNodes(ctx: Ctx, item: Json, login: Json | undefined, summary: VaultItem | undefined, editable: boolean): Child[] {
   const rawUris = jsonList(login?.uris);
   const uriEntries = rawUris.map((u) => ({ uri: str(u.uri), match: typeof u.match === "number" ? u.match : null })).filter((u) => u.uri);
@@ -373,6 +385,7 @@ function loginMetaNodes(ctx: Ctx, item: Json, login: Json | undefined, summary: 
       ? h("div", { class: "notice warn" }, icon("error"), h("div", {}, plural("reusedNotice", reused)), h("button", { type: "button", class: "btn text small", onclick: () => ((st.folder = "reused"), open(ctx, { kind: "list" })) }, t("showReused")))
       : null,
     login?.passwordRevisionDate ? h("p", { class: "caption" }, t("passwordChanged", fmtDate(login.passwordRevisionDate))) : null,
+    changeOnSite(summary, uriEntries.map((u) => u.uri)),
     ...section(t("websites"), ...uriEntries.map(({ uri: u, match }, i) => uriRow(ctx, i, u, match, editable ? (to) => fixUri(u, to) : undefined))),
   ];
 }

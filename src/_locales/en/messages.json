@@ -497,6 +497,9 @@
   "copyCustomFieldName": {
     "message": "Copy custom field name"
   },
+  "changeOnSite": {
+    "message": "Change this password on the site"
+  },
   "omniboxHint": {
     "message": "Open the best matching login's website"
   },

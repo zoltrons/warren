@@ -497,6 +497,9 @@
   "copyCustomFieldName": {
     "message": "Özel alan adını kopyala"
   },
+  "changeOnSite": {
+    "message": "Bu parolayı sitede değiştir"
+  },
   "omniboxHint": {
     "message": "En iyi eşleşen girişin sitesini aç"
   },
