@@ -540,6 +540,14 @@
   "selectionNotSaved": {
     "message": "Warren'a kaydedilemedi"
   },
+  "selectionTooLong": {
+    "message": "Daha az seçin: bir seferde en fazla $P1$ karakter",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
   "selectionSaved": {
     "message": "Warren'a kaydedildi"
   },

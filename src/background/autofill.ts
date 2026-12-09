@@ -285,9 +285,10 @@ export async function onContextMenu(info: chrome.contextMenus.OnClickData, tab?:
  */
 async function pasteInto(tab: chrome.tabs.Tab | undefined, frameId: number) {
   const url = httpUrl(tab);
-  if (tab?.id === undefined || !url) return;
+  const epoch = lockEpoch(); // a lock from here on: nothing is pasted
+  if (tab?.id === undefined || !url || !(await isUnlocked())) return;
   const value = (await coreCall<string>({ op: "readClipboard" })).slice(0, 4096);
-  if (value && (await focusClickedField(tab.id, frameId))) await fillActiveField(tab.id, frameId, { origin: url.origin, value, epoch: lockEpoch(), password: true });
+  if (value && (await focusClickedField(tab.id, frameId))) await fillActiveField(tab.id, frameId, { origin: url.origin, value, epoch, password: true });
 }
 
 async function answerFor(tab: chrome.tabs.Tab | undefined, frameId: number) {

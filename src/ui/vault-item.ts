@@ -222,7 +222,8 @@ function notesSection(ctx: Ctx, item: Json, editable: boolean, inTrash: boolean)
   const notes = str(item.notes);
   if (!notes) return [];
   // A ticked box is saved at once, like a favorite star: no edit screen for a to-do list.
-  const onToggle = editable && !inTrash ? (line: number) => void vaultAction(ctx, { type: "saveItem", item: { ...item, notes: toggleTask(notes, line) } }, "saved", false) : undefined;
+  // Off while a save is on its way: a second tick would be built on the notes before it, and refused as stale.
+  const onToggle = editable && !inTrash && !st.busy ? (line: number) => void vaultAction(ctx, { type: "saveItem", item: { ...item, notes: toggleTask(notes, line) } }, "saved", false) : undefined;
   const formatted = notesFormatted();
   return [
     h(

@@ -2,7 +2,7 @@
 import type { VaultItem } from "../shared/messages.ts";
 import { type Child, h, send, t } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
-import { passwordIsOld } from "./vault-list-rows.ts";
+import { passwordIsOld } from "../shared/search.ts";
 import { type Ctx, toast, webUrl } from "./vault-shared.ts";
 
 function action(ctx: Ctx, type: "startPasswordChange" | "passkeyEnroll", id: string, ic: IconName, label: string): HTMLElement {
@@ -20,7 +20,8 @@ function action(ctx: Ctx, type: "startPasswordChange" | "passkeyEnroll", id: str
 export function siteActions(ctx: Ctx, summary: VaultItem | undefined, uris: string[]): Child[] {
   const sites = uris.map(webUrl).filter((u) => u !== undefined);
   if (!summary || summary.readOnly || !sites.length) return [];
-  const risky = !!(summary.weak || summary.reused) || passwordIsOld(summary);
+  // A password the organization hides is not the user's to change, and no save could store the new one.
+  const risky = !summary.hidesPassword && (!!(summary.weak || summary.reused) || passwordIsOld(summary));
   return [
     risky ? action(ctx, "startPasswordChange", summary.id, "external", "changeOnSite") : null,
     !summary.hasPasskey && sites.some((u) => u.startsWith("https:")) ? action(ctx, "passkeyEnroll", summary.id, "fingerprint", "addPasskeyOnSite") : null,

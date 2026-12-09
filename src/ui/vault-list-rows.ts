@@ -1,8 +1,7 @@
 // Vault list item search, sort, rows, quick actions, and page fill / save helpers.
 import type { FillResult, PageLogin } from "../autofill/types.ts";
-import { type Clause, duplicateIds, folded, matchesQuery, type Searchable } from "../shared/search.ts";
+import { type Clause, duplicateIds, folded, itemFlags, matchesQuery, type Searchable } from "../shared/search.ts";
 import type { VaultItem } from "../shared/messages.ts";
-import { isInsecureUri } from "../shared/uri-tools.ts";
 import { type Child, h, type Props, send, t } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
 import { sitePrefill, startEdit } from "./vault-edit.ts";
@@ -60,22 +59,9 @@ function isDuplicate(i: VaultItem): boolean {
   return ids.has(i.id);
 }
 
-const YEAR_MS = 365 * 24 * 3600 * 1000;
-
-/** A login password not changed for over a year (never changed: counted from the item's creation). */
-export const passwordIsOld = (i: VaultItem): boolean => i.type === 1 && !i.noPassword && Date.now() - (i.passwordDate ?? i.creationDate ?? Date.now()) > YEAR_MS;
-
-/** What `is:` answers to. */
-const FLAGS: Record<string, (i: VaultItem) => boolean> = {
-  favorite: (i) => i.favorite, reused: (i) => !!i.reused, weak: (i) => !!i.weak, totp: (i) => i.hasTotp, reprompt: (i) => !!i.reprompt,
-  passkey: (i) => !!i.hasPasskey, nopassword: (i) => !!i.noPassword, readonly: (i) => i.readOnly, insecure: (i) => i.uris.some(isInsecureUri),
-  duplicate: isDuplicate, expired: (i) => !!i.expired,
-  old: (i) => passwordIsOld(i),
-};
-
 export function searchFields(i: VaultItem): Searchable {
   const typeKey = TYPE_LABEL[i.type];
-  const flags = Object.keys(FLAGS).filter((f) => FLAGS[f]?.(i));
+  const flags = [...itemFlags(i), ...(isDuplicate(i) ? ["duplicate"] : [])];
   return {
     name: i.name,
     sub: i.sub,

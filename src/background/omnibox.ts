@@ -1,6 +1,6 @@
 // Address bar: "w <words>" lists the unlocked vault's logins with a website; Enter opens the one picked.
 import type { VaultItem, VaultList } from "../shared/messages.ts";
-import { byRelevance, folded, matchesQuery, parseQuery } from "../shared/search.ts";
+import { byRelevance, folded, itemFlags, matchesQuery, parseQuery } from "../shared/search.ts";
 import { httpUrl, website } from "../shared/url.ts";
 import { coreCall } from "./core.ts";
 import { ensureLoaded, isUnlocked } from "./vault.ts";
@@ -15,22 +15,27 @@ export async function omniboxMatches(text: string, unlocked: boolean): Promise<{
   await ensureLoaded();
   const clauses = parseQuery(text);
   // The bare list, as for a page's matches: list() would also decrypt usage data, on every keystroke.
-  const hits = (await coreCall<VaultList>({ op: "listVault" })).items.flatMap((item) => {
+  const list = await coreCall<VaultList>({ op: "listVault" });
+  const folders = new Map(list.folders.map((f) => [f.id, f.name]));
+  const hits = list.items.flatMap((item) => {
     const url = item.uris.map((u) => website(u)?.href).find(Boolean);
-    const s = folded({ name: item.name, sub: item.sub, uris: item.uris, folder: "", type: [], flags: [] });
+    // As the popup searches, but `is:duplicate` (it needs the whole list) and the type in English only (logins alone have websites).
+    const s = folded({ name: item.name, sub: item.sub, uris: item.uris, folder: folders.get(item.folderId ?? "") ?? "", type: ["login"], flags: itemFlags(item) });
     return url && matchesQuery(clauses, s) ? [{ item, url, name: item.name }] : [];
   });
-  return byRelevance(hits, text).slice(0, MAX);
+  // One row per address (a row's `content` is what Enter opens, and must be unique), the best-ranked login for it.
+  const seen = new Set<string>();
+  return byRelevance(hits, text).filter(({ url }) => !seen.has(url) && seen.add(url)).slice(0, MAX);
 }
 
 export async function omniboxSuggest(text: string, suggest: (s: chrome.omnibox.SuggestResult[]) => void): Promise<void> {
   // The grey first row says what Enter does, or why nothing is listed.
   const unlocked = await isUnlocked();
   await chrome.omnibox.setDefaultSuggestion({ description: xml(chrome.i18n.getMessage(unlocked ? "omniboxHint" : "omniboxLocked")) });
-  // One row per address (a row's `content` is what Enter opens, and must be unique): never an item id in the URL,
-  // where the site's scripts could read it.
-  const seen = new Set<string>();
-  const rows = (await omniboxMatches(text, unlocked)).filter(({ url }) => !seen.has(url) && seen.add(url));
+  // Never an item id in the URL, where the site's scripts could read it.
+  const rows = await omniboxMatches(text, unlocked);
+  // A lock while the list was on its way: its names stay out of the address bar.
+  if (rows.length && !(await isUnlocked())) return suggest([]);
   suggest(rows.map(({ item, url }) => ({ content: url, description: `${xml(item.name)}${item.sub ? ` <dim>${xml(item.sub)}</dim>` : ""} <url>${xml(new URL(url).host)}</url>` })));
 }
 

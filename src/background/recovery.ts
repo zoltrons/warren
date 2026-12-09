@@ -32,7 +32,8 @@ const notify = (title: string, message: string) => chrome.notifications.create({
 
 /** The site's one login the user can change, or none when there is no such login or several (which account?). */
 function onlyEditable(logins: VaultItem[]): VaultItem | undefined {
-  const editable = logins.filter((i) => i.type === 1 && !i.readOnly && !repromptPending(i));
+  // Never one matched only through a regular expression: such a page may be any site (as in save-bar.ts).
+  const editable = logins.filter((i) => i.type === 1 && !i.readOnly && !i.regexOnly && !repromptPending(i));
   return editable.length === 1 ? editable[0] : undefined;
 }
 
@@ -42,12 +43,13 @@ function onlyEditable(logins: VaultItem[]): VaultItem | undefined {
  * custom field named for the question on the site's one login.
  */
 export async function securityAnswer(tab: { id: number; url: URL }, frameId: number, logins: VaultItem[]): Promise<void> {
+  const epoch = lockEpoch(); // a lock from here on: nothing is typed
   const asked: unknown = await chrome.tabs.sendMessage(tab.id, { type: "clickedFieldName" }, { frameId }).catch(() => "");
   const question = (typeof asked === "string" && asked.trim().slice(0, 200)) || msg("securityAnswer");
   const answer = await coreCall<string>({ op: "generate", options: await withWordlist({ type: "passphrase", numWords: 3, wordSeparator: " ", capitalize: false, includeNumber: false }) });
   await addGeneratorHistory(answer);
   // Typed first: an answer the site never got must not be saved as the answer (it stays in the generator history).
-  const typed = (await focusClickedField(tab.id, frameId)) && (await fillActiveField(tab.id, frameId, { origin: tab.url.origin, value: answer, epoch: lockEpoch(), password: true })).filled;
+  const typed = (await focusClickedField(tab.id, frameId)) && (await fillActiveField(tab.id, frameId, { origin: tab.url.origin, value: answer, epoch, password: true })).filled;
   if (!typed) throw new Error(msg("answerNotTyped"));
   const login = onlyEditable(logins);
   if (login) {
@@ -59,7 +61,9 @@ export async function securityAnswer(tab: { id: number; url: URL }, frameId: num
 
 export async function saveSelection(url: URL, text: string, logins: VaultItem[]): Promise<void> {
   if (!text.trim()) return;
-  const block = `${msg("savedFromPage", url.hostname, new Date().toLocaleDateString(chrome.i18n.getUILanguage()))}\n${asChecklist(text.slice(0, MAX_SELECTION))}`;
+  // Cut short, a list of codes would lose its last ones without a word: the user selects less instead.
+  if (text.length > MAX_SELECTION) throw new Error(msg("selectionTooLong", String(MAX_SELECTION)));
+  const block = `${msg("savedFromPage", url.hostname, new Date().toLocaleDateString(chrome.i18n.getUILanguage()))}\n${asChecklist(text)}`;
   const only = onlyEditable(logins);
   let name = msg("notesFor", url.hostname);
   if (only) {

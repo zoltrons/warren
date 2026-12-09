@@ -53,6 +53,9 @@ test("duplicates share a site and a username; other types and other users are no
   const l = (id: string, sub: string, uri: string, type = 1) => ({ id, type, sub, uris: [uri] });
   const ids = duplicateIds([l("a", "Ada", "https://www.github.com/login"), l("b", "ada", "github.com"), l("c", "bob", "github.com"), l("d", "ada", "github.com", 2), l("e", "", "")]);
   assert.deepEqual([...ids].toSorted(), ["a", "b"]);
+  // The site is the first website, after an app's id.
+  const app = { id: "f", type: 1, sub: "ada", uris: ["androidapp://com.github.android", "https://github.com"] };
+  assert.deepEqual([...duplicateIds([l("a", "Ada", "https://github.com"), app])].toSorted(), ["a", "f"]);
 });
 
 test("a pasted address matches the site, not the whole text", () => {

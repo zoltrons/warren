@@ -12,7 +12,7 @@ import { fillInFrames } from "./engine.ts";
 import { lockEpoch } from "./lock.ts";
 import { generatorPrefs, withWordlist } from "./private.ts";
 import { repromptPending, REPROMPT_MESSAGE } from "./reprompt.ts";
-import { loginSubmitted } from "./save-bar.ts";
+import { awaitChangeSubmit } from "./save-bar.ts";
 import { getTabState, setTabState } from "./store.ts";
 import { addGeneratorHistory, isUnlocked } from "./vault.ts";
 
@@ -22,7 +22,8 @@ const WINDOW_MS = 10 * 60_000;
 async function changeableLogin(id: string): Promise<VaultItem> {
   const item = await coreCall<VaultItem>({ op: "cipherSummary", id });
   if (repromptPending(item)) throw new UserError("reprompt", REPROMPT_MESSAGE);
-  if (item.type !== 1 || item.readOnly || item.noPassword) throw new UserError("invalid", msg("errNoPasswordToChange"));
+  // A password the organization hides: not the user's to change, and the save bar could not store the new one.
+  if (item.type !== 1 || item.readOnly || item.noPassword || item.hidesPassword) throw new UserError("invalid", msg("errNoPasswordToChange"));
   return item;
 }
 
@@ -31,7 +32,7 @@ export async function startPasswordChange(id: string): Promise<null> {
   const site = item.uris.map(website).find(Boolean);
   if (!site) throw new UserError("invalid", msg("errNoPasswordToChange"));
   const tab = await chrome.tabs.create({ url: new URL("/.well-known/change-password", site).href });
-  if (tab.id !== undefined) await setTabState("change", tab.id, { itemId: id, host: site.hostname, at: Date.now() });
+  if (tab.id !== undefined) await setTabState("change", tab.id, { itemId: id, host: site.hostname, https: site.protocol === "https:", at: Date.now() });
   return null;
 }
 
@@ -43,6 +44,8 @@ export async function startPasswordChange(id: string): Promise<null> {
 async function pendingFor(tabId: number, url: URL): Promise<{ itemId: string } | undefined> {
   let pending = await getTabState("change", tabId);
   if (!pending) return undefined;
+  // An https login's password never goes to an http page (a downgrade on the way): the change waits for an https one.
+  if (pending.https && url.protocol !== "https:") return undefined;
   if (Date.now() - pending.at > WINDOW_MS) {
     await setTabState("change", tabId, undefined);
     return undefined;
@@ -69,10 +72,11 @@ export async function continuePasswordChange(tabId: number, tab: chrome.tabs.Tab
   if (!hit) return;
   await setTabState("change", tabId, undefined);
   await addGeneratorHistory(fresh);
+  // Before the current password goes in, so the update waits for a submit the user can make only after that.
+  await awaitChangeSubmit(tabId, url.href, item, fresh);
   const full = await coreCall<{ login?: { password?: unknown } }>({ op: "getCipher", id: pending.itemId });
   const current = typeof full.login?.password === "string" ? full.login.password : "";
   if (current) await fillInFrames(tabId, { frameIds: [hit.frameId] }, { mode: "form", origin, values: { "current-password": current }, epoch });
-  await loginSubmitted(tabId, url.href, item.sub, fresh, { generated: true, beforeSubmit: true });
 }
 
 /**

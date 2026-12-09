@@ -28,8 +28,10 @@ export function renderMarkdown(text: string, onToggle?: (line: number) => void):
       list ??= root.appendChild(h("ul"));
       // "- [ ] task" / "- [x] done": a checklist item with a box, read-only unless the caller saves a click.
       const task = /^\[([ xX])\]\s+(.*)$/.exec(bullet[1]);
-      const box = task ? h("input", { type: "checkbox", disabled: !onToggle, checked: task[1] !== " ", onchange: () => onToggle?.(at) }) : null;
-      list.append(h("li", task ? { class: "task" } : {}, box, ...parseInline(task?.[2] ?? bullet[1]).map(inlineNode)));
+      const words = parseInline(task?.[2] ?? bullet[1]).map(inlineNode);
+      // The box inside a label with its text: the text names the box for a screen reader, and a click on it ticks.
+      const item = task ? h("label", {}, h("input", { type: "checkbox", disabled: !onToggle, checked: task[1] !== " ", onchange: () => onToggle?.(at) }), ...words) : null;
+      list.append(item ? h("li", { class: "task" }, item) : h("li", {}, ...words));
       continue;
     }
     list = undefined;

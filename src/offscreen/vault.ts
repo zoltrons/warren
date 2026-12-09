@@ -158,7 +158,9 @@ const uriMatchNum = (u: Json): number | null => (typeof u.match === "number" ? u
 
 export function listVault(): VaultList | null {
   if (!store.ciphers) return null;
-  const version = commonWordsVersion();
+  // The month too: a card's expired flag turns on at a month's end, the list cached before it does not.
+  const now = new Date();
+  const version = `${commonWordsVersion()}:${now.getFullYear()}-${now.getMonth()}`;
   if (store.cachedList?.version === version) return store.cachedList.value;
   const uses = new Map<string, number>();
   const passwords = new Map<Json, string>();

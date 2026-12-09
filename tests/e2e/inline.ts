@@ -868,7 +868,7 @@ const toolSite = createServer((req, res) => {
   res.end(`<!doctype html><title>Tools</title>${path === "/settings/password" ? CHANGE_FORM : TOOLS_PAGE}`);
 }).listen(8098, "::1");
 const toolsUser = await apiSession(vaultUser);
-await toolsUser.create({ type: 1, name: "Tools site", login: { username: "tool-user", password: "password", uris: [{ uri: TOOLS, match: null }] } });
+await toolsUser.create({ type: 1, name: "Tools site", login: { username: "tool-user", password: "password", uris: [{ uri: `${TOOLS}/tools`, match: 3 }] } });
 toolsUser.done();
 const toolsLogin = async () => {
   const s = await apiSession(vaultUser);
