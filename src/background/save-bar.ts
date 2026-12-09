@@ -223,6 +223,25 @@ async function applyPendingOutcome(tabId: number, epoch: number, outcome: AddSav
   await showBar(tabId, epoch);
 }
 
+/**
+ * A submit whose page matches no login, of the password an update was waiting for: that update's login, not a new
+ * one. A guided change's page may match no login by its address (an exact-match URI); the user already said which.
+ */
+async function keptUpdate(tabId: number, password: string, outcome: Awaited<ReturnType<typeof resolveSubmittedSave>>) {
+  if (typeof outcome !== "object" || outcome.kind !== "add") return outcome;
+  const p = await pendingSave(tabId);
+  if (p?.kind !== "update" || !p.untilSubmit || p.itemId === undefined || p.password !== password || new URL(p.url).origin !== new URL(outcome.url).origin) return outcome;
+  const { url, username, token, expiresAt, generated, itemId, revisionDate } = p;
+  const kept: UpdateSave = { kind: "update", url, username, password, token, expiresAt, itemId, ...(generated ? { generated } : {}), ...(revisionDate ? { revisionDate } : {}) };
+  return kept;
+}
+
+/** The guided password change (change-password.ts): an update of the login the user picked, waiting for the submit. */
+export async function awaitChangeSubmit(tabId: number, url: string, item: VaultItem, password: string): Promise<void> {
+  const update: UpdateSave = { kind: "update", url, username: item.sub, password, token: "", expiresAt: Date.now() + GENERATED_TTL_MS, itemId: item.id, generated: true, untilSubmit: true, ...(item.revisionDate ? { revisionDate: item.revisionDate } : {}) };
+  await applyPendingOutcome(tabId, lockEpoch(), update);
+}
+
 export async function loginSubmitted(tabId: number, url: string, username: string, password: string, opts: Submitted = {}): Promise<void> {
   const epoch = lockEpoch();
   const settings = await getSettings();
@@ -245,7 +264,7 @@ export async function loginSubmitted(tabId: number, url: string, username: strin
     { url, password, ...input, beforeSubmit: opts.beforeSubmit === true, accountBox: opts.accountBox === true },
     settings,
   );
-  await applyPendingOutcome(tabId, epoch, outcome);
+  await applyPendingOutcome(tabId, epoch, await keptUpdate(tabId, password, outcome));
 }
 
 /**

@@ -16,7 +16,7 @@ const ensureWasm = (): ReturnType<typeof init> =>
 /** Server auth hash per pending master key handle (needed again for 2FA / email code requests). */
 const authHashes = new Map<number, string>();
 
-type WorkerRequest = Exclude<CoreRequest, { op: "lock" | "vaultLoaded" | "writeClipboard" | "clearClipboard" }>;
+type WorkerRequest = Exclude<CoreRequest, { op: "lock" | "vaultLoaded" | "writeClipboard" | "clearClipboard" | "readClipboard" }>;
 type HandlerMap = { [K in WorkerRequest["op"]]: (req: Extract<WorkerRequest, { op: K }>) => unknown };
 
 const ops: HandlerMap = {
@@ -93,7 +93,7 @@ const ops: HandlerMap = {
 async function run(raw: unknown): Promise<unknown> {
   const req = parseCoreRequest(raw);
   if (req.op === "vaultLoaded") return vault.loaded();
-  if (req.op === "lock" || req.op === "writeClipboard" || req.op === "clearClipboard") throw new Error("not a worker op");
+  if (req.op === "lock" || req.op === "writeClipboard" || req.op === "clearClipboard" || req.op === "readClipboard") throw new Error("not a worker op");
   await ensureWasm();
   return dispatchBy("op", ops, req);
 }

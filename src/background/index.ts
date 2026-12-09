@@ -33,7 +33,9 @@ import { generatorPrefs, hostOf, readPrivate, setGeneratorPrefs, setWordlist, up
 import { handleFrame, handlePage, resumeSaves, showBar } from "./inline.ts";
 import { ensurePasskeyScripts, onPasskeyPort, onWindowRemoved, passkeyDecision, passkeyPrompt, resumePasskeys } from "./passkey.ts";
 import { startFieldPicker, takeFieldPick } from "./picker.ts";
-import { AUTOFILL_COMMAND, autofillFromGesture, fillShownTab, onContextMenu, pageMatches, readPageLogin, resumeFill, updateTabUi } from "./autofill.ts";
+import { omniboxOpen, omniboxSuggest } from "./omnibox.ts";
+import { continuePasswordChange, openPasskeyEnroll, startPasswordChange } from "./change-password.ts";
+import { AUTOFILL_COMMAND, autofillFromGesture, copyNewPassword, fillShownTab, onContextMenu, pageMatches, readPageLogin, resumeFill, updateTabUi } from "./autofill.ts";
 import { generateAlias, getAliasSettings, saveAliasSettings } from "./alias.ts";
 import {
   addAttachment, addGeneratorHistory, archive, breachEmails, clearClipboard, clearGeneratorHistory,
@@ -218,6 +220,8 @@ const routes: { [K in Request["type"]]: (req: Extract<Request, { type: K }>) => 
   takeNewLogin: async () => { const { newLogin } = await getSession(); if (newLogin) await updateSession({ newLogin: undefined }); return newLogin ?? null; },
   vaultList: async (r) => { await requireUnlocked(); if (!r.passive) await touchAutoLock(); return vaultList(); },
   sync: withUnlocked(async (r) => { const changed = await sync(r.force); if (changed) void resumePasskeys().catch(() => undefined); return changed ? vaultList() : null; }),
+  startPasswordChange: withUnlocked((r) => startPasswordChange(r.id)),
+  passkeyEnroll: withUnlocked((r) => openPasskeyEnroll(r.id)),
   getItem: withUnlocked(async (r) => (await requireRepromptClear(r.id), coreCall({ op: "getCipher", id: r.id }))),
   totp: withUnlocked(async (r) => (await requireRepromptClear(r.id), coreCall({ op: "totp", id: r.id })), false),
   saveItem: withUnlocked((r) => save(r.item, r.collectionIds)),
@@ -405,6 +409,7 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   if (info.url) void duoTabUpdated(tabId, info.url).catch((e: unknown) => console.error(e));
   if (info.status !== "complete") return;
   queue = queue.then(() => showBar(tabId)).catch((e: unknown) => console.error(e));
+  void continuePasswordChange(tabId, tab).catch((e: unknown) => console.warn("password change", e));
   if (tab.active) void updateTabUi();
 });
 chrome.tabs.onActivated.addListener(() => void updateTabUi());
@@ -414,8 +419,11 @@ chrome.idle.onStateChanged.addListener((state) => {
 });
 chrome.commands.onCommand.addListener((command, tab) => {
   if (command === AUTOFILL_COMMAND) void autofillFromGesture(tab);
+  if (command === "new-password") void copyNewPassword().catch((e: unknown) => console.error(e));
   if (command === "lock-vault") void lockNow().then(updateTabUi, (e: unknown) => console.error(e));
 });
+chrome.omnibox.onInputChanged.addListener((text, suggest) => void omniboxSuggest(text, suggest).catch(() => suggest([])));
+chrome.omnibox.onInputEntered.addListener((text, how) => void omniboxOpen(text, how).catch((e: unknown) => console.error(e)));
 chrome.contextMenus.onClicked.addListener((info, tab) => void onContextMenu(info, tab));
 chrome.runtime.onInstalled.addListener(() => { void restrictStorageAccess(); void ensurePasskeyScripts(); void updateTabUi(); });
 declare const E2E: boolean;

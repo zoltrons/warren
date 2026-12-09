@@ -517,6 +517,8 @@ chrome.runtime.onMessage.addListener((msg: unknown, _sender, reply: (r: string |
   if (!isRecord(msg) || typeof msg.type !== "string") return undefined;
   if (msg.type === "inlineShow" && window === top) { void showRemoteMenu(msg, reply); return true; }
   if (msg.type === "clickedFieldName") { reply(rightClicked ? fieldName(rightClicked, api) : ""); return undefined; }
+  // "Paste here" / a made-up answer write into the field the user right-clicked, not the last login field focused.
+  if (msg.type === "focusClickedField") { if (rightClicked) api.setFocused(rightClicked); reply(!!rightClicked); return undefined; }
   if (msg.type === "pickerStart") {
     close();
     startPicker(api, (field) => notify({ type: "fieldPicked", name: "", fieldType: "", ...field }));

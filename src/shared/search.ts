@@ -1,6 +1,10 @@
 // Vault search language: words, "quoted phrases", -exclusions and `qualifier:value` (title, username, url, ...).
 // Only the qualifiers below are special, so a query like `https://github` is still plain text.
 
+import type { VaultItem } from "./messages.ts";
+import { isInsecureUri } from "./uri-tools.ts";
+import { website } from "./url.ts";
+
 const FIELDS = ["title", "name", "username", "email", "url", "domain", "host", "folder", "type", "is"] as const;
 type Field = (typeof FIELDS)[number];
 
@@ -45,7 +49,10 @@ export function parseQuery(query: string): Clause[] {
     // An unknown "word:" prefix belongs to the text (a URL scheme, a time like 10:30, ...).
     const text = fold(field ? raw : `${m[2] ? `${m[2]}:` : ""}${raw}`);
     if (!text) continue;
-    out.push({ not: m[1] === "-", ...(field ? { field } : {}), value: text });
+    // A pasted address finds its site whatever the path: its host as domain:. "https://git" (no dot) is still being typed.
+    const pasted = !field && /^https?:\/\/[^/]+\.[^/]/.test(text) ? hostOf(text).replace(/^www\./, "") : "";
+    if (pasted) out.push({ not: m[1] === "-", field: "domain", value: pasted });
+    else out.push({ not: m[1] === "-", ...(field ? { field } : {}), value: text });
   }
   return out;
 }
@@ -91,3 +98,31 @@ export function byRelevance<T extends { name: string }>(items: T[], query: strin
     .toSorted((a, b) => a.r - b.r || a.at - b.at)
     .map((x) => x.item);
 }
+
+/** Ids of logins that share a site (host of the first website) and a username with another login: import leftovers. */
+export function duplicateIds(items: readonly { id: string; type: number; sub: string; uris: string[] }[]): Set<string> {
+  const byKey = new Map<string, string[]>();
+  for (const i of items) {
+    const host = i.type === 1 ? (i.uris.map(website).find(Boolean)?.hostname.replace(/^www\./, "") ?? "") : "";
+    if (!host) continue;
+    const key = `${host}\n${fold(i.sub)}`;
+    const ids = byKey.get(key);
+    if (ids) ids.push(i.id);
+    else byKey.set(key, [i.id]);
+  }
+  return new Set([...byKey.values()].filter((ids) => ids.length > 1).flat());
+}
+
+const YEAR_MS = 365 * 24 * 3600 * 1000;
+
+/** A login password not changed for over a year (never changed: counted from the item's creation). */
+export const passwordIsOld = (i: VaultItem): boolean => i.type === 1 && !i.noPassword && Date.now() - (i.passwordDate ?? i.creationDate ?? Date.now()) > YEAR_MS;
+
+/** What `is:` answers to from an item alone (the popup adds `duplicate`, which needs the whole list). */
+export const ITEM_FLAGS: Record<string, (i: VaultItem) => boolean> = {
+  favorite: (i) => i.favorite, reused: (i) => !!i.reused, weak: (i) => !!i.weak, totp: (i) => i.hasTotp, reprompt: (i) => !!i.reprompt,
+  passkey: (i) => !!i.hasPasskey, nopassword: (i) => !!i.noPassword, readonly: (i) => i.readOnly, insecure: (i) => i.uris.some(isInsecureUri),
+  expired: (i) => !!i.expired, old: passwordIsOld,
+};
+
+export const itemFlags = (i: VaultItem): string[] => Object.keys(ITEM_FLAGS).filter((f) => ITEM_FLAGS[f]?.(i));

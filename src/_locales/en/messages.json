@@ -497,6 +497,81 @@
   "copyCustomFieldName": {
     "message": "Copy custom field name"
   },
+  "errNoPasswordToChange": {
+    "message": "This login has no password and website to change"
+  },
+  "addPasskeyOnSite": {
+    "message": "Add a passkey on this site"
+  },
+  "errNoPasskeyPage": {
+    "message": "This site does not list a page for adding a passkey (/.well-known/passkey-endpoints)."
+  },
+  "changeOnSite": {
+    "message": "Change this password on the site"
+  },
+  "omniboxHint": {
+    "message": "Open the best matching login's website"
+  },
+  "omniboxLocked": {
+    "message": "Unlock Warren to search your logins"
+  },
+  "ctxSaveSelection": {
+    "message": "Save selection to Warren (recovery codes, notes)"
+  },
+  "savedFromPage": {
+    "message": "Saved from $P1$ on $P2$:",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "notesFor": {
+    "message": "$P1$ notes",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "selectionNotSaved": {
+    "message": "Not saved to Warren"
+  },
+  "selectionTooLong": {
+    "message": "Select less: up to $P1$ characters at a time",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "selectionSaved": {
+    "message": "Saved to Warren"
+  },
+  "ctxSecurityAnswer": {
+    "message": "Make up a security-question answer"
+  },
+  "securityAnswer": {
+    "message": "Security question"
+  },
+  "answerNotTyped": {
+    "message": "The answer could not be typed into the field: click the field, then try again. It is in the generator history."
+  },
+  "answerSaved": {
+    "message": "Answer saved to the login"
+  },
+  "answerInHistory": {
+    "message": "Answer kept in the generator history"
+  },
+  "ctxPaste": {
+    "message": "Paste here (for fields that block pasting)"
+  },
+  "ctxNewPassword": {
+    "message": "Copy a new password"
+  },
   "ctxAutofill": {
     "message": "Fill with Warren"
   },
@@ -1475,7 +1550,7 @@
     "message": "Pick a type"
   },
   "searchHint": {
-    "message": "Search names, usernames and websites. Use \"quotes\", -exclude, or title: username: domain: url: folder: type: is:. Press / to jump here. On a login in the list, Ctrl+C (⌘C) copies the password, with Shift the username, with Alt the code."
+    "message": "Search names, usernames and websites. Use \"quotes\", -exclude, or title: username: domain: url: folder: type: is: (weak, reused, old, duplicate, insecure, expired, passkey, totp, favorite). Paste an address to find its site. Press / to jump here. On a login in the list, Ctrl+C (⌘C) copies the password, with Shift the username, with Alt the code."
   },
   "searchShortcutHint": {
     "message": "Press / to jump here"
@@ -1972,7 +2047,7 @@
     "message": "This number does not pass the card checksum. Check for a typo."
   },
   "scanQrImage": {
-    "message": "Read the key from a QR image"
+    "message": "Read the key from the QR code on the page, or from an image"
   },
   "qrNotFound": {
     "message": "No QR code was found in that image."

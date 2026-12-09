@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { call } from "../../src/transport/http.ts";
 import { type Page } from "playwright-core";
-import { BASE, step, poll, apiSession, SITE, ctx, sw, page, fill, unlockIfLocked, rows } from "./harness.ts";
+import { BASE, step, poll, apiSession, SITE, ctx, sw, page, popupUrl, fill, unlockIfLocked, rows } from "./harness.ts";
 import { vaultUser } from "./vault.ts";
 import { loginPage, reopenPopup, fieldValues } from "./autofill.ts";
 
@@ -851,4 +851,102 @@ await step("default password manager: Chrome's own password saving off, then han
   assert.equal((await set(false)).ok, true);
   const off = await prefs();
   for (const k of ours) assert.equal(off[k].levelOfControl, "controllable_by_this_extension", k);
+});
+
+// ---------- context-menu tools and the guided password change, on a host of their own ----------
+// [::1]:8098 serves the pages below: no other login matches that host, and these logins match no other page.
+const TOOLS = "http://[::1]:8098";
+const CHANGE_FORM = `<form onsubmit="return false"><input id="cur" type="password" autocomplete="current-password"><input id="new" type="password" autocomplete="new-password"><input id="rep" type="password" autocomplete="new-password"><button>Change</button></form>`;
+const TOOLS_PAGE = `<form onsubmit="return false"><input id="a" autocomplete="username"><input id="b" type="password" autocomplete="new-password"></form>
+  <form><label>Mother maiden name <input id="c" name="answer1" onpaste="return false"></label></form>
+  <table id="t"><tr><td>8146 7652</td><td>2349 1830</td></tr><tr><td>5521 0093</td><td>7710 4426</td></tr></table>`;
+const toolSite = createServer((req, res) => {
+  const path = new URL(req.url!, TOOLS).pathname;
+  // Like github.com: the well-known address redirects to the site's own change page.
+  if (path === "/.well-known/change-password") return void res.writeHead(302, { location: "/settings/password" }).end();
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.end(`<!doctype html><title>Tools</title>${path === "/settings/password" ? CHANGE_FORM : TOOLS_PAGE}`);
+}).listen(8098, "::1");
+const toolsUser = await apiSession(vaultUser);
+await toolsUser.create({ type: 1, name: "Tools site", login: { username: "tool-user", password: "password", uris: [{ uri: `${TOOLS}/tools`, match: 3 }] } });
+toolsUser.done();
+const toolsLogin = async () => {
+  const s = await apiSession(vaultUser);
+  const c = (await s.ciphers()).find((x) => x.name === "Tools site" && !x.deletedDate);
+  s.done();
+  return c;
+};
+const toolsPage = await ctx.newPage();
+await toolsPage.goto(`${TOOLS}/tools`);
+const menu = (id: string, selectionText?: string) =>
+  sw.evaluate(async ([m, sel]) => {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    return (globalThis as any).warrenTest.onContextMenu({ menuItemId: m, frameId: 0, selectionText: sel }, tab);
+  }, [id, selectionText] as const);
+
+await step("context menu: Paste here writes the clipboard into the right-clicked field, not the last login field", async () => {
+  await page.evaluate(() => chrome.runtime.sendMessage({ type: "sync", force: true }));
+  await toolsPage.bringToFront();
+  await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: TOOLS });
+  await toolsPage.evaluate(() => navigator.clipboard.writeText("pasted-value"));
+  await toolsPage.click("#b"); // a login field: the page's last focused login field
+  await toolsPage.click("#t"); // a click outside closes its inline menu, as a user's does
+  await toolsPage.click("#c", { button: "right" });
+  await menu("warren-paste");
+  assert.deepEqual(await toolsPage.evaluate(() => ["b", "c"].map((i) => (document.getElementById(i) as HTMLInputElement).value)), ["", "pasted-value"]);
+});
+
+await step("context menu: a made-up security answer is typed and kept on the site's one login", async () => {
+  await toolsPage.fill("#c", "");
+  await toolsPage.click("#c", { button: "right" });
+  await menu("warren-security-answer");
+  const typed = await toolsPage.inputValue("#c");
+  assert.match(typed, /^\S+ \S+ \S+$/);
+  // Named like "Copy custom field name" names it: the box's unique id, so later fills find it.
+  await poll("answer saved", async () => (await toolsLogin())?.fields?.some((f: any) => f.name === "c" && f.value === typed && f.type === 1) === true);
+  // A second answer to the same box replaces the first: a fill uses the first field a box matches.
+  await toolsPage.click("#c", { button: "right" });
+  await menu("warren-security-answer");
+  const again = await toolsPage.inputValue("#c");
+  await poll("answer replaced", async () => {
+    const answers = ((await toolsLogin())?.fields ?? []).filter((f: any) => f.name === "c");
+    return answers.length === 1 && answers[0].value === again;
+  });
+});
+
+await step("context menu: selected recovery codes are saved to the login's notes, one box per code", async () => {
+  await toolsPage.evaluate(() => getSelection()!.selectAllChildren(document.getElementById("t")!));
+  // The menu's own selectionText has lost the line breaks; the page's selection still has them.
+  await menu("warren-save-selection", "8146 7652 2349 1830 5521 0093 7710 4426");
+  await poll("codes in notes", async () => ((await toolsLogin())?.notes ?? "").includes("- [ ] 8146 7652\n- [ ] 2349 1830\n- [ ] 5521 0093\n- [ ] 7710 4426"));
+});
+
+await step("guided password change: the site's change form gets the current and a new password; the bar updates the login", async () => {
+  await page.evaluate(() => chrome.runtime.sendMessage({ type: "sync", force: true }));
+  await toolsPage.bringToFront();
+  await page.goto(popupUrl);
+  await page.getByRole("searchbox").fill("Tools site");
+  await rows().first().click();
+  const opened = ctx.waitForEvent("page");
+  await page.getByRole("button", { name: "Change this password on the site" }).click();
+  const tab = await opened;
+  await tab.waitForURL(`${TOOLS}/settings/password`);
+  // New and confirm first, then the current password (read from the vault once the form is known to be there).
+  await tab.waitForFunction(() => ["new", "cur"].every((i) => (document.getElementById(i) as HTMLInputElement).value !== ""), undefined, { timeout: 10_000 });
+  const [cur, fresh, rep] = await tab.evaluate(() => ["cur", "new", "rep"].map((i) => (document.getElementById(i) as HTMLInputElement).value));
+  assert.equal(cur, "password");
+  assert.ok(fresh && fresh !== "password" && fresh === rep, "new and confirm hold one fresh password");
+  // Nothing is saved before the site took it.
+  assert.equal((await toolsLogin())?.login.password, "password");
+  await tab.getByRole("button", { name: "Change" }).click();
+  const bar = await frameOf(tab, "bar.html");
+  await bar.getByText("Update the saved password?").waitFor();
+  await bar.getByRole("button", { name: "Update" }).click();
+  await poll("password updated", async () => (await toolsLogin())?.login.password === fresh);
+  assert.equal((await toolsLogin())?.passwordHistory?.[0]?.password, "password");
+  await tab.close();
+  toolSite.close();
+  // The groups after this one work on the login page as the front tab, as they found it.
+  await toolsPage.close();
+  await loginPage.bringToFront();
 });

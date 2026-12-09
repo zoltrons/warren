@@ -150,6 +150,8 @@ const requestSchema = taggedUnion(
     vaultList: { passive: opt(bool) },
     sync: { force: bool },
     getItem: { id: str },
+    startPasswordChange: { id: str },
+    passkeyEnroll: { id: str },
     saveItem: saveItemSchema,
     moveToOrg: refine(obj({ id: str, organizationId: str, collectionIds }), (s) => {
       if (!s.collectionIds.length) throw new ValidationError("collectionIds: pick at least one collection");
@@ -275,6 +277,7 @@ const coreRequestSchema = taggedUnion(
     passkeyCreate: { input: passkeyCreateInput, itemId: opt(str) },
     writeClipboard: { text: str },
     clearClipboard: { hash: opt(str) },
+    readClipboard: {},
   },
   "unknown core op",
 );

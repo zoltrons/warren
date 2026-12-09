@@ -162,7 +162,16 @@ only if that key still gives the phrase the popup showed.
 Host permissions `https://*/*` and `http://*/*` are **required at install**, like the official
 extension: Vaultwarden's CORS only allows its own origin, so the server needs one; the content script,
 the inline menu and the save bar need every site; fills and the side panel's "On this site" use
-`chrome.scripting` and `tabs.query` URLs on any tab, so `activeTab` is not needed.
+`chrome.scripting` and `tabs.query` URLs on any tab. `activeTab` (no install warning) is there for one thing:
+`tabs.captureVisibleTab`, which host permissions do not cover, so the editor's QR button can read a two-step setup
+QR code off the page the user opened the popup on (`scanPageQr`, ui/vault-edit-parts.ts). The screenshot stays in
+the popup: decoded by the platform's BarcodeDetector and dropped.
+
+Well-known site pages (background/change-password.ts): "Change this password on the site" opens
+`/.well-known/change-password` and remembers the tab for 10 minutes (tab state `change`, no secret); a page there with
+`autocomplete="new-password"` boxes gets a generated password, `current-password` the login's, and the save bar's
+update waits for the submit. "Add a passkey on this site" fetches `/.well-known/passkey-endpoints` only on that click
+(no cookies, 16 KiB, redirects followed) and opens its `enroll` page only when it is on the login's own site.
 
 `privacy` is **optional**: requested inside the click on "Make Warren the default password
 manager" (it turns off the browser's own password saving and autofill through `chrome.privacy`) and

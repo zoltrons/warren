@@ -180,11 +180,16 @@ function intentOf(req: FillRequest): FillIntent {
  * Writes `value` into the field that has focus in one frame and nothing else (the inline menu's "New e-mail alias").
  * The collected page says which field is active; a password box is refused. `epoch`: lockEpoch() from before the value existed.
  */
-export async function fillActiveField(tabId: number, frameId: number, req: { origin: string; value: string; epoch: number }): Promise<FillResult> {
+/** Makes the field the user right-clicked in that frame the one fillActiveField writes; false when there is none. */
+export async function focusClickedField(tabId: number, frameId: number): Promise<boolean> {
+  return (await chrome.tabs.sendMessage(tabId, { type: "focusClickedField" }, { frameId }).catch(() => false)) === true;
+}
+
+export async function fillActiveField(tabId: number, frameId: number, req: { origin: string; value: string; epoch: number; password?: boolean }): Promise<FillResult> {
   const [collected] = await pageCall({ tabId, frameIds: [frameId] }, "collect", { origin: req.origin, mode: "FullPage" });
   if (!collected) return { filled: false };
   if (isResult(collected.result)) return collected.result;
-  const active = parsePageDetails(collected.result).fields.find((f) => f.isActive && f.type !== "password");
+  const active = parsePageDetails(collected.result).fields.find((f) => f.isActive && (req.password === true || f.type !== "password"));
   if (!active) return { filled: false, reason: "noFields" };
   const guard = () => assertEpoch(req.epoch);
   const execute: ExecuteFill = { origin: req.origin, ops: [{ fieldId: active.fieldId, value: req.value }], onlyEmpty: false };

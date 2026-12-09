@@ -109,8 +109,17 @@ function loginSummaryExtras(type: number, login: Json | undefined): Partial<Vaul
   return {
     ...(type === 1 && !s(login?.password) ? { noPassword: true } : {}),
     ...(jsonList(login?.fido2Credentials).length ? { hasPasskey: true } : {}),
+    ...(login?.passwordRevisionDate ? { passwordDate: parseTime(login.passwordRevisionDate) } : {}),
     ...(typeof autoLoad === "boolean" ? { autofillOnPageLoad: autoLoad } : {}),
   };
+}
+
+/** A card past the end of its expiry month (a card works through that month). */
+function cardExpired(card: Json | undefined): boolean {
+  const m = Number(s(card?.expMonth));
+  const y = Number(s(card?.expYear));
+  if (!(m >= 1 && m <= 12) || !(y > 0)) return false;
+  return new Date(y < 100 ? 2000 + y : y, m, 1).getTime() <= Date.now();
 }
 
 function summaryExtras(c: Json, type: number, login: Json | undefined): Partial<VaultItem> {
@@ -120,6 +129,7 @@ function summaryExtras(c: Json, type: number, login: Json | undefined): Partial<
     ...(Number(c.reprompt) === 1 ? { reprompt: true } : {}),
     ...(hidesPasswords(c) ? { hidesPassword: true } : {}),
     ...(type === 3 ? { brand: shownBrand(s(card?.brand), s(card?.number)) } : {}),
+    ...(type === 3 && cardExpired(card) ? { expired: true } : {}),
     ...(c.failed ? { failed: true } : {}),
   };
 }
@@ -148,7 +158,9 @@ const uriMatchNum = (u: Json): number | null => (typeof u.match === "number" ? u
 
 export function listVault(): VaultList | null {
   if (!store.ciphers) return null;
-  const version = commonWordsVersion();
+  // The month too: a card's expired flag turns on at a month's end, the list cached before it does not.
+  const now = new Date();
+  const version = `${commonWordsVersion()}:${now.getFullYear()}-${now.getMonth()}`;
   if (store.cachedList?.version === version) return store.cachedList.value;
   const uses = new Map<string, number>();
   const passwords = new Map<Json, string>();

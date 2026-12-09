@@ -22,7 +22,7 @@ export const store = {
   sends: new Map<string, Json>(),
   trash: new Map<string, Json>(),
   archive: new Map<string, Json>(),
-  cachedList: undefined as { version: number; value: VaultList } | undefined,
+  cachedList: undefined as { version: string; value: VaultList } | undefined,
   uriIndex: undefined as { defaultMatch: number; byBase: Map<string, Set<Json>>; always: Set<Json> } | undefined,
   passkeyIndex: undefined as Map<string, IndexedPasskey[]> | undefined,
   reportHashes: new Map<string, { hash: string; rev: string }>(),

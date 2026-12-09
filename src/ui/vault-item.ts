@@ -1,7 +1,7 @@
 // Item view: schema-driven field display, websites, custom fields, notes, history, attachments, actions.
 import { groupCardNumber, shownBrand } from "../shared/card.ts";
 import { linkedKey } from "../shared/linked-fields.ts";
-import { hasMarkup } from "../shared/markdown.ts";
+import { hasMarkup, toggleTask } from "../shared/markdown.ts";
 import { isInsecureUri, mainPage, toHttps } from "../shared/uri-tools.ts";
 import type { VaultItem } from "../shared/messages.ts";
 import { type Child, firstFile, h, isRecord, plural, send, t, UI_LOCALE, when } from "./dom.ts";
@@ -24,6 +24,7 @@ import {
   vaultAction,
 } from "./vault-item-parts.ts";
 import { fill } from "./vault-list.ts";
+import { siteActions } from "./vault-site-actions.ts";
 import { label, SCHEMA, type Spec, strength, TYPE_LABEL } from "./vault-schema.ts";
 import {
   actOnClick,
@@ -217,8 +218,12 @@ function statusBanner(inTrash: boolean, inArchive: boolean, summary: VaultItem |
   return null;
 }
 
-function notesSection(ctx: Ctx, notes: string): Child[] {
+function notesSection(ctx: Ctx, item: Json, editable: boolean, inTrash: boolean): Child[] {
+  const notes = str(item.notes);
   if (!notes) return [];
+  // A ticked box is saved at once, like a favorite star: no edit screen for a to-do list.
+  // Off while a save is on its way: a second tick would be built on the notes before it, and refused as stale.
+  const onToggle = editable && !inTrash && !st.busy ? (line: number) => void vaultAction(ctx, { type: "saveItem", item: { ...item, notes: toggleTask(notes, line) } }, "saved", false) : undefined;
   const formatted = notesFormatted();
   return [
     h(
@@ -227,7 +232,7 @@ function notesSection(ctx: Ctx, notes: string): Child[] {
       sectionTitle(t("notes")),
       hasMarkup(notes) ? h("button", { type: "button", class: "chip small", "aria-pressed": String(formatted), onclick: () => (localStorage.setItem(NOTES_KEY, formatted ? "0" : "1"), ctx.rerender()) }, t("formatNotes")) : null,
     ),
-    formatted ? renderMarkdown(notes) : h("div", { class: "notes" }, notes),
+    formatted ? renderMarkdown(notes, onToggle) : h("div", { class: "notes" }, notes),
   ];
 }
 
@@ -370,6 +375,7 @@ function loginMetaNodes(ctx: Ctx, item: Json, login: Json | undefined, summary: 
       ? h("div", { class: "notice warn" }, icon("error"), h("div", {}, plural("reusedNotice", reused)), h("button", { type: "button", class: "btn text small", onclick: () => ((st.folder = "reused"), open(ctx, { kind: "list" })) }, t("showReused")))
       : null,
     login?.passwordRevisionDate ? h("p", { class: "caption" }, t("passwordChanged", fmtDate(login.passwordRevisionDate))) : null,
+    ...siteActions(ctx, summary, uriEntries.map((u) => u.uri)),
     ...section(t("websites"), ...uriEntries.map(({ uri: u, match }, i) => uriRow(ctx, i, u, match, editable ? (to) => fixUri(u, to) : undefined))),
   ];
 }
@@ -421,7 +427,7 @@ export function itemView(ctx: Ctx, id: string): HTMLElement {
     ...loginMetaNodes(ctx, item, m.login, m.summary, m.editable),
     ...passwordTools(ctx, id, m.type === 1 ? str(m.data.password) : ""),
     ...section(t("customFields"), ...fields.map(customFieldRow(ctx, item, fields, m.type, m.editable))),
-    ...notesSection(ctx, str(item.notes)),
+    ...notesSection(ctx, item, m.editable, m.inTrash),
     ...historySection(ctx, jsonList(item.passwordHistory)),
     ...attachmentsSection(ctx, id, jsonList(item.attachments), m.editable && !m.inTrash),
     ...detailsSection(ctx, item),

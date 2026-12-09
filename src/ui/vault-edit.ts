@@ -13,6 +13,7 @@ import {
   buildItem,
   moveButtons,
   pickFromPage,
+  scanPageQr,
   scanQr,
   strengthMeter,
   uriEditor,
@@ -47,9 +48,23 @@ const openGenerator = (ctx: Ctx, field: GeneratorPick["field"]) => {
 };
 
 function qrScanButton(ctx: Ctx, d: EditDraft): HTMLElement {
+  // The QR on the open page first (a two-step setup screen); without one there, the file picker as before.
+  const pick = (e: Event) => {
+    if (!(e.currentTarget instanceof HTMLLabelElement) || !e.isTrusted) return;
+    const input = e.currentTarget.querySelector("input");
+    e.preventDefault();
+    // Bounded: the file picker opens only while the click still counts as the user's (about 5 s in Chromium).
+    const late = new Promise<undefined>((done) => setTimeout(done, 2000, undefined));
+    void Promise.race([scanPageQr().catch(() => undefined), late]).then((text) => {
+      if (!text) return input?.click();
+      d.data.totp = text;
+      st.error = undefined;
+      ctx.rerender();
+    });
+  };
   return h(
     "label",
-    { class: "icon-btn", title: t("scanQrImage") },
+    { class: "icon-btn", title: t("scanQrImage"), onclick: pick },
     icon("search"),
     h("span", { class: "sr-only" }, t("scanQrImage")),
     h("input", {

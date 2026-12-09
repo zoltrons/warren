@@ -1,6 +1,6 @@
 // Vault list item search, sort, rows, quick actions, and page fill / save helpers.
 import type { FillResult, PageLogin } from "../autofill/types.ts";
-import { type Clause, folded, matchesQuery, type Searchable } from "../shared/search.ts";
+import { type Clause, duplicateIds, folded, itemFlags, matchesQuery, type Searchable } from "../shared/search.ts";
 import type { VaultItem } from "../shared/messages.ts";
 import { type Child, h, type Props, send, t } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
@@ -49,9 +49,19 @@ export function searchable(i: VaultItem): Searchable {
   return s;
 }
 
+const dupeCache = new WeakMap<readonly VaultItem[], Set<string>>();
+
+function isDuplicate(i: VaultItem): boolean {
+  const items = st.list?.items;
+  if (!items) return false;
+  let ids = dupeCache.get(items);
+  if (!ids) dupeCache.set(items, (ids = duplicateIds(items)));
+  return ids.has(i.id);
+}
+
 export function searchFields(i: VaultItem): Searchable {
   const typeKey = TYPE_LABEL[i.type];
-  const flags = [i.favorite && "favorite", i.reused && "reused", i.weak && "weak", i.hasTotp && "totp", i.reprompt && "reprompt"].filter((f): f is string => !!f);
+  const flags = [...itemFlags(i), ...(isDuplicate(i) ? ["duplicate"] : [])];
   return {
     name: i.name,
     sub: i.sub,
@@ -242,11 +252,12 @@ function copyKeys(ctx: Ctx, i: VaultItem): Props {
   };
 }
 
-/** The status marks after a row's name (code, weak or reused, favorite), the same in every list section. */
+/** The status marks after a row's name (code, weak or reused, expired card, favorite), the same in every list section. */
 export function rowMarks(i: VaultItem): Child[] {
   return [
     i.hasTotp && !(iconMode() && i.type === 1) ? h("span", { class: "meta" }, icon("timer", t("oneTimeCode"))) : null,
     i.reused || i.weak ? h("span", { class: "meta warn" }, icon("error", t(i.reused ? "filterReused" : "filterWeak"))) : null,
+    i.expired ? h("span", { class: "meta warn" }, icon("calendar", t("expired"))) : null,
     i.favorite ? h("span", { class: "meta fav" }, icon("star", t("favorite"))) : null,
   ];
 }
@@ -256,7 +267,7 @@ export function rowLabel(i: VaultItem, name: string): string {
   let warn = "";
   if (i.reused) warn = t("filterReused");
   else if (i.weak) warn = t("filterWeak");
-  const marks = [i.sub, i.hasTotp ? t("oneTimeCode") : "", warn, i.favorite ? t("favorite") : ""];
+  const marks = [i.sub, i.hasTotp ? t("oneTimeCode") : "", warn, i.expired ? t("expired") : "", i.favorite ? t("favorite") : ""];
   return [t("showItem", name), ...marks.filter(Boolean)].join(", ");
 }
 

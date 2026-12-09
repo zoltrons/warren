@@ -32,3 +32,22 @@ export function normalizeServerUrl(input: string): string {
     throw new Error("Server URL must not contain credentials, a query or a fragment");
   return `${u.origin}${u.pathname.replace(/\/+$/, "")}`;
 }
+
+/** The change page may sit on another host of the site: accounts.example.com for example.com, or the reverse. */
+export const sameSite = (a: string, b: string): boolean => {
+  const [x, y] = [a, b].map((h) => h.toLowerCase().replace(/^www\./, ""));
+  return x === y || !!x?.endsWith(`.${y}`) || !!y?.endsWith(`.${x}`);
+};
+
+/** The `enroll` page of a /.well-known/passkey-endpoints document (W3C draft), if it is an https page of the same site. */
+/** The same host, www. aside. */
+export const sameHost = (a: string, b: string): boolean => a.toLowerCase().replace(/^www\./, "") === b.toLowerCase().replace(/^www\./, "");
+
+/** A saved website as an http(s) URL; Bitwarden allows a bare host ("github.com"), which means https. */
+export const website = (u: string): URL | undefined => httpUrl({ url: /^[a-z][\w+.-]*:/i.test(u) ? u : `https://${u}` });
+
+export function passkeyEnrollUrl(doc: unknown, host: string): string | undefined {
+  const raw: unknown = typeof doc === "object" && doc !== null ? Reflect.get(doc, "enroll") : undefined;
+  const url = typeof raw === "string" ? URL.parse(raw) : null;
+  return url?.protocol === "https:" && sameSite(url.hostname, host) ? url.href : undefined;
+}

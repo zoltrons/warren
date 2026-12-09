@@ -1,5 +1,6 @@
 // Shared vault UI building blocks: tiles, secret colorization, toast, copy, popover menu, layout primitives.
 import { clipboardDigest } from "../shared/digest.ts";
+import { website } from "../shared/url.ts";
 import { cardMark } from "./card-mark.ts";
 import { type Child, h, type Props, send, t, targetEl, whenNear } from "./dom.ts";
 import { cachedFavicon, type Favicon, loadFavicon } from "./favicon.ts";
@@ -13,14 +14,7 @@ export function hue(s: string): number {
 }
 
 /** An absolute http(s) URL for `u`, or undefined when it is not one. */
-export function webUrl(u: string): string | undefined {
-  try {
-    const url = new URL(/^[a-z][\w+.-]*:/i.test(u) ? u : `https://${u}`);
-    return url.protocol === "https:" || url.protocol === "http:" ? url.toString() : undefined;
-  } catch {
-    return undefined;
-  }
-}
+export const webUrl = (u: string): string | undefined => website(u)?.href;
 
 /** The server's icon service (`<server>/icons/<host>/icon.png`); unset when website icons are off. */
 export let iconBase: string | undefined;

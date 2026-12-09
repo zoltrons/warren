@@ -7,17 +7,22 @@ import { httpUrl } from "../shared/url.ts";
 import { UserError } from "./account.ts";
 import { msg } from "./errors.ts";
 import { coreCall } from "./core.ts";
-import { customFieldsOf, type FillRequest, fillInFrames, pageCall, parsePageLogin } from "./engine.ts";
+import { customFieldsOf, fillActiveField, type FillRequest, focusClickedField, fillInFrames, pageCall, parsePageLogin } from "./engine.ts";
 import { lockEpoch, touchAutoLock } from "./lock.ts";
 import { getLocal, getSession, getSettings, updateSession } from "./store.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
-import { copyToClipboard, ensureLoaded, isUnlocked, markUsed } from "./vault.ts";
-import { isBlocked, readPrivate } from "./private.ts";
+import { addGeneratorHistory, copyToClipboard, ensureLoaded, isUnlocked, markUsed } from "./vault.ts";
+import { generatorPrefs, isBlocked, readPrivate, withWordlist } from "./private.ts";
+import { saveSelection, securityAnswer } from "./recovery.ts";
 
 const CONTEXT_MENU_ID = "warren-autofill";
 export const AUTOFILL_COMMAND = "autofill-login";
 const COPY_FIELD_NAME_ID = "warren-copy-field-name";
 const MORE_ID = "warren-more";
+const NEW_PASSWORD_ID = "warren-new-password";
+const PASTE_ID = "warren-paste";
+const SAVE_SELECTION_ID = "warren-save-selection";
+const ANSWER_ID = "warren-security-answer";
 /** A shared sign-in domain can match hundreds of logins: the menu lists these many, the popup the rest. */
 const MAX_MENU_LOGINS = 20;
 
@@ -204,7 +209,21 @@ function rebuildContextMenu(items: VaultItem[], unlocked: boolean): void {
   if (items.length > MAX_MENU_LOGINS)
     chrome.contextMenus.create({ id: MORE_ID, parentId: CONTEXT_MENU_ID, title: chrome.i18n.getMessage("ctxMore", String(items.length - MAX_MENU_LOGINS)), contexts }, ignoreError);
   // A child turns the parent into a plain submenu, so a locked vault keeps the entry that opens the popup.
-  if (unlocked) chrome.contextMenus.create({ id: COPY_FIELD_NAME_ID, parentId: CONTEXT_MENU_ID, title: chrome.i18n.getMessage("copyCustomFieldName"), contexts }, ignoreError);
+  if (!unlocked) return;
+  chrome.contextMenus.create({ id: SAVE_SELECTION_ID, title: chrome.i18n.getMessage("ctxSaveSelection"), contexts: ["selection"] }, ignoreError);
+  chrome.contextMenus.create({ id: ANSWER_ID, parentId: CONTEXT_MENU_ID, title: chrome.i18n.getMessage("ctxSecurityAnswer"), contexts }, ignoreError);
+  chrome.contextMenus.create({ id: PASTE_ID, parentId: CONTEXT_MENU_ID, title: chrome.i18n.getMessage("ctxPaste"), contexts }, ignoreError);
+  chrome.contextMenus.create({ id: NEW_PASSWORD_ID, parentId: CONTEXT_MENU_ID, title: chrome.i18n.getMessage("ctxNewPassword"), contexts }, ignoreError);
+  chrome.contextMenus.create({ id: COPY_FIELD_NAME_ID, parentId: CONTEXT_MENU_ID, title: chrome.i18n.getMessage("copyCustomFieldName"), contexts }, ignoreError);
+}
+
+/** A password (or passphrase) from the user's generator settings onto the clipboard, kept in the generator history. */
+export async function copyNewPassword(): Promise<void> {
+  if (!(await isUnlocked())) return;
+  const { options } = await generatorPrefs();
+  const value = await coreCall<string>({ op: "generate", options: await withWordlist(options.type === "passphrase" ? options : { ...options, type: "password" }) });
+  await addGeneratorHistory(value);
+  await copyToClipboard(value);
 }
 
 async function syncActionIcon(unlocked: boolean): Promise<void> {
@@ -239,15 +258,59 @@ export function updateTabUi(): Promise<void> {
   return tabUi;
 }
 
+/** The context menu's tool entries (not a login): what each does with the tab, the clicked frame and the selection. */
+const MENU_TOOLS: Record<string, (tab: chrome.tabs.Tab | undefined, frameId: number, selected: string) => Promise<unknown>> = {
+  [COPY_FIELD_NAME_ID]: (tab, frameId) => copyFieldName(tab, frameId),
+  [NEW_PASSWORD_ID]: () => copyNewPassword(),
+  [PASTE_ID]: (tab, frameId) => pasteInto(tab, frameId),
+  [ANSWER_ID]: (tab, frameId) => answerFor(tab, frameId),
+  [SAVE_SELECTION_ID]: (tab, frameId, selected) => saveSelectionFrom(tab, frameId, selected),
+};
+
 /** Context menu: the parent entry fills the first match; a child entry fills that login. */
 export async function onContextMenu(info: chrome.contextMenus.OnClickData, tab?: chrome.tabs.Tab) {
   if (!(await getSettings()).contextMenu) return undefined;
   const id = String(info.menuItemId);
-  if (id === COPY_FIELD_NAME_ID) return copyFieldName(tab, info.frameId);
+  const tool = MENU_TOOLS[id];
+  if (tool) return tool(tab, info.frameId ?? 0, info.selectionText ?? "");
   if (id === MORE_ID) return chrome.action.openPopup().catch(() => undefined);
   if (id === CONTEXT_MENU_ID) return autofillFromGesture(tab);
   if (id.startsWith(`${CONTEXT_MENU_ID}:`)) return autofillFromGesture(tab, id.slice(CONTEXT_MENU_ID.length + 1));
   return undefined;
+}
+
+/**
+ * "Paste here" for forms that block pasting (a confirm-e-mail or confirm-password box): the clipboard's text is
+ * written into the right-clicked field through the fill executor, with the same origin and visibility checks.
+ */
+async function pasteInto(tab: chrome.tabs.Tab | undefined, frameId: number) {
+  const url = httpUrl(tab);
+  const epoch = lockEpoch(); // a lock from here on: nothing is pasted
+  if (tab?.id === undefined || !url || !(await isUnlocked())) return;
+  const value = (await coreCall<string>({ op: "readClipboard" })).slice(0, 4096);
+  if (value && (await focusClickedField(tab.id, frameId))) await fillActiveField(tab.id, frameId, { origin: url.origin, value, epoch, password: true });
+}
+
+async function answerFor(tab: chrome.tabs.Tab | undefined, frameId: number) {
+  const url = httpUrl(tab);
+  if (tab?.id === undefined || !url || !(await isUnlocked())) return;
+  await securityAnswer({ id: tab.id, url }, frameId, await matches(url)).catch((e: unknown) =>
+    chrome.notifications.create({ type: "basic", iconUrl: "icons/warren-128.png", title: msg("selectionNotSaved"), message: e instanceof Error ? e.message : String(e) }));
+}
+
+/** The selection with its line breaks, which the menu's selectionText turns into spaces (codes in a grid would split). */
+async function selectionOf(tabId: number, frameId: number, fallback: string): Promise<string> {
+  const [res] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, func: () => getSelection()?.toString() ?? "" }).catch(() => []);
+  return typeof res?.result === "string" && res.result.trim() ? res.result : fallback;
+}
+
+async function saveSelectionFrom(tab: chrome.tabs.Tab | undefined, frameId: number, selected: string) {
+  const url = httpUrl(tab);
+  if (tab?.id === undefined || !url || !(await isUnlocked())) return;
+  const text = await selectionOf(tab.id, frameId, selected);
+  // Nothing on screen shows a context-menu action failing: a notification says why (too long a note, offline, ...).
+  await saveSelection(url, text, await matches(url)).catch((e: unknown) =>
+    chrome.notifications.create({ type: "basic", iconUrl: "icons/warren-128.png", title: msg("selectionNotSaved"), message: e instanceof Error ? e.message : String(e) }));
 }
 
 /** What to call a custom field for the field the user right-clicked. The frame says, the user picked it. */

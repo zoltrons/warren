@@ -497,6 +497,81 @@
   "copyCustomFieldName": {
     "message": "Özel alan adını kopyala"
   },
+  "errNoPasswordToChange": {
+    "message": "Bu girişin değiştirilecek bir parolası ve web sitesi yok"
+  },
+  "addPasskeyOnSite": {
+    "message": "Bu sitede passkey ekle"
+  },
+  "errNoPasskeyPage": {
+    "message": "Bu site passkey eklemek için bir sayfa bildirmiyor (/.well-known/passkey-endpoints)."
+  },
+  "changeOnSite": {
+    "message": "Bu parolayı sitede değiştir"
+  },
+  "omniboxHint": {
+    "message": "En iyi eşleşen girişin sitesini aç"
+  },
+  "omniboxLocked": {
+    "message": "Girişlerinde aramak için Warren'ın kilidini aç"
+  },
+  "ctxSaveSelection": {
+    "message": "Seçimi Warren'a kaydet (kurtarma kodları, notlar)"
+  },
+  "savedFromPage": {
+    "message": "$P1$ sayfasından $P2$ tarihinde kaydedildi:",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "notesFor": {
+    "message": "$P1$ notları",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "selectionNotSaved": {
+    "message": "Warren'a kaydedilemedi"
+  },
+  "selectionTooLong": {
+    "message": "Daha az seçin: bir seferde en fazla $P1$ karakter",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "selectionSaved": {
+    "message": "Warren'a kaydedildi"
+  },
+  "ctxSecurityAnswer": {
+    "message": "Güvenlik sorusu için cevap uydur"
+  },
+  "securityAnswer": {
+    "message": "Güvenlik sorusu"
+  },
+  "answerNotTyped": {
+    "message": "Cevap alana yazılamadı: alana tıklayıp yeniden dene. Cevap üretici geçmişinde duruyor."
+  },
+  "answerSaved": {
+    "message": "Cevap girişe kaydedildi"
+  },
+  "answerInHistory": {
+    "message": "Cevap üretici geçmişinde saklandı"
+  },
+  "ctxPaste": {
+    "message": "Buraya yapıştır (yapıştırmayı engelleyen alanlar için)"
+  },
+  "ctxNewPassword": {
+    "message": "Yeni bir parola kopyala"
+  },
   "ctxAutofill": {
     "message": "Warren ile doldur"
   },
@@ -1475,7 +1550,7 @@
     "message": "Bir tür seç"
   },
   "searchHint": {
-    "message": "Adlarda, kullanıcı adlarında ve web sitelerinde ara. \"Tırnak\", -hariç ya da title: username: domain: url: folder: type: is: kullan. Buraya gelmek için / tuşuna bas. Listedeki bir girişte Ctrl+C (⌘C) parolayı, Shift ile kullanıcı adını, Alt ile kodu kopyalar."
+    "message": "Adlarda, kullanıcı adlarında ve web sitelerinde ara. \"Tırnak\", -hariç ya da title: username: domain: url: folder: type: is: (weak, reused, old, duplicate, insecure, expired, passkey, totp, favorite) kullan. Bir adres yapıştırırsan sitesini bulur. Buraya gelmek için / tuşuna bas. Listedeki bir girişte Ctrl+C (⌘C) parolayı, Shift ile kullanıcı adını, Alt ile kodu kopyalar."
   },
   "searchShortcutHint": {
     "message": "Buraya gelmek için / tuşuna bas"
@@ -1972,7 +2047,7 @@
     "message": "Bu numara kart sağlama denetiminden geçmiyor. Yazım hatası olup olmadığına bak."
   },
   "scanQrImage": {
-    "message": "Anahtarı bir QR görüntüsünden oku"
+    "message": "Anahtarı sayfadaki QR koddan ya da bir görüntüden oku"
   },
   "qrNotFound": {
     "message": "Bu görüntüde QR kod bulunamadı."
