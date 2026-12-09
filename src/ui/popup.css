@@ -894,8 +894,9 @@ a.row { text-decoration: none; color: var(--on-surface); }
 }
 .notice.banner strong { color: var(--on-surface); font-weight: 500; }
 .notice.banner > svg.i { margin-top: 1px; margin-inline: 7px; }
+.notice.banner > div { flex: 1; min-width: 0; }
 .notice.banner .caption { margin: 2px 0 8px; }
-.notice.banner .row-actions { justify-content: flex-start; }
+.notice.banner .row-actions { justify-content: flex-start; flex-wrap: wrap; }
 
 /* ---------- empty ---------- */
 
