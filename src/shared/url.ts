@@ -40,6 +40,9 @@ export const sameSite = (a: string, b: string): boolean => {
 };
 
 /** The `enroll` page of a /.well-known/passkey-endpoints document (W3C draft), if it is an https page of the same site. */
+/** The same host, www. aside. */
+export const sameHost = (a: string, b: string): boolean => a.toLowerCase().replace(/^www\./, "") === b.toLowerCase().replace(/^www\./, "");
+
 /** A saved website as an http(s) URL; Bitwarden allows a bare host ("github.com"), which means https. */
 export const website = (u: string): URL | undefined => httpUrl({ url: /^[a-z][\w+.-]*:/i.test(u) ? u : `https://${u}` });
 

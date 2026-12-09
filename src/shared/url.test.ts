@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { passkeyEnrollUrl, sameSite, website } from "./url.ts";
+import { passkeyEnrollUrl, sameHost, sameSite, website } from "./url.ts";
 
 test("a change page on another host of the same site counts; a look-alike does not", () => {
   assert.ok(sameSite("www.github.com", "github.com"));
@@ -25,4 +25,9 @@ test("a saved website: a bare host means https; other schemes are not websites",
   assert.equal(website("http://127.0.0.1:8080")?.href, "http://127.0.0.1:8080/");
   assert.equal(website("androidapp://com.example"), undefined);
   assert.equal(website("javascript:alert(1)"), undefined);
+});
+
+test("the same host, www. aside; another subdomain is not", () => {
+  assert.ok(sameHost("www.Example.com", "example.com"));
+  assert.ok(!sameHost("blog.example.com", "example.com"));
 });

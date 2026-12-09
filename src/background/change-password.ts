@@ -4,7 +4,7 @@
 // boxes and the login's current one into autocomplete="current-password". The user submits; the save bar's update
 // waits for that, so a password the site refuses never replaces the one that works.
 import type { VaultItem } from "../shared/messages.ts";
-import { httpUrl, passkeyEnrollUrl, sameSite, website } from "../shared/url.ts";
+import { httpUrl, passkeyEnrollUrl, sameHost, sameSite, website } from "../shared/url.ts";
 import { readBytes } from "../transport/http.ts";
 import { UserError, msg } from "./errors.ts";
 import { coreCall } from "./core.ts";
@@ -35,13 +35,30 @@ export async function startPasswordChange(id: string): Promise<null> {
   return null;
 }
 
+/**
+ * The pending change for this page, or undefined when it has expired or the page is not one to fill. The first page
+ * is where the site's own redirect sent the tab; later pages must be on that host or the login's, so a link to another
+ * subdomain (a user's blog on blog.example.com) never gets the current password.
+ */
+async function pendingFor(tabId: number, url: URL): Promise<{ itemId: string } | undefined> {
+  let pending = await getTabState("change", tabId);
+  if (!pending) return undefined;
+  if (Date.now() - pending.at > WINDOW_MS) {
+    await setTabState("change", tabId, undefined);
+    return undefined;
+  }
+  if (pending.landed === undefined && sameSite(url.hostname, pending.host)) {
+    pending = { ...pending, landed: url.hostname };
+    await setTabState("change", tabId, pending);
+  }
+  return sameHost(url.hostname, pending.host) || sameHost(url.hostname, pending.landed ?? "") ? pending : undefined;
+}
+
 /** On each finished load of a remembered tab: fills the change form once it is there, then forgets the tab. */
 export async function continuePasswordChange(tabId: number, tab: chrome.tabs.Tab): Promise<void> {
-  const pending = await getTabState("change", tabId);
-  if (!pending) return;
-  if (Date.now() - pending.at > WINDOW_MS) return setTabState("change", tabId, undefined);
   const url = httpUrl(tab);
-  if (!url || !sameSite(url.hostname, pending.host) || !(await isUnlocked())) return;
+  const pending = url && (await pendingFor(tabId, url));
+  if (!url || !pending || !(await isUnlocked())) return;
   const item = await changeableLogin(pending.itemId);
   const epoch = lockEpoch();
   const { options } = await generatorPrefs();
