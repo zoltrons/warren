@@ -1981,7 +1981,7 @@
     "message": "This number does not pass the card checksum. Check for a typo."
   },
   "scanQrImage": {
-    "message": "Read the key from a QR image"
+    "message": "Read the key from the QR code on the page, or from an image"
   },
   "qrNotFound": {
     "message": "No QR code was found in that image."

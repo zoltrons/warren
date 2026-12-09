@@ -1981,7 +1981,7 @@
     "message": "Bu numara kart sağlama denetiminden geçmiyor. Yazım hatası olup olmadığına bak."
   },
   "scanQrImage": {
-    "message": "Anahtarı bir QR görüntüsünden oku"
+    "message": "Anahtarı sayfadaki QR koddan ya da bir görüntüden oku"
   },
   "qrNotFound": {
     "message": "Bu görüntüde QR kod bulunamadı."

@@ -13,6 +13,7 @@ import {
   buildItem,
   moveButtons,
   pickFromPage,
+  scanPageQr,
   scanQr,
   strengthMeter,
   uriEditor,
@@ -47,9 +48,21 @@ const openGenerator = (ctx: Ctx, field: GeneratorPick["field"]) => {
 };
 
 function qrScanButton(ctx: Ctx, d: EditDraft): HTMLElement {
+  // The QR on the open page first (a two-step setup screen); without one there, the file picker as before.
+  const pick = (e: Event) => {
+    if (!(e.currentTarget instanceof HTMLLabelElement) || !e.isTrusted) return;
+    const input = e.currentTarget.querySelector("input");
+    e.preventDefault();
+    void scanPageQr().catch(() => undefined).then((text) => {
+      if (!text) return input?.click();
+      d.data.totp = text;
+      st.error = undefined;
+      ctx.rerender();
+    });
+  };
   return h(
     "label",
-    { class: "icon-btn", title: t("scanQrImage") },
+    { class: "icon-btn", title: t("scanQrImage"), onclick: pick },
     icon("search"),
     h("span", { class: "sr-only" }, t("scanQrImage")),
     h("input", {

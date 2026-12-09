@@ -276,6 +276,20 @@ export function barcodeDetector(): Detector | undefined {
   return host.BarcodeDetector;
 }
 
+/**
+ * The authenticator key from a QR code on the open page (a site's two-step setup screen), from a screenshot of the
+ * visible tab: no saving the QR as a file first. Needs `activeTab`, granted when the toolbar button opened the popup.
+ */
+export async function scanPageQr(): Promise<string | undefined> {
+  const Reader = barcodeDetector();
+  const shot = Reader && (await chrome.tabs.captureVisibleTab({ format: "png" }).catch(() => undefined));
+  if (!Reader || !shot) return undefined;
+  const img = new Image();
+  img.src = shot;
+  await img.decode();
+  return (await new Reader({ formats: ["qr_code"] }).detect(img)).map((c) => c.rawValue).find((v) => v.startsWith("otpauth://"));
+}
+
 export async function scanQr(file: File): Promise<string | undefined> {
   const Reader = barcodeDetector();
   if (!Reader) return undefined;
