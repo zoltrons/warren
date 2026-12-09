@@ -13,6 +13,10 @@ on 2026-10-29, unless marked otherwise.
 * `GET /api/config` → `version: "2026.6.0"` (the Bitwarden-server level Vaultwarden claims),
   `server.name: "Vaultwarden"`, `settings.disableUserRegistration`, `featureStates{...}`.
   Use `version` for capability gating (e.g. cipher key encryption needs ≥ 2024.2.0).
+* `featureStates["p384-passkeys"]` (#8068, `EXPERIMENTAL_CLIENT_FEATURE_FLAGS`): new passkeys are ES384 (P-384) on
+  sites that accept it. Read fresh at each create whose site offers ES384 (`withChosenAlg`, `background/passkey-rp.ts`),
+  for an automatic upgrade only once Warren would make it (no gesture: a page must not trigger requests at will);
+  an unreachable server means ES256. P-384 passkeys are used for sign-in with or without the flag, as upstream.
 
 ## Headers
 

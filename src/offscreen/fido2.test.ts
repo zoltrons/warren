@@ -1,6 +1,6 @@
 import "../shared/uint8-polyfill.ts"; // Node 24 in CI
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Psl } from "../autofill/match.ts";
@@ -120,4 +120,21 @@ test("passkeys: uppercase stored rpId hashes lowercase rpId in assertion authDat
   const got = await sign({ ...fido2Credential, rpId: "EXAMPLE.COM" }, "https://example.com", "Y2hhbGxlbmdl", true);
   const auth = Buffer.from(got.authenticatorData, "base64url");
   assert.ok(auth.subarray(0, 32).equals(createHash("sha256").update("example.com").digest()));
+});
+
+test("passkeys: an ES384 create makes a P-384 key (stored as Bitwarden clients store it) that signs", async () => {
+  const input = { origin: "https://example.com", rpId: "example.com", rpName: "E", challenge: "Yw", user: { id: "dQ", name: "u", displayName: "U" }, discoverable: true, uv: true, p384: true };
+  const made = await createCredential(input);
+  assert.equal(made.fido2Credential.keyCurve, "P-384");
+  assert.equal(made.response.publicKeyAlgorithm, -35);
+  // authData: rpIdHash 32 | flags 1 | counter 4 | AAGUID 16 | idLen 2 | id | COSE key: {1: 2, 3: -35, -1: 2, -2: x(48), -3: y(48)}
+  const data = Buffer.from(String(made.response.authenticatorData), "base64url");
+  const cose = data.subarray(55 + data.readUInt16BE(53));
+  assert.ok(cose.includes(Buffer.from([0x03, 0x38, 0x22])), "alg -35");
+  assert.ok(cose.includes(Buffer.from([0x20, 0x02])), "crv P-384");
+  assert.equal(cose.length, 1 + 2 + 3 + 2 + 2 * (1 + 2 + 48), "x and y are 48 bytes each");
+  const got = await sign(made.fido2Credential, input.origin, "Yw", true);
+  const signed = Buffer.concat([Buffer.from(got.authenticatorData, "base64url"), createHash("sha256").update(Buffer.from(got.clientDataJSON, "base64url")).digest()]);
+  const key = createPublicKey({ key: Buffer.from(String(made.response.publicKey), "base64url"), format: "der", type: "spki" });
+  assert.ok(verify("sha384", signed, key, Buffer.from(got.signature, "base64url")));
 });

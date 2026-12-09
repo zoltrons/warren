@@ -317,7 +317,7 @@ the TLS proxy the server admin runs (rule 8), which Warren cannot see or check.
    halves them, so they stay safe. No new 128-bit keys.
 6. **No new classical-only public-key cryptography.** New key exchange or encryption is hybrid (X25519 + ML-KEM-768,
    FIPS 203) or pure ML-KEM. New signatures are hybrid with ML-DSA (FIPS 204), or pure ML-DSA. RSA-2048 (organization
-   and sharing keys, log in with device) and ES256 (passkeys) remain only because the protocol and relying parties
+   and sharing keys, log in with device) and ES256/ES384 (passkeys) remain only because the protocol and relying parties
    require them.
 7. **Post-quantum comes through `bitwarden-crypto`, never a scheme of our own.** A private format would cut Warren off
    from Vaultwarden and the other clients. When upstream ships post-quantum account keys (V2 accounts, COSE keys;
@@ -327,8 +327,8 @@ the TLS proxy the server admin runs (rule 8), which Warren cannot see or check.
    offers it by default. Plain http is allowed only on loopback (invariant 7).
 9. **No hand-rolled primitives.** Use `bitwarden-crypto` and RustCrypto crates inside `crates/core-wasm`. WebCrypto
    is used for hashes that involve no key, and for one thing more: passkeys' ES256 (P-256) keys are made, imported
-   and used for signing with WebCrypto in the crypto worker (`src/offscreen/fido2.ts`), and never leave it
-   (invariant 11).
+   and used for signing with WebCrypto in the crypto worker (`src/offscreen/fido2.ts`), as are ES384 (P-384) keys (made
+   only when the server turns on `p384-passkeys` and the site accepts ES384), and never leave it (invariant 11).
 
 ## OWASP Cheat Sheet Series
 

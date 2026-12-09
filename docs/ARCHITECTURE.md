@@ -196,7 +196,7 @@ Other content scripts are registered at runtime (`chrome.scripting.registerConte
   raced against the browser's native UI, and while such a request waits the inline menu offers
   "Sign in with passkey" (the request is continued, not restarted). The origin comes from
   `port.sender.origin`, the RP ID is checked against it (with the PSL) in the worker, and keys are
-  signed there (WebCrypto ES256). Closing the window or "use another device" hands the call back to
+  signed there (WebCrypto ES256, or ES384 for a P-384 passkey: made when the server turns on `p384-passkeys`). Closing the window or "use another device" hands the call back to
   the browser; an `AbortSignal` from the page drops the pending request.
 * **SSO**: `sso-callback.js` is registered for `<server>/sso-connector.html*` only while a login is in
   progress and reports `sender.url` (code + state) back; the SW checks the state and the PKCE verifier.

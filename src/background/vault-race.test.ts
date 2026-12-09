@@ -20,6 +20,8 @@ const area = (data: Record<string, unknown>) => ({
 let offscreen = true;
 /** Worker ops as they arrive; ops the test holds back (until the promise settles) or answers differently. */
 const ops: string[] = [];
+/** The last request of each op, as the worker got it. */
+const lastReq: Record<string, { input?: Record<string, unknown> }> = {};
 const hold: Record<string, Promise<unknown>> = {};
 const reply: Record<string, unknown> = {};
 /** Ops the worker refuses. */
@@ -44,8 +46,9 @@ let windowUrl = "";
     id: "warren",
     getURL: (path: string) => `chrome-extension://warren/${path}`,
     // The crypto worker, scripted: one login with a passkey, replaced by a new one.
-    sendMessage: async ({ req }: { req: { op: string; ids?: string[] } }) => {
+    sendMessage: async ({ req }: { req: { op: string; ids?: string[]; input?: Record<string, unknown> } }) => {
       ops.push(req.op);
+      lastReq[req.op] = req;
       await hold[req.op];
       if (fail.has(req.op)) return { ok: false, error: "refused" };
       if (req.op in reply) return { ok: true, value: reply[req.op] };
@@ -97,6 +100,8 @@ const { coreAlive, coreCall } = await import("./core.ts");
 const { lockNow } = await import("./lock.ts");
 const { ApiError } = await import("../transport/http.ts");
 const { onPasskeyPort, passkeyDecision, rememberFill } = await import("./passkey.ts");
+const { curveInput, withChosenAlg } = await import("./passkey-rp.ts");
+const { setTabState } = await import("./store.ts");
 
 test("a save a lock overtook while the account and token were read is never sent", async () => {
   const saving = putCipher({ name: "2.enc" });
@@ -136,7 +141,7 @@ test("a replacing passkey save without an answer puts the old passkey back once 
     disconnect: () => undefined,
   } as unknown as chrome.runtime.Port);
   const user = { id: "dQ", name: "u", displayName: "u" };
-  listeners[0]!({ kind: "create", options: { rpName: "a", user, challenge: "Y2hhbGxlbmdl", exclude: [], discoverable: true, userVerification: "discouraged" } });
+  listeners[0]!({ kind: "create", options: { rpName: "a", user, challenge: "Y2hhbGxlbmdl", exclude: [], discoverable: true, algs: [-7], userVerification: "discouraged" } });
   for (let i = 0; i < 200 && !windowUrl; i++) await new Promise((r) => setTimeout(r, 5));
   const id = new URL(windowUrl, "chrome-extension://warren/").searchParams.get("passkey")!;
 
@@ -264,7 +269,7 @@ test("a passkey a lock overtook while the worker made it is never saved", async 
     disconnect: () => undefined,
   } as unknown as chrome.runtime.Port);
   const user = { id: "dQ", name: "u", displayName: "u" };
-  listeners[0]!({ kind: "create", options: { rpName: "a", user, challenge: "Y2hhbGxlbmdl", exclude: [], discoverable: true, userVerification: "discouraged" } });
+  listeners[0]!({ kind: "create", options: { rpName: "a", user, challenge: "Y2hhbGxlbmdl", exclude: [], discoverable: true, algs: [-7], userVerification: "discouraged" } });
   for (let i = 0; i < 200 && !windowUrl; i++) await new Promise((r) => setTimeout(r, 5));
   const id = new URL(windowUrl, "chrome-extension://warren/").searchParams.get("passkey")!;
 
@@ -297,7 +302,7 @@ test("a passkey call the page aborts before it is registered opens no window and
     return { posted, on };
   };
   const user = { id: "dQ", name: "u", displayName: "u" };
-  const call = { kind: "create", options: { rpName: "a", user, challenge: "Y2hhbGxlbmdl", exclude: [], discoverable: true, userVerification: "discouraged" } };
+  const call = { kind: "create", options: { rpName: "a", user, challenge: "Y2hhbGxlbmdl", exclude: [], discoverable: true, algs: [-7], userVerification: "discouraged" } };
   windowUrl = "";
   const first = port();
   first.on.message!(call);
@@ -338,7 +343,7 @@ test("two conditional creates at once after one fill make one passkey", async ()
   unlock();
   await rememberFill(3, "https://a.test", "item-1");
   ops.length = 0;
-  const call = { kind: "create", conditional: true, options: { rpName: "a", user: { id: "dQ", name: "u", displayName: "u" }, challenge: "Y2hhbGxlbmdl", exclude: [], discoverable: true, userVerification: "preferred" } };
+  const call = { kind: "create", conditional: true, options: { rpName: "a", user: { id: "dQ", name: "u", displayName: "u" }, challenge: "Y2hhbGxlbmdl", exclude: [], discoverable: true, algs: [-7], userVerification: "preferred" } };
   const [a, b] = [pagePort(3), pagePort(3)];
   a.send(call);
   b.send(call);
@@ -481,6 +486,65 @@ test("ensureLoaded reloads the vault after the offscreen document is replaced wi
   delete reply.vaultLoaded;
   assert.ok(ops.includes("loadVault"), "ensureLoaded must reload the cached vault into the new offscreen document");
   session.session = before;
+});
+
+test("a new passkey is ES384 only when the site accepts it and the server turned on p384-passkeys", async () => {
+  const create = (algs: (-7 | -35)[]) =>
+    ({ kind: "create", options: { rpName: "a", user: { id: "dQ", name: "u", displayName: "u" }, challenge: "Yw", exclude: [], discoverable: true, userVerification: "preferred", algs } }) as const;
+  const chosen = async (algs: (-7 | -35)[], config?: unknown) => {
+    const r = withChosenAlg(create(algs));
+    if (config !== undefined) await answer("/api/config", config);
+    return (await r)?.options.algs;
+  };
+  const sentBefore = sent.length;
+  assert.deepEqual(await chosen([-7]), [-7]);
+  assert.equal(sent.length, sentBefore, "no ES384 offered: the server is not asked");
+  assert.deepEqual(await chosen([-7, -35], { featureStates: { "p384-passkeys": true } }), [-35]);
+  assert.deepEqual(await chosen([-35, -7], { featureStates: {} }), [-7]);
+  assert.deepEqual(await chosen([-7, -35], new Error("offline")), [-7]);
+  assert.equal(await chosen([-35], { featureStates: { "p384-passkeys": false } }), undefined, "ES384 only, flag off: the browser's");
+  assert.deepEqual(curveInput(create([-35])), { p384: true });
+  assert.deepEqual(curveInput(create([-7])), {});
+});
+
+const upgradeCall = (algs: (-7 | -35)[]) => ({
+  kind: "create", conditional: true,
+  options: { rpName: "a", user: { id: "dQ", name: "u", displayName: "u" }, challenge: "Y2hhbGxlbmdl", exclude: [], discoverable: true, userVerification: "preferred", algs },
+});
+
+test("a conditional create Warren would refuse asks the server nothing, however often a page sends it", async () => {
+  unlock();
+  await setTabState("filled", 6, undefined);
+  const before = sent.length;
+  const pages = Array.from({ length: 5 }, () => pagePort(6));
+  for (const p of pages) p.send(upgradeCall([-35]));
+  const answered = () => pages.filter((p) => p.posted.length).length;
+  for (let i = 0; i < 200 && answered() < 5; i++) await new Promise((r) => setTimeout(r, 5));
+  assert.equal(answered(), 5, "every call answered");
+  assert.deepEqual(sent.slice(before).map((r) => r.path), [], "no /api/config (or any) request");
+});
+
+test("an automatic upgrade on a site that accepts ES384 makes a P-384 passkey when the flag is on", async () => {
+  unlock();
+  await rememberFill(7, "https://a.test", "item-1");
+  delete lastReq.passkeyCreate;
+  pagePort(7).send(upgradeCall([-7, -35]));
+  await answer("/api/config", { featureStates: { "p384-passkeys": true } });
+  for (let i = 0; i < 200 && !lastReq.passkeyCreate; i++) await new Promise((r) => setTimeout(r, 5));
+  assert.equal(lastReq.passkeyCreate?.input?.p384, true);
+});
+
+test("a passkey made in the approval window is P-384 when the site accepts ES384 and the flag is on", async () => {
+  unlock();
+  windowUrl = "";
+  delete lastReq.passkeyCreate;
+  pagePort(8).send({ ...upgradeCall([-35]), conditional: false });
+  await answer("/api/config", { featureStates: { "p384-passkeys": true } });
+  for (let i = 0; i < 200 && !windowUrl; i++) await new Promise((r) => setTimeout(r, 5));
+  const id = new URL(windowUrl, "chrome-extension://warren/").searchParams.get("passkey")!;
+  void passkeyDecision(id, "use").catch(() => undefined); // its save is left unanswered: only the worker's input matters
+  for (let i = 0; i < 200 && !lastReq.passkeyCreate; i++) await new Promise((r) => setTimeout(r, 5));
+  assert.equal(lastReq.passkeyCreate?.input?.p384, true);
 });
 
 // Last: it logs the account out.

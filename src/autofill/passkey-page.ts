@@ -1,9 +1,9 @@
-// Page (MAIN world) shim, registered on every secure origin (https, localhost). Routes ES256
+// Page (MAIN world) shim, registered on every secure origin (https, localhost). Routes ES256/ES384
 // public-key navigator.credentials.create/get calls to Warren through the isolated relay
 // (passkey-relay.ts) and falls back to the browser's own handling whenever Warren declines.
 // Conditional mediation (passkey autofill) is raced against the browser's native conditional UI:
 // whichever answers first wins, and Warren's side also drives the inline menu entry.
-// Not handled (browser handles them): non-ES256 algorithms.
+// Not handled (browser handles them): a create that accepts neither ES256 nor ES384.
 
 type Result =
   | { credential: Record<string, unknown> }
@@ -167,10 +167,16 @@ function validGetPk(pk: unknown): pk is PublicKeyCredentialRequestOptions {
   return isRecord(pk) && Boolean(pk.challenge);
 }
 
-/** WebAuthn L3 §5.4: an empty pubKeyCredParams list defaults to ES256 (-7) and RS256 (-257). */
-function supportsEs256(pk: PublicKeyCredentialCreationOptions): boolean {
+/**
+ * The algorithms Warren can make that the site accepts, in the site's order: ES256 (-7), ES384 (-35; the service
+ * worker uses it only when the server turned on `p384-passkeys`). WebAuthn L3 §5.4: an empty pubKeyCredParams list
+ * defaults to ES256 and RS256.
+ */
+function warrenAlgs(pk: PublicKeyCredentialCreationOptions): (-7 | -35)[] {
   const params: unknown = Reflect.get(pk, "pubKeyCredParams");
-  return !Array.isArray(params) || params.length === 0 || pk.pubKeyCredParams.some((p) => p.alg === -7);
+  if (!Array.isArray(params) || params.length === 0) return [-7];
+  const algs = pk.pubKeyCredParams.map((p) => p.alg).filter((a): a is -7 | -35 => a === -7 || a === -35);
+  return [...new Set(algs)];
 }
 
 /** Every allowed credential lives on a hardware security key (USB, NFC, BLE): Warren holds none of them. */
@@ -180,6 +186,19 @@ function securityKeysOnly(pk: PublicKeyCredentialRequestOptions): boolean {
     Boolean(pk.allowCredentials?.length) &&
     (pk.allowCredentials ?? []).every((x) => x.transports?.length && !x.transports.includes("internal") && !x.transports.includes("hybrid"))
   );
+}
+
+function createOptions(pk: PublicKeyCredentialCreationOptions, algs: (-7 | -35)[]) {
+  return {
+    rpId: pk.rp.id,
+    rpName: pk.rp.name,
+    user: { id: b64u(pk.user.id), name: pk.user.name, displayName: pk.user.displayName },
+    challenge: b64u(pk.challenge),
+    exclude: (pk.excludeCredentials ?? []).map((x) => b64u(x.id)),
+    discoverable: pk.authenticatorSelection?.residentKey !== "discouraged",
+    userVerification: pk.authenticatorSelection?.userVerification ?? "preferred",
+    algs,
+  };
 }
 
 function patchCapabilityGetters(): void {
@@ -329,21 +348,9 @@ function init(): void {
     // right after it filled that sign-in, and otherwise refuses, as WebAuthn has it.
     const conditional = mediationOf(opts) === "conditional";
     // An unfocused document is the browser's to refuse: it must not open (and focus) our window.
-    if (!validCreatePk(pk) || !supportsEs256(pk) || hintsSecurityKeyOnly(pk) || (!conditional && !document.hasFocus())) return create(opts);
-    return settle(
-      "create",
-      {
-        rpId: pk.rp.id,
-        rpName: pk.rp.name,
-        user: { id: b64u(pk.user.id), name: pk.user.name, displayName: pk.user.displayName },
-        challenge: b64u(pk.challenge),
-        exclude: (pk.excludeCredentials ?? []).map((x) => b64u(x.id)),
-        discoverable: pk.authenticatorSelection?.residentKey !== "discouraged",
-        userVerification: pk.authenticatorSelection?.userVerification ?? "preferred",
-      },
-      () => create(opts),
-      { signal: opts?.signal, conditional },
-    );
+    const algs = validCreatePk(pk) && !hintsSecurityKeyOnly(pk) ? warrenAlgs(pk) : [];
+    if (!validCreatePk(pk) || !algs.length || (!conditional && !document.hasFocus())) return create(opts);
+    return settle("create", createOptions(pk, algs), () => create(opts), { signal: opts?.signal, conditional });
   };
 
   const getHook = (opts?: CredentialRequestOptions) => {

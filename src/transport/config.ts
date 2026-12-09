@@ -10,6 +10,13 @@ interface ServerInfo {
   name: string;
 }
 
+/** A client feature flag the server turns on in /api/config `featureStates` (Vaultwarden EXPERIMENTAL_CLIENT_FEATURE_FLAGS). */
+export async function featureFlag(base: string, name: string): Promise<boolean> {
+  const c: unknown = await call(base, "GET", "/api/config");
+  const states: unknown = c && typeof c === "object" ? Reflect.get(c, "featureStates") : undefined;
+  return Boolean(states && typeof states === "object" && Reflect.get(states, name) === true);
+}
+
 export async function getServerInfo(base: string): Promise<ServerInfo> {
   const c = parse(configResponse, await call(base, "GET", "/api/config"));
   return { version: c.version, name: c.server?.name ?? "Vaultwarden" };

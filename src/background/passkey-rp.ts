@@ -2,13 +2,14 @@
 import { asObject } from "../shared/validate.ts";
 import type { PasskeyCall, PasskeyCandidate, PasskeyResult, VaultItem } from "../shared/messages.ts";
 import { readBytes } from "../transport/http.ts";
+import { featureFlag } from "../transport/config.ts";
 import { Psl } from "../autofill/match.ts";
 import { checkRpId, checkRorRpId } from "../offscreen/fido2.ts";
 import { coreCall } from "./core.ts";
 import { assertEpoch, lockEpoch } from "./lock.ts";
 import { isBlocked } from "./private.ts";
 import { repromptPending } from "./reprompt.ts";
-import { getTabState, setTabState } from "./store.ts";
+import { getLocal, getTabState, setTabState } from "./store.ts";
 import { ensureLoaded, isUnlocked, putCipher } from "./vault.ts";
 
 export interface RpScope {
@@ -173,6 +174,24 @@ export function renamedTooOften(tabId: number, rpId: string): boolean {
   return ++w.n > RENAMES_PER_WINDOW;
 }
 
+type CreateCall = Extract<PasskeyCall, { kind: "create" }>;
+
+/**
+ * The algorithm of a new passkey, as the official clients choose it: ES384 (P-384) when the site accepts it and the
+ * server turned on `p384-passkeys`, else ES256. The call comes back with `algs` narrowed to that one; undefined when
+ * the site accepts only ES384 and the flag is off (the browser's to handle). The flag is asked only then, fresh.
+ */
+export async function withChosenAlg(call: CreateCall): Promise<CreateCall | undefined> {
+  const { algs } = call.options;
+  const server = algs.includes(-35) ? await getLocal("server") : undefined;
+  const p384 = server ? await featureFlag(server.url, "p384-passkeys").catch(() => false) : false;
+  const alg = p384 ? -35 : algs.find((a) => a === -7);
+  return alg ? { ...call, options: { ...call.options, algs: [alg] } } : undefined;
+}
+
+/** passkeyCreate's curve for a call withChosenAlg narrowed. */
+export const curveInput = (call: CreateCall): { p384?: true } => (call.options.algs[0] === -35 ? { p384: true } : {});
+
 /** How long after the user had Warren fill a login a site may upgrade it to a passkey without asking (conditional create). */
 const UPGRADE_WINDOW_MS = 5 * 60_000;
 /** Tabs with a conditional create in flight: a second one at the same moment must not pass the `filled` check too. */
@@ -205,11 +224,13 @@ export async function conditionalCreate(call: Extract<PasskeyCall, { kind: "crea
   try {
     const epoch = lockEpoch();
     const item = await eligibleUpgradeItem(call, origin, rpId, tabId);
-    if (!item) return refuse;
+    // The server is asked for the flag only now: a page cannot make a refused upgrade send a request.
+    const chosen = item && (await withChosenAlg(call));
+    if (!item || !chosen) return refuse;
     const o = call.options;
     const r = await coreCall<{ cipher: Record<string, unknown>; response: Record<string, unknown> }>({
       op: "passkeyCreate",
-      input: { origin, rpId, rpName: o.rpName, challenge: o.challenge, user: o.user, discoverable: o.discoverable, uv: false, up: false },
+      input: { origin, rpId, rpName: o.rpName, challenge: o.challenge, user: o.user, discoverable: o.discoverable, uv: false, up: false, ...curveInput(chosen) },
       itemId: item.id,
     });
     await putCipher(r.cipher, () => assertEpoch(epoch));

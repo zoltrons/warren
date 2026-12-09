@@ -23,7 +23,7 @@ import { getLocal, getSettings, getTabState, setTabState } from "./store.ts";
 import { isBlocked } from "./private.ts";
 import { ensureLoaded, isUnlocked, putCipher, requireUnlocked, sync } from "./vault.ts";
 import {
-  candidates, conditionalCreate, handleDetailsSignal, NOT_ALLOWED, passkeyError, resolveRpId, type RpScope,
+  candidates, conditionalCreate, curveInput, handleDetailsSignal, NOT_ALLOWED, passkeyError, resolveRpId, type RpScope, withChosenAlg,
 } from "./passkey-rp.ts";
 
 export { parseRelatedOrigins, publicSuffixes } from "./passkey-rp.ts";
@@ -201,12 +201,17 @@ async function handlePasskeyCall(ctx: PortContext, call: PasskeyCall): Promise<v
   if (seq.stale()) return bail(passkeyError("AbortError", "This passkey request was replaced by a newer one"));
   const rp: RpScope = { rpId, origin: ctx.origin, ...(rpRes.relatedOrigin ? { relatedOrigin: true } : {}) };
   if (call.kind === "details") return ctx.reply(await handleDetailsSignal(call, ctx.tabId, rp));
-  if (call.kind === "create" && call.conditional) {
-    // WebAuthn: a conditional create from a cross-origin frame is NotAllowedError.
-    return ctx.reply(ctx.topOrigin || rp.relatedOrigin ? passkeyError("NotAllowedError", NOT_ALLOWED) : await conditionalCreate(call, ctx.origin, rpId, ctx.tabId));
-  }
-  await activatePending(ctx, call, rp, seq.clear);
+  if (call.kind === "get") return activatePending(ctx, call, rp, seq.clear);
+  if (call.conditional) return ctx.reply(await upgrade(ctx, call, rp));
+  // A modal create came with a user gesture (passkey-relay.ts), so a page cannot repeat the server request at will.
+  const chosen = await withChosenAlg(call);
+  if (!chosen) return bail({ fallback: true });
+  await activatePending(ctx, chosen, rp, seq.clear);
 }
+
+/** WebAuthn: a conditional create from a cross-origin frame is NotAllowedError. */
+const upgrade = async (ctx: PortContext, call: Extract<PasskeyCall, { kind: "create" }>, rp: RpScope): Promise<PasskeyResult> =>
+  ctx.topOrigin || rp.relatedOrigin ? passkeyError("NotAllowedError", NOT_ALLOWED) : conditionalCreate(call, ctx.origin, rp.rpId, ctx.tabId);
 
 function validPortSender(sender: chrome.runtime.MessageSender | undefined): { tabId: number; frameId: number; origin: string; topOrigin: string } | undefined {
   if (!sender || sender.id !== chrome.runtime.id || sender.frameId === undefined) return undefined;
@@ -430,7 +435,7 @@ async function decidePasskeyCreate(p: Pending, call: Extract<PasskeyCall, { kind
   const r = await coreCall<{ cipher: Record<string, unknown>; response: Record<string, unknown>; undo?: Record<string, unknown> }>({
     op: "passkeyCreate",
     input: {
-      origin: p.origin, rpId: p.rpId, rpName: o.rpName, challenge: o.challenge, user: o.user, discoverable: o.discoverable, uv: true,
+      origin: p.origin, rpId: p.rpId, rpName: o.rpName, challenge: o.challenge, user: o.user, discoverable: o.discoverable, uv: true, ...curveInput(call),
       ...(p.topOrigin ? { topOrigin: p.topOrigin } : {}), ...(p.relatedOrigin ? { relatedOrigin: true } : {}),
     },
     ...(itemId ? { itemId } : {}),

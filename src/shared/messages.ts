@@ -216,6 +216,8 @@ export type CoreResult = { ok: true; value: unknown } | { ok: false; error: stri
 const passkeyCreateInput = obj({
   origin: str, rpId: rpIdField, rpName: capped(1024), challenge: challengeField,
   user: passkeyUser, discoverable: bool, uv: bool, up: opt(bool), topOrigin: opt(str), relatedOrigin: opt(bool),
+  /** ES384 (P-384) instead of ES256: the site accepts it and the server turned on `p384-passkeys`. */
+  p384: opt(bool),
 });
 export type PasskeyCreateInput = Infer<typeof passkeyCreateInput>;
 
@@ -295,7 +297,11 @@ const passkeyCallSchema = taggedUnion("kind", {
   create: {
     conditional: opt(bool),
     ancestors: ancestorList,
-    options: obj({ rpId: opt(rpIdField), rpName: capped(1024), user: passkeyUser, challenge: challengeField, exclude: credIdList, discoverable: bool, userVerification: uvField }),
+    options: obj({
+      rpId: opt(rpIdField), rpName: capped(1024), user: passkeyUser, challenge: challengeField, exclude: credIdList, discoverable: bool, userVerification: uvField,
+      /** The site's pubKeyCredParams Warren can make (ES256 -7, ES384 -35), in the site's order. */
+      algs: bounded(2, literal(-7, -35)),
+    }),
   },
   get: {
     conditional: bool,

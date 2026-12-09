@@ -36,12 +36,13 @@ await step("passkeys: create on a site, saved to the vault, attestation valid", 
     const c = (await navigator.credentials.create({
       publicKey: {
         rp: { name: "Local app" }, user: { id: new Uint8Array([1, 2, 3, 4]), name: "pk-user", displayName: "PK User" },
-        challenge: Uint8Array.from(ch), pubKeyCredParams: [{ type: "public-key", alg: -7 }], authenticatorSelection: { residentKey: "required" },
+        // ES384 first: the e2e server leaves p384-passkeys off, so Warren still makes ES256.
+        challenge: Uint8Array.from(ch), pubKeyCredParams: [{ type: "public-key", alg: -35 }, { type: "public-key", alg: -7 }], authenticatorSelection: { residentKey: "required" },
       },
     })) as PublicKeyCredential;
     const r = c.response as AuthenticatorAttestationResponse;
     const b = (x: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(x)));
-    return { proto: c instanceof PublicKeyCredential, id: c.id, clientData: new TextDecoder().decode(r.clientDataJSON), authData: b(r.getAuthenticatorData()), spki: b(r.getPublicKey()!) };
+    return { proto: c instanceof PublicKeyCredential, id: c.id, clientData: new TextDecoder().decode(r.clientDataJSON), authData: b(r.getAuthenticatorData()), spki: b(r.getPublicKey()!), alg: r.getPublicKeyAlgorithm() };
   }, [...challenge]);
   await approve(async (w) => {
     await w.getByText("Save a passkey for pk-user on Local app?").waitFor();
@@ -51,6 +52,7 @@ await step("passkeys: create on a site, saved to the vault, attestation valid", 
   });
   const c = await created;
   assert.ok(c.proto, "not a PublicKeyCredential");
+  assert.equal(c.alg, -7, "ES256 without the server's p384-passkeys flag");
   const cd = JSON.parse(c.clientData);
   assert.deepEqual([cd.type, cd.origin, cd.challenge], ["webauthn.create", SITE, challenge.toString("base64url")]);
   const ad = Buffer.from(c.authData, "base64");

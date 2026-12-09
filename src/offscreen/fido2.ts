@@ -84,7 +84,8 @@ function derInt(b: Uint8Array): number[] {
 
 /** ECDSA raw r||s (WebCrypto) to the DER encoding WebAuthn signatures use. */
 export function derSignature(raw: Uint8Array): Uint8Array {
-  const body = [...derInt(raw.subarray(0, 32)), ...derInt(raw.subarray(32))];
+  const half = raw.length / 2; // r || s: 32 bytes each for P-256, 48 for P-384
+  const body = [...derInt(raw.subarray(0, half)), ...derInt(raw.subarray(half))];
   return new Uint8Array([0x30, body.length, ...body]);
 }
 
@@ -120,18 +121,23 @@ export interface CreateInput {
   up?: boolean;
   /** The top-level origin, for a call from a cross-origin frame. */
   topOrigin?: string;
+  /** ES384 (P-384) instead of ES256 (P-256). */
+  p384?: boolean;
   /** True only after the service worker verified `origin` in `https://<rpId>/.well-known/webauthn`. */
   relatedOrigin?: boolean;
 }
 
-/** New ES256 credential: the stored fido2Credential plus the attestation response for the page. */
+/** New ES256 (or ES384) credential: the stored fido2Credential plus the attestation response for the page. */
 export async function createCredential(i: CreateInput) {
-  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
+  // COSE: alg ES256 -7 / ES384 -35, crv P-256 1 / P-384 2.
+  const { namedCurve, alg, crv } = i.p384 ? { namedCurve: "P-384", alg: -35, crv: 2 } : { namedCurve: "P-256", alg: -7, crv: 1 };
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve }, true, ["sign"]);
   const pub = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)); // 0x04 || x || y
   const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
   const credentialId = crypto.randomUUID();
   const rawId = credentialIdBytes(credentialId);
-  const cose = new Map<number, unknown>([[1, 2], [3, -7], [-1, 1], [-2, pub.subarray(1, 33)], [-3, pub.subarray(33)]]);
+  const half = (pub.length - 1) / 2;
+  const cose = new Map<number, unknown>([[1, 2], [3, alg], [-1, crv], [-2, pub.subarray(1, 1 + half)], [-3, pub.subarray(1 + half)]]);
   const rpId = i.rpId.toLowerCase();
   const data = await authData(rpId, flags(i.uv, i.up !== false) | AT, 0, [...AAGUID, rawId.length >> 8, rawId.length & 255, ...rawId, ...cbor(cose)]);
   const attestationObject = new Uint8Array(cbor(new Map<string, unknown>([["fmt", "none"], ["attStmt", new Map()], ["authData", data]])));
@@ -140,7 +146,7 @@ export async function createCredential(i: CreateInput) {
       credentialId,
       keyType: "public-key",
       keyAlgorithm: "ECDSA",
-      keyCurve: "P-256",
+      keyCurve: namedCurve,
       keyValue: b64u(pkcs8),
       rpId,
       rpName: i.rpName,
@@ -157,7 +163,7 @@ export async function createCredential(i: CreateInput) {
       attestationObject: b64u(attestationObject),
       authenticatorData: b64u(data),
       publicKey: b64u(new Uint8Array(await crypto.subtle.exportKey("spki", pair.publicKey))),
-      publicKeyAlgorithm: -7,
+      publicKeyAlgorithm: alg,
       transports: ["internal", "hybrid"],
       // Reported back through getClientExtensionResults(): tells the site the passkey is discoverable.
       credProps: { rk: i.discoverable },
@@ -165,12 +171,16 @@ export async function createCredential(i: CreateInput) {
   };
 }
 
+/** Signing curve of a stored credential: Bitwarden clients may create ES384 (P-384) passkeys; Warren creates P-256. */
+const curveOf = (cred: Json) => (s(ci(cred, "keyCurve")) === "P-384" ? { namedCurve: "P-384", hash: "SHA-384" } : { namedCurve: "P-256", hash: "SHA-256" });
+
 /** Assertion with a stored credential. Bitwarden keeps synced counters at 0, so we do too. */
 export async function assert(cred: Json, origin: string, challenge: string, uv: boolean, topOrigin?: string) {
-  const key = await crypto.subtle.importKey("pkcs8", fromB64u(s(ci(cred, "keyValue"))), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const { namedCurve, hash } = curveOf(cred);
+  const key = await crypto.subtle.importKey("pkcs8", fromB64u(s(ci(cred, "keyValue"))), { name: "ECDSA", namedCurve }, false, ["sign"]);
   const data = await authData(s(ci(cred, "rpId")).toLowerCase(), flags(uv), Number(s(ci(cred, "counter"))) || 0);
   const cd = clientData("webauthn.get", challenge, origin, topOrigin);
-  const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new Uint8Array([...data, ...(await sha256(cd))])));
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash }, key, new Uint8Array([...data, ...(await sha256(cd))])));
   return {
     id: b64u(credentialIdBytes(s(ci(cred, "credentialId")))),
     clientDataJSON: b64u(cd),

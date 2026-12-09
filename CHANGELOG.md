@@ -4,11 +4,19 @@ All notable changes to Warren. Versions match the `v*` release tags.
 
 ## Unreleased
 
+### Added
+
+- When the server turns on Vaultwarden's `p384-passkeys` flag, new passkeys, the automatic ones after a sign-in too,
+  are P-384 (ES384) on sites that accept it, as in Bitwarden's browser extension and desktop app. Without the flag
+  they stay P-256.
+
 ### Fixed
 
 - After the KDF settings changed on another device while Warren was not listening for server updates, Warren stayed
   logged in and actions that check the master password with the server failed as "wrong password". The next sync
   now notices the change and asks you to log in again.
+- Signing in with a P-384 (ES384) passkey works. Bitwarden's browser extension and desktop app create those when the
+  server turns on the `p384-passkeys` flag; Warren used to offer them but could not sign with them.
 
 ## 0.1.3 — 2026-12-09
 
