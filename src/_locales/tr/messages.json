@@ -1478,7 +1478,7 @@
     "message": "Bir tür seç"
   },
   "searchHint": {
-    "message": "Adlarda, kullanıcı adlarında ve web sitelerinde ara. \"Tırnak\", -hariç ya da title: username: domain: url: folder: type: is: kullan. Buraya gelmek için / tuşuna bas. Listedeki bir girişte Ctrl+C (⌘C) parolayı, Shift ile kullanıcı adını, Alt ile kodu kopyalar."
+    "message": "Adlarda, kullanıcı adlarında ve web sitelerinde ara. \"Tırnak\", -hariç ya da title: username: domain: url: folder: type: is: (weak, reused, old, duplicate, insecure, passkey, totp, favorite) kullan. Bir adres yapıştırırsan sitesini bulur. Buraya gelmek için / tuşuna bas. Listedeki bir girişte Ctrl+C (⌘C) parolayı, Shift ile kullanıcı adını, Alt ile kodu kopyalar."
   },
   "searchShortcutHint": {
     "message": "Buraya gelmek için / tuşuna bas"
