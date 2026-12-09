@@ -41,6 +41,9 @@
       "suggested_key": { "default": "Ctrl+Shift+L", "mac": "Command+Shift+L" },
       "description": "__MSG_cmdAutofill__"
     },
+    "new-password": {
+      "description": "__MSG_ctxNewPassword__"
+    },
     "lock-vault": {
       "description": "__MSG_cmdLock__"
     }
