@@ -9,6 +9,24 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - When the server turns on Vaultwarden's `p384-passkeys` flag, new passkeys, the automatic ones after a sign-in too,
   are P-384 (ES384) on sites that accept it, as in Bitwarden's browser extension and desktop app. Without the flag
   they stay P-256.
+- Notifications inside Warren: a bell in the vault list shows what needs a look, with a count. It lists login
+  requests from other devices, a passkey a site added to a login after you signed in, passwords found in a data
+  breach, and a trusted contact asking for emergency access to your vault. Each one opens what it is about, and
+  can be dismissed. They are kept until the browser closes or you log out.
+- New things slide in at the top of the popup, so you see them without opening the bell: a login request, with its
+  device, address and phrase, which you can approve right there or review, or the newest notification you have not seen, which goes away after a few
+  seconds.
+- "Watch for leaked passwords" (Settings, off by default): once a week while unlocked, checks your passwords against
+  Have I Been Pwned the same way the security report does, and tells you about new matches.
+- An emergency access request against your account now shows up in Warren with a system notification, not only by
+  email: it is checked every 6 hours while the vault is unlocked.
+
+### Changed
+
+- A login request from another device no longer takes over the whole popup: it shows at the top, and Review opens
+  the approval screen.
+- "Logins need attention" (weak and reused passwords) moved from a banner over the vault list to the notifications.
+  Once dismissed it comes back only when more logins need attention.
 
 ### Fixed
 

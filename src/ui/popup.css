@@ -368,7 +368,7 @@ svg.i.solid { fill: currentColor; }
 .switch input:checked:focus-visible + span { box-shadow: 0 0 0 2px var(--surface-container), 0 0 0 4px var(--focus-ring); }
 .search input:focus-visible, .field input:focus-visible, .field textarea:focus-visible, .field select:focus-visible, .row input:focus-visible, .row select:focus-visible, .field-card input:focus-visible, .field-card select:focus-visible { box-shadow: none; }
 /* Rows sit in a card that clips its overflow: their ring is drawn inside, so no edge of it is cut off. */
-.row:focus-visible, .row-main:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+.row:focus-visible, .row-main:focus-visible, .heads-main:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 /* Filled and tonal controls: a gap of the page color between the control and its ring. */
 .btn:focus-visible, .icon-btn:focus-visible, .chip:focus-visible { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus-ring); }
 [hidden] { display: none !important; }
@@ -416,6 +416,58 @@ svg.i.solid { fill: currentColor; }
 .icon-btn svg.i { width: 1.125rem; height: 1.125rem; }
 /* 32 px to see, 40 px to hit. */
 .icon-btn { position: relative; }
+/* The heads-up (notices.ts): the app's banner, lifted over the top of the screen. It slides down when it first shows
+   (a re-render keeps it still) and back up as it goes. */
+.heads-wrap {
+  position: fixed; inset: 8px 8px auto; margin: 0; padding: 0; border: 0; background: none; color: inherit;
+  width: auto; overflow: visible; /* the card's shadow is not clipped */
+  animation: heads-in 280ms var(--enter);
+}
+.heads-wrap.still { animation: none; }
+.heads-wrap.out { animation: heads-out 180ms var(--exit) forwards; pointer-events: none; }
+@keyframes heads-in { from { opacity: 0; translate: 0 calc(-100% - 8px); } }
+@keyframes heads-out { to { opacity: 0; translate: 0 calc(-100% - 8px); } }
+.notice.banner.heads-up {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0;
+  padding: 12px 16px; font-size: var(--fs-body-medium);
+  max-height: calc(100dvh - 16px); overflow-y: auto; /* reachable whole at 200 % text (WCAG 1.4.4, 1.4.10) */
+  background: var(--surface-container-high); border: 1px solid var(--outline-variant); box-shadow: var(--shadow-med);
+}
+.heads-main {
+  display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 12px; row-gap: 2px; align-items: start;
+  margin: -12px 0 -12px -16px; padding: 12px 0 12px 16px; border: 0; border-radius: var(--corner-medium) 0 0 var(--corner-medium);
+  background: none; color: inherit; font: inherit; text-align: start;
+}
+button.heads-main { cursor: pointer; }
+.heads-up:has(> button.heads-main:hover) { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
+.heads-main > svg.i { grid-row: span 2; margin-top: 1px; }
+.heads-main strong { color: var(--on-surface); font-weight: 500; line-height: 20px; text-wrap: pretty; }
+.heads-main .meta { grid-column: 2; font-size: var(--fs-body-small); line-height: 16px; color: var(--on-surface-variant); }
+.heads-up > .icon-btn { margin: -6px -8px 0 8px; }
+/* Centred: the icon leads the title on its line, the meta under them, all over the centred phrase and buttons. */
+.heads-up.centered .heads-main { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 8px; margin-right: -16px; padding-right: 16px; text-align: center; }
+.heads-up.centered .heads-main > svg.i { margin-top: 0; }
+.heads-up.centered .heads-main .meta { flex-basis: 100%; }
+.heads-body { grid-column: 1 / -1; display: flex; flex-direction: column; margin-top: 12px; }
+.heads-hint { align-self: center; text-align: center; font-size: var(--fs-body-small); line-height: 16px; color: var(--on-surface-variant); }
+/* The phrase on a chip as wide as its words, centred over the two buttons, as the other device shows it. */
+.heads-phrase {
+  align-self: center; text-align: center; max-width: 100%; margin-top: 4px; padding: 4px 8px; border-radius: var(--corner-small);
+  background: var(--surface-dim); color: var(--on-surface);
+  font: 500 var(--fs-body-medium)/20px var(--mono); font-variant-ligatures: none; overflow-wrap: anywhere;
+}
+/* The answer: two buttons that share the row. */
+.heads-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.heads-actions .btn { height: 36px; }
+/* Approve a login request: the one green action, the "yes" that hands the vault key to another device. */
+.btn.approve { background: var(--success); color: var(--on-primary); }
+.btn.approve:hover { background-image: linear-gradient(rgb(from var(--on-primary) r g b / 0.08), rgb(from var(--on-primary) r g b / 0.08)); }
+/* The list's bell: how many notices wait, on a small capsule at its corner. */
+.bell .count {
+  position: absolute; top: -2px; right: -4px; min-width: 16px; padding: 0 4px; border-radius: 8px;
+  background: var(--primary); color: var(--on-primary);
+  font: 600 10px/16px var(--font); text-align: center; font-variant-numeric: tabular-nums;
+}
 .icon-btn::before { content: ""; position: absolute; inset: -4px; }
 .icon-btn:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); color: var(--on-surface); }
 .icon-btn:active { background-image: linear-gradient(var(--state-pressed), var(--state-pressed)); }

@@ -20,7 +20,11 @@ interface PrivateData {
    * and catch-all domain, and how many words the custom passphrase list (storage.local "wordlist") has.
    */
   generator: { options: Record<string, string | number | boolean>; email: string; domain: string; wordlist: number };
+  /** Background checks (watch.ts): when each last ran, the items last found exposed, the emergency requests seen. */
+  watch: WatchState;
 }
+
+export interface WatchState { leakAt: number; exposed: string[]; emergencyAt: number; seen: string[] }
 
 /** What the generator screen gets: everything but the word list itself, which stays here. */
 export type GeneratorPrefs = { options: Record<string, string | number | boolean>; email: string; domain: string; wordlist: number };
@@ -28,7 +32,16 @@ export type GeneratorPrefs = { options: Record<string, string | number | boolean
 const MAX_NEVER_SAVE = 500;
 const MAX_IDS = 500;
 
-const empty = (): PrivateData => ({ neverSave: [], blocked: [], lastUsed: {}, opened: {}, generator: { options: {}, email: "", domain: "", wordlist: 0 } });
+const emptyWatch = (): WatchState => ({ leakAt: 0, exposed: [], emergencyAt: 0, seen: [] });
+const empty = (): PrivateData => ({ neverSave: [], blocked: [], lastUsed: {}, opened: {}, generator: { options: {}, email: "", domain: "", wordlist: 0 }, watch: emptyWatch() });
+
+const stamp = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const ids = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x: unknown): x is string => typeof x === "string").slice(0, MAX_IDS) : []);
+
+function sanitizeWatch(v: unknown): WatchState {
+  const rec = asObject(v);
+  return rec ? { leakAt: stamp(rec.leakAt), exposed: ids(rec.exposed), emergencyAt: stamp(rec.emergencyAt), seen: ids(rec.seen) } : emptyWatch();
+}
 
 /** Generator options are flat: short names, short values, a bounded count. */
 function options(v: unknown): Record<string, string | number | boolean> {
@@ -85,6 +98,7 @@ export function sanitize(v: unknown): PrivateData {
   d.blocked = sanitizeHosts(rec.blocked);
   d.lastUsed = sanitizeLastUsed(rec.lastUsed);
   d.opened = sanitizeOpened(rec.opened);
+  d.watch = sanitizeWatch(rec.watch);
   const gen = asObject(rec.generator);
   if (gen) {
     const n = gen.wordlist;

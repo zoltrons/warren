@@ -184,7 +184,7 @@ export function loginRequestView(s: Extract<State, { phase: "unlocked" }>): HTML
   return h(
     "div",
     { class: "page" },
-    h("div", { class: "top" }, h("button", { type: "button", class: "icon-btn", "aria-label": t("back"), onclick: () => ((ui.requestsLater = true), render()) }, icon("back")), h("h1", {}, t("loginRequestTitle"))),
+    h("div", { class: "top" }, h("button", { type: "button", class: "icon-btn", "aria-label": t("back"), onclick: () => ((ui.requestsOpen = false), render()) }, icon("back")), h("h1", {}, t("loginRequestTitle"))),
     ...(r
       ? [
           h("p", { class: "caption" }, t("loginRequestQuestion", s.email)),

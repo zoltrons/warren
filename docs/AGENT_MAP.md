@@ -74,6 +74,7 @@ file over 8 KiB gets a ceiling from its role.
 | Passkeys | `src/background/passkey.ts`, `src/offscreen/fido2.ts`, `passkey-keys.ts` | `checkRpId` (invariant 11). |
 | Reprompt (master password re-ask) | `src/background/reprompt.ts` | Every secret-returning request passes `repromptPending`. |
 | Push notifications, log in with device | `src/background/push.ts`, `src/transport/hub.ts` | |
+| In-app notices (bell), background checks | `src/background/notices.ts`, `watch.ts`, `src/ui/notices.ts` | A notice holds ids, never a decrypted name. |
 | Email aliases | `src/background/alias.ts`, `src/shared/alias.ts` | |
 | Typed storage | `src/background/store.ts`, `seal.ts`, `private.ts` | `storage.local` holds ciphertext only. |
 | Offscreen bridge | `src/background/core.ts` (`coreCall`) | |

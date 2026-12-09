@@ -2,9 +2,9 @@
 // what it needs from here.
 //   local   (disk):   device id, server, settings, account (encrypted keys + refresh token), 2FA remember tokens,
 //                     and encrypted blobs: vault cache, generator history, alias settings, usage data (private.ts)
-//   session (memory): unlock flag, access token, pending 2FA login. Cleared on browser restart.
+//   session (memory): unlock flag, access token, pending 2FA login, in-app notices. Cleared on browser restart.
 import { CLEAR_CLIPBOARD_MS, DEFAULT_AUTO_LOCK_MINUTES } from "../shared/constants.ts";
-import type { HistoryEntry, KdfParams, Settings, TwoFactorChallenge } from "../shared/messages.ts";
+import type { HistoryEntry, KdfParams, Notice, Settings, TwoFactorChallenge } from "../shared/messages.ts";
 import type { InlineContext, PendingSave } from "./inline.ts";
 import type { PickedField } from "./picker.ts";
 
@@ -67,6 +67,8 @@ interface Session {
   deviceLogin?: { email: string; id: string; accessCode: string; fingerprint: string; expiresAt: number };
   /** Ids of other devices' login requests that came in by push and are not answered yet. */
   loginRequests?: string[];
+  /** In-app notices, newest first (notices.ts): ids and server data only, never decrypted vault data. */
+  notices?: Notice[];
   /** SSO login in progress: PKCE verifier and the state we sent. */
   sso?: { state: string; verifier: string; expiresAt: number };
   /** Why the last SSO or Duo login failed (shown when the popup opens next). */
@@ -203,9 +205,12 @@ export async function getSession(): Promise<Session> {
 /** Writes run one at a time: a read-then-write that overlaps a lock would put `unlocked: true` back. */
 let sessionWrites: Promise<unknown> = Promise.resolve();
 
-export function updateSession(patch: Partial<Session>): Promise<Session> {
+/** `patch` may be a function of the current session, for a read-then-write that must not lose a concurrent one. */
+export function updateSession(change: Partial<Session> | ((cur: Session) => Partial<Session>)): Promise<Session> {
   const write = async () => {
-    const next: Session = { ...(await readSession()), ...patch };
+    const cur = await readSession();
+    const patch = typeof change === "function" ? change(cur) : change;
+    const next: Session = { ...cur, ...patch };
     const entries: [string, unknown][] = Object.entries(patch);
     for (const [k, v] of entries) if (v === undefined) Reflect.deleteProperty(next, k);
     await chrome.storage.session.set({ session: next });
@@ -238,6 +243,7 @@ const DEFAULT_SETTINGS: Settings = {
   showIdentitiesOnTab: true,
   quickActionMenus: false,
   badgeCounter: true,
+  leakWatch: false,
   // Kept encrypted (private.ts); getState fills it in while the vault is unlocked.
   neverSave: [],
   blocked: [],

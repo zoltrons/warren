@@ -83,6 +83,7 @@ const setSettingsSchema = refine(
     showIdentitiesOnTab: opt(bool),
     quickActionMenus: opt(bool),
     badgeCounter: opt(bool),
+    leakWatch: opt(bool),
   }),
   (s) => {
     if (s.autoLockMinutes !== undefined && !AUTO_LOCK_CHOICES.some((c) => c === s.autoLockMinutes))
@@ -126,6 +127,8 @@ const requestSchema = taggedUnion(
     loginPasskeyAdd: { token: capped(16 * 1024), deviceResponse: passkeyAttestation, name: capped(50), prf: capped(128) },
     loginPasskeyRemove: { id: str, password: str },
     loginRequests: {},
+    notices: {},
+    dismissNotice: { id: opt(capped(64)) },
     answerLoginRequest: { id: secret, approve: bool, fingerprint: capped(256) },
     emergencyList: {},
     emergencyInvite: { email: capped(320), kind: literal(0, 1), waitDays: u32 },

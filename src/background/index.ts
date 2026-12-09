@@ -34,6 +34,8 @@ import { handleFrame, handlePage, resumeSaves, showBar } from "./inline.ts";
 import { ensurePasskeyScripts, onPasskeyPort, onWindowRemoved, passkeyDecision, passkeyPrompt, resumePasskeys } from "./passkey.ts";
 import { startFieldPicker, takeFieldPick } from "./picker.ts";
 import { omniboxOpen, omniboxSuggest } from "./omnibox.ts";
+import { alertCounts, dismissNotice, NOTICE_PREFIX, openPopup } from "./notices.ts";
+import { runWatch } from "./watch.ts";
 import { continuePasswordChange, openPasskeyEnroll, startPasswordChange } from "./change-password.ts";
 import { AUTOFILL_COMMAND, autofillFromGesture, copyNewPassword, fillShownTab, onContextMenu, pageMatches, readPageLogin, resumeFill, updateTabUi } from "./autofill.ts";
 import { generateAlias, getAliasSettings, saveAliasSettings } from "./alias.ts";
@@ -64,12 +66,11 @@ async function buildAccountState(
   const unlocked = await isSessionUnlocked(session);
   if (unlocked) Object.assign(base.settings, await readPrivate().then((d) => ({ neverSave: d.neverSave, blocked: d.blocked }), () => ({})));
   const biometric = bio?.email === account.email ? { credentialId: bio.credentialId, prfSalt: bio.prfSalt } : undefined;
-  const requests = session.loginRequests?.length ?? 0;
   return {
     phase: unlocked ? "unlocked" : "locked", ...base, email: account.email,
     weakKdf: account.kdf.type !== KDF_ARGON2ID || !safeKdf(account.kdf),
     pinSet: Boolean(account.protectedPin), pinUnlock: canPinUnlock(account, session),
-    ...(biometric ? { biometric } : {}), ...(requests ? { loginRequests: requests } : {}),
+    ...(biometric ? { biometric } : {}), ...alertCounts(session),
   };
 }
 
@@ -121,7 +122,7 @@ const DIRECT_SETTING_KEYS = [
   "autoLockMinutes", "timeoutAction", "lockOnSystemLock", "inlineMenu", "savePrompt", "favicons",
   "autoCopyTotp", "defaultUriMatch", "clearClipboardDelay", "autofillOnPageLoad", "autofillOnPageLoadDefault",
   "autosubmit", "inlineMenuCards", "inlineMenuIdentities", "signupUsernames", "contextMenu",
-  "showCardsOnTab", "showIdentitiesOnTab", "quickActionMenus", "badgeCounter",
+  "showCardsOnTab", "showIdentitiesOnTab", "quickActionMenus", "badgeCounter", "leakWatch",
 ] as const;
 
 async function applySettings(req: Extract<Request, { type: "setSettings" }>): Promise<void> {
@@ -269,6 +270,8 @@ const routes: { [K in Request["type"]]: (req: Extract<Request, { type: K }>) => 
   loginPasskeyAdd: loginPasskeyWrite((e, r) => loginPasskeyAdd(e, r.token, r.deviceResponse, r.name, r.prf)),
   loginPasskeyRemove: loginPasskeyWrite((e, r) => loginPasskeyRemove(e, r.id, r.password)),
   loginRequests: withUnlocked(() => loginRequests(), false),
+  notices: withUnlocked(async () => (await getSession()).notices ?? [], false),
+  dismissNotice: withUnlocked((r) => dismissNotice(r.id), false),
   answerLoginRequest: withUnlocked(async (r) => { await answerLoginRequest(r.id, r.approve, r.fingerprint); try { return await loginRequests(); } finally { await clearLoginNote(); } }, false),
   emergencyList: withUnlocked(() => emergencyList()),
   emergencyInvite: withUnlocked((r) => emergencyInvite(r.email, r.kind, r.waitDays).then(() => null)),
@@ -281,7 +284,7 @@ const routes: { [K in Request["type"]]: (req: Extract<Request, { type: K }>) => 
 };
 
 const READ_OPS = new Set<Request["type"]>([
-  "getState", "loginRequests", "vaultList", "getItem", "totp", "generate", "aliasSettings",
+  "getState", "loginRequests", "notices", "vaultList", "getItem", "totp", "generate", "aliasSettings",
   "generatorHistory", "downloadAttachment", "pageMatches", "takeNewLogin", "takeFieldPick",
   "stashDraft", "readPageLogin", "sendList", "getSend", "passkeyPrompt", "repromptGranted",
 ]);
@@ -392,16 +395,12 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === AUTOLOCK_ALARM) void timeout();
   if (alarm.name === CLIPBOARD_ALARM) void clearClipboard();
   if (alarm.name === PENDING_ALARM) void cancelTwoFactor();
-  if (alarm.name === PUSH_ALARM) void ensurePush().then(syncIfStale);
+  if (alarm.name === PUSH_ALARM) void ensurePush().then(syncIfStale).then(runWatch).catch((e: unknown) => console.error(e));
 });
 
 setPushQueue((fn) => { queue = queue.then(fn).catch((e: unknown) => console.error(e)); });
 
-chrome.notifications.onClicked.addListener((id) => {
-  if (id !== LOGIN_REQUEST_NOTE) return;
-  void chrome.notifications.clear(id);
-  void chrome.action.openPopup().catch(() => chrome.windows.create({ url: "popup.html", type: "popup", width: 400, height: 640 }));
-});
+chrome.notifications.onClicked.addListener((id) => { if (id === LOGIN_REQUEST_NOTE || id.startsWith(NOTICE_PREFIX)) void openPopup(id); });
 chrome.runtime.onConnect.addListener((port) => { if (port.name === PASSKEY_PORT) onPasskeyPort(port); });
 chrome.windows.onRemoved.addListener(onWindowRemoved);
 chrome.tabs.onRemoved.addListener((tabId) => void clearTabState(tabId));

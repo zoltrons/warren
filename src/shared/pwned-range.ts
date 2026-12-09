@@ -16,3 +16,12 @@ export async function sha1Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(text));
   return new Uint8Array(digest).toHex().toUpperCase();
 }
+
+const API = "https://api.pwnedpasswords.com/range/";
+
+/** One padded range answer for a 5-digit SHA-1 prefix. */
+export async function fetchRange(prefix: string): Promise<string> {
+  const res = await fetch(API + prefix, { headers: { "Add-Padding": "true" }, credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(10_000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.text();
+}

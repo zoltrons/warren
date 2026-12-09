@@ -33,6 +33,8 @@ export interface Settings {
   showIdentitiesOnTab: boolean;
   quickActionMenus: boolean;
   badgeCounter: boolean;
+  /** Check the vault's passwords against Have I Been Pwned once a week in the background (background/watch.ts). */
+  leakWatch: boolean;
 }
 
 interface StateBase {
@@ -49,6 +51,8 @@ interface AccountState extends StateBase {
   pinUnlock: boolean;
   biometric?: { credentialId: string; prfSalt: string };
   loginRequests?: number;
+  /** In-app notices waiting (background/notices.ts). */
+  notices?: number;
 }
 export type State =
   | (StateBase & { phase: "setup" })
@@ -69,6 +73,13 @@ export interface VaultItem {
   expired?: true;
   failed?: boolean; regexOnly?: true;
 }
+
+/** What an in-app notice is about. Ids and server data only, never a decrypted name: the popup looks those up. */
+export type NoticeBody =
+  | { kind: "passkeyUpgraded"; itemId: string; rpId: string }
+  | { kind: "exposed"; itemIds: string[] }
+  | { kind: "emergency"; who: string; waitDays: number };
+export type Notice = NoticeBody & { id: string; at: number };
 
 export interface PageMatches { tabId?: number; host?: string; origin?: string; items: VaultItem[]; }
 export interface Folder { id: string; name: string; }

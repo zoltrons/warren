@@ -181,7 +181,8 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
 8c. **Device approvals show the phrase and use the server's key.** "Log in with device" sends the user key to
     whoever holds the request's private key, so approving needs the unlocked vault and an explicit click on a
     screen that shows the fingerprint phrase (account email over the requester's public key, the same phrase the
-    requesting device shows). The key is wrapped for the public key fetched from the server for that request id,
+    requesting device shows): the approval screen, or the heads-up card at the top of the popup, whose Approve
+    answers the one request whose phrase it shows (`src/ui/notices.ts`). The key is wrapped for the public key fetched from the server for that request id,
     never one supplied by a message, and only if that key gives the phrase the popup showed (`answerLoginRequest`),
     so a server cannot display one key and swap in its own for the approval. A push notification only announces a
     request; it never approves one. The requesting side keeps its RSA private key in the WASM only (RustCrypto, not
@@ -426,8 +427,14 @@ short on purpose. Either way the reason is given here or in Known gaps.
   and the selected email forwarding service (aliases), the two entries below. "Check for data breaches" on a
   login sends the first 5 hex digits of the password's SHA-1 to `api.pwnedpasswords.com` (k-anonymity,
   padded responses, no cookies, no referrer; `src/ui/pwned.ts`). It needs no new permission (the broad
-  host permission already covers it) and nothing runs automatically. Maps links go to OpenStreetMap
-  only when the user opens them.
+  host permission already covers it). The one automatic run is the opt-in "Watch for leaked passwords" (off by
+  default): once a week while unlocked, the service worker sends the same prefixes and the crypto worker matches the
+  answers (`src/background/watch.ts`); which items were exposed is kept only in the encrypted private record. Maps
+  links go to OpenStreetMap only when the user opens them.
+- **In-app notices hold no decrypted vault data.** The bell's notices (`src/background/notices.ts`) live in
+  `storage.session` (memory only, `TRUSTED_CONTEXTS`) and go at logout. They name items by id and sites by the
+  relying party id a page asked for; the popup looks names up in its own unlocked list. The system notification a
+  notice may raise carries the item name, as the passkey-upgrade notification already did.
 - **Website icons tell the server which sites the vault holds.** Off by default. When on, the popup asks
   `<server>/icons/<host>/icon.png` for each login as it comes on screen in the list, so the server (and a proxy in front of it) sees those hosts in
   clear text, which the encrypted URIs otherwise hide. Redirects are followed (`src/ui/favicon.ts`): when the

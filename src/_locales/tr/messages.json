@@ -2488,14 +2488,11 @@
   "defaultAskLater": {
     "message": "Şimdi değil"
   },
-  "attentionNever": {
-    "message": "Bir daha gösterme"
-  },
   "attentionBanner": {
-    "message": "Zayıf ve yeniden kullanılan parola uyarısı"
+    "message": "Bildirimlerde zayıf ve yeniden kullanılan parolalar"
   },
   "attentionBannerHint": {
-    "message": "Girişlerin ilgi gerektirdiğinde kasa listesinde görünür. Güvenlik raporu kendi düğmesinin altında kalır."
+    "message": "Daha fazla giriş ilgi gerektirdiğinde zilin altında görünür. Güvenlik raporu kendi düğmesinin altında kalır."
   },
   "reportCheckEmails": {
     "message": "E-posta adreslerini sunucun üzerinden ara"
@@ -2525,9 +2522,6 @@
   },
   "attentionBody": {
     "message": "Parolaları yeniden kullanılmış ya da zayıf."
-  },
-  "attentionReview": {
-    "message": "İncele"
   },
   "reportNoTotp": {
     "message": "İki adımlı kod sunulan ama kurulmamış siteler"
@@ -2970,5 +2964,136 @@
   },
   "errSendAccessChanged": {
     "message": "Bu Send'in erişimi başka bir uygulamada değişti: yeniden açıp tekrar deneyin."
+  },
+  "notices": {
+    "message": "Bildirimler"
+  },
+  "noticesEmpty": {
+    "message": "Yeni bir şey yok."
+  },
+  "noticesWaiting": {
+    "message": "$P1$ bildirim",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noticesWaiting_one": {
+    "message": "1 bildirim"
+  },
+  "noticeClearAll": {
+    "message": "Tümünü temizle"
+  },
+  "noticeDismiss": {
+    "message": "Kapat"
+  },
+  "noticeLoginRequests": {
+    "message": "Başka cihazlardan $P1$ giriş isteği",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noticeLoginRequests_one": {
+    "message": "Başka bir cihazdan giriş isteği"
+  },
+  "noticePasskey": {
+    "message": "$P1$ öğesine geçiş anahtarı eklendi",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noticeExposed": {
+    "message": "$P1$ parola bir veri sızıntısında bulundu",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noticeExposed_one": {
+    "message": "Bir parola bir veri sızıntısında bulundu"
+  },
+  "noticeEmergency": {
+    "message": "$P1$ acil durum erişimi istedi",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noticeEmergencyDays": {
+    "message": "Reddetmezsen $P1$ gün içinde verilecek",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noticeEmergencyDays_one": {
+    "message": "Reddetmezsen 1 gün içinde verilecek"
+  },
+  "noticeEmergencyTitle": {
+    "message": "Acil durum erişimi istendi"
+  },
+  "noticeEmergencyBody": {
+    "message": "$P1$ kasana erişim istedi. Ayarlar → Acil durum erişimi'nden reddetmezsen $P2$ gün içinde verilecek.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "noticeExposedTitle": {
+    "message": "Sızmış parolalar bulundu"
+  },
+  "noticeExposedBody": {
+    "message": "Parolalarından $P1$ tanesi bir veri sızıntısında çıktı. Değiştirmek için Warren'ı aç.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "leakWatch": {
+    "message": "Sızmış parolaları izle"
+  },
+  "leakWatchHint": {
+    "message": "Haftada bir parolalarını Have I Been Pwned ile karşılaştırır ve yeni eşleşmeleri bildirir. Bu cihazdan yalnızca her parolanın SHA-1 özetinin ilk 5 karakteri çıkar."
+  },
+  "headsUpLoginSub": {
+    "message": "O cihaz bu ifadeyi gösteriyorsa onayla"
+  },
+  "headsUpReview": {
+    "message": "İncele"
+  },
+  "headsUpApprove": {
+    "message": "Onayla"
+  },
+  "headsUpRequest": {
+    "message": "$P1$ giriş yapmak istiyor",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "headsUpOneOf": {
+    "message": "$P1$ istekten 1'i",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "headsUpActions": {
+    "message": "İşlem yapılabilir"
   }
 }

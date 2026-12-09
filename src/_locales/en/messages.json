@@ -2488,14 +2488,11 @@
   "defaultAskLater": {
     "message": "Not now"
   },
-  "attentionNever": {
-    "message": "Don't show again"
-  },
   "attentionBanner": {
-    "message": "Weak and reused password banner"
+    "message": "Weak and reused passwords in notifications"
   },
   "attentionBannerHint": {
-    "message": "Shows on the vault list when logins need attention. The security report stays under its chip."
+    "message": "Shows under the bell when more logins need attention. The security report stays under its chip."
   },
   "reportCheckEmails": {
     "message": "Check e-mail addresses through your server"
@@ -2525,9 +2522,6 @@
   },
   "attentionBody": {
     "message": "Their passwords are reused or weak."
-  },
-  "attentionReview": {
-    "message": "Review"
   },
   "reportNoTotp": {
     "message": "Two-step codes available but not set up"
@@ -2971,5 +2965,136 @@
   },
   "errSendAccessChanged": {
     "message": "This send's access changed in another app: reopen it and try again."
+  },
+  "notices": {
+    "message": "Notifications"
+  },
+  "noticesEmpty": {
+    "message": "Nothing new."
+  },
+  "noticesWaiting": {
+    "message": "$P1$ notifications",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noticesWaiting_one": {
+    "message": "1 notification"
+  },
+  "noticeClearAll": {
+    "message": "Clear all"
+  },
+  "noticeDismiss": {
+    "message": "Dismiss"
+  },
+  "noticeLoginRequests": {
+    "message": "$P1$ login requests from other devices",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noticeLoginRequests_one": {
+    "message": "A login request from another device"
+  },
+  "noticePasskey": {
+    "message": "Passkey added to $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noticeExposed": {
+    "message": "$P1$ passwords found in a data breach",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noticeExposed_one": {
+    "message": "A password found in a data breach"
+  },
+  "noticeEmergency": {
+    "message": "$P1$ asked for emergency access",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noticeEmergencyDays": {
+    "message": "Granted in $P1$ days unless you reject it",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noticeEmergencyDays_one": {
+    "message": "Granted in 1 day unless you reject it"
+  },
+  "noticeEmergencyTitle": {
+    "message": "Emergency access requested"
+  },
+  "noticeEmergencyBody": {
+    "message": "$P1$ asked for access to your vault. It is granted in $P2$ days unless you reject it in Settings → Emergency access.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "noticeExposedTitle": {
+    "message": "Leaked passwords found"
+  },
+  "noticeExposedBody": {
+    "message": "$P1$ of your passwords turned up in a data breach. Open Warren to change them.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "leakWatch": {
+    "message": "Watch for leaked passwords"
+  },
+  "leakWatchHint": {
+    "message": "Once a week, checks your passwords against Have I Been Pwned and notifies you of new matches. Only the first 5 characters of each password's SHA-1 hash leave this device."
+  },
+  "headsUpLoginSub": {
+    "message": "Approve if that device shows this phrase"
+  },
+  "headsUpReview": {
+    "message": "Review"
+  },
+  "headsUpApprove": {
+    "message": "Approve"
+  },
+  "headsUpRequest": {
+    "message": "$P1$ wants to sign in",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "headsUpOneOf": {
+    "message": "1 of $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "headsUpActions": {
+    "message": "Actions available"
   }
 }

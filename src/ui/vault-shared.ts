@@ -50,10 +50,14 @@ export interface Ctx {
   shareAsSend(text: string): void;
   /** Runs `fn` once the screen asked for last is in the DOM: a screen change lands a frame later (view transition). */
   afterRender(fn: () => void): void;
+  /** What the bell counts: in-app notices and other devices' login requests waiting. */
+  alerts(): { notices: number; loginRequests: number };
+  /** Show the login request screen (it steps aside after "Later"). */
+  reviewRequests(): void;
 }
 
 export type Sort = "name" | "nameDesc" | "updated" | "created" | "opened";
-export type Route = { kind: "list" } | { kind: "item"; id: string } | { kind: "edit"; isNew: boolean } | { kind: "folders" } | { kind: "org"; id: string } | { kind: "report" };
+export type Route = { kind: "list" } | { kind: "item"; id: string } | { kind: "edit"; isNew: boolean } | { kind: "folders" } | { kind: "org"; id: string } | { kind: "report"; check?: true } | { kind: "notices" };
 
 /** Mutually exclusive overlays on the vault screen (Large Type, QR, memory test, master-password re-prompt). */
 export type Overlay =
@@ -151,7 +155,6 @@ interface ReportState {
 
 interface VaultState {
   list: VaultList | undefined;
-  attentionHidden: boolean;
   report: ReportState | undefined;
   page: PageMatches | undefined;
   loading: boolean;
@@ -204,7 +207,6 @@ const routeReset = () => ({
 const freshState = (sort: Sort): VaultState => ({
   ...routeReset(),
   list: undefined,
-  attentionHidden: false,
   report: undefined,
   page: undefined,
   loading: false,
@@ -257,6 +259,7 @@ export function vaultRouteKey(): string {
   if (r.kind === "list") return "list";
   if (r.kind === "item") return `item:${r.id}`;
   if (r.kind === "edit") return `edit:${st.picking ?? (r.isNew ? "new" : "item")}`;
+  if (r.kind === "notices") return "notices";
   return "folders";
 }
 
@@ -345,7 +348,7 @@ export function open(ctx: Ctx, route: Route) {
     st.draft = undefined;
   } else if (from.kind !== "edit") st.draftAtOpen = JSON.stringify(st.draft);
   if (route.kind === "org") orgDraft.id = ""; // read from the item on the first render
-  if (route.kind === "report") void loadReport(ctx);
+  if (route.kind === "report") void loadReport(ctx, route.check);
   else st.report = undefined;
   if (route.kind === "item") noteOpened(route.id);
   ctx.rerender();

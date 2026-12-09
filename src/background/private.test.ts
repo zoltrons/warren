@@ -55,8 +55,8 @@ test("clear-text data of older builds moves in, then goes", async () => {
 });
 
 test("damaged entries are dropped", () => {
-  const d = sanitize({ neverSave: ["x", 3, "x", ""], blocked: 5, lastUsed: { a: 1, b: "2" }, opened: { a: { n: 1, at: 2 }, b: { n: "1" } }, generator: { email: 4, wordlist: -3, options: { length: 20, type: "passphrase", wordlist: ["a"], email: "x", "bad key": 1, nested: {} } } });
-  assert.deepEqual(d, { neverSave: ["x"], blocked: [], lastUsed: { a: 1 }, opened: { a: { n: 1, at: 2 } }, generator: { options: { length: 20, type: "passphrase" }, email: "", domain: "", wordlist: 0 } });
+  const d = sanitize({ neverSave: ["x", 3, "x", ""], blocked: 5, lastUsed: { a: 1, b: "2" }, opened: { a: { n: 1, at: 2 }, b: { n: "1" } }, generator: { email: 4, wordlist: -3, options: { length: 20, type: "passphrase", wordlist: ["a"], email: "x", "bad key": 1, nested: {} } }, watch: { leakAt: "1", exposed: ["a", 2], emergencyAt: 5, seen: null } });
+  assert.deepEqual(d, { neverSave: ["x"], blocked: [], lastUsed: { a: 1 }, opened: { a: { n: 1, at: 2 } }, generator: { options: { length: 20, type: "passphrase" }, email: "", domain: "", wordlist: 0 }, watch: { leakAt: 0, exposed: ["a"], emergencyAt: 5, seen: [] } });
 });
 
 test("never-save hosts have one form, whatever the port: settings, save bar and older builds' entries", async () => {

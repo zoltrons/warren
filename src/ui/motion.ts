@@ -1,6 +1,6 @@
-/** Drill-down depth of an unlocked screen key (popup.ts screenKey): list 0, item 1, editor and folders 2. */
+/** Drill-down depth of an unlocked screen key (popup.ts screenKey): list 0, item and notices 1, editor and folders 2. */
 function depth(key: string): number {
-  if (key.startsWith("vault:item")) return 1;
+  if (key.startsWith("vault:item") || key === "vault:notices") return 1;
   if (key.startsWith("vault:edit") || key === "vault:folders") return 2;
   return 0;
 }

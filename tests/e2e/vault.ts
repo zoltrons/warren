@@ -200,14 +200,18 @@ await step("push: a change made elsewhere shows in the open popup without a sync
   await rows().filter({ hasText: "Pushed in" }).waitFor({ timeout: 10_000 });
 });
 
-await step("login request from another device: notification, phrase, approval hands over the user key", async () => {
+await step("login request from another device: notification, heads-up, phrase, approval hands over the user key", async () => {
   // Another device of the same account (Vaultwarden only takes requests from known devices).
   const other = crypto.randomUUID();
   await passwordToken(BASE, { email: vaultUser.email, authHash: authHash(vaultUser), deviceId: other });
   const { publicKey } = JSON.parse(wasm.authRequestCreate(vaultUser.email)) as { publicKey: string };
   const accessCode = randomBytes(16).toString("hex");
   const req = await createAuthRequest(BASE, { email: vaultUser.email, publicKey, deviceId: other, accessCode });
-  await page.getByRole("heading", { name: "Login request" }).waitFor({ timeout: 10_000 });
+  // It slides in at the top of the open popup instead of taking the screen over.
+  const review = page.getByRole("region", { name: "Notifications" }).getByRole("button", { name: "Review" });
+  await review.waitFor({ timeout: 10_000 });
+  await review.click();
+  await page.getByRole("heading", { name: "Login request" }).waitFor();
   assert.ok((await sw.evaluate(() => chrome.notifications.getAll()))["loginRequest"], "no notification");
   assert.equal(await page.locator(".phrase").textContent(), wasm.authRequestFingerprint(vaultUser.email, publicKey));
   await click("Confirm login");
@@ -379,6 +383,45 @@ await step("editor: bank account and passport are created, shown and stored encr
   assert.deepEqual([bank?.type, bank?.bankAccount?.bankName, bank?.bankAccount?.iban], [6, "Acme Bank", "DE89370400440532013000"]);
   const pp = all.find((x) => x.name === "My passport");
   assert.deepEqual([pp?.type, pp?.passport?.givenName, pp?.passport?.passportNumber], [8, "Ada", "P1234567"]);
+});
+
+await step("default-manager banner is dismissed for good; breach warning on save is opt-in", async () => {
+  await page.getByText("Let Warren handle passwords in this browser").waitFor();
+  await page.getByRole("button", { name: "Not now" }).click();
+  await page.getByText("Let Warren handle passwords in this browser").waitFor({ state: "hidden" });
+  const hex = createHash("sha1").update("123456").digest("hex").toUpperCase();
+  await ctx.route("https://api.pwnedpasswords.com/range/*", (route) => {
+    const prefix = route.request().url().split("/").pop()!;
+    void route.fulfill({ status: 200, contentType: "text/plain", body: prefix === hex.slice(0, 5) ? `${hex.slice(5)}:5\r\n` : "0000000000000000000000000000000000A:0\r\n" });
+  });
+  // Off by default: a save sends nothing to HIBP and warns about nothing.
+  await page.getByRole("button", { name: "New item" }).click();
+  await fill("Name", "Quiet save");
+  await fill("Password", "123456");
+  await page.getByRole("button", { name: "Save" }).click();
+  await rows().filter({ hasText: "Quiet save" }).waitFor();
+  assert.equal(await page.getByText("known data breaches").count(), 0);
+  // A weak password lights the bell (no banner on the list); its row opens the report, which lists it.
+  assert.equal(await page.getByText(/Logins need attention/).count(), 0);
+  await page.getByRole("button", { name: /notification/ }).click();
+  await page.getByRole("button", { name: /Logins need attention/ }).click();
+  await page.getByRole("heading", { name: /Weak passwords/ }).waitFor();
+  await back();
+  // Dismissed, it stays away (a reopened popup too) until more logins need attention.
+  await page.getByRole("button", { name: /notification/ }).click();
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await page.getByText(/Logins need attention/).waitFor({ state: "hidden" });
+  await page.reload();
+  await rows().filter({ hasText: "Quiet save" }).waitFor();
+  assert.equal(await page.getByRole("button", { name: /notification/ }).count(), 0);
+  await page.evaluate(() => localStorage.setItem("breachSave", "on"));
+  await page.getByRole("button", { name: "New item" }).click();
+  await fill("Name", "Loud save");
+  await fill("Password", "123456");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByText("Found in 5 known data breaches").waitFor();
+  await page.evaluate(() => localStorage.setItem("breachSave", "off"));
+  await ctx.unroute("https://api.pwnedpasswords.com/range/*");
 });
 
 await step("editor: new card with a hidden custom field; clone; favorite", async () => {

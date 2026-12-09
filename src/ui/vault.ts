@@ -6,6 +6,7 @@ import { generatorScreen } from "./generator.ts";
 import { editView } from "./vault-edit.ts";
 import { itemView, largeTypeView, qrView, repromptView } from "./vault-item.ts";
 import { listView } from "./vault-list.ts";
+import { noticesView } from "./notices.ts";
 import { closeMenu, type Ctx, type EditDraft, loadList, setCurrentCtx, st } from "./vault-shared.ts";
 import { foldersView, orgView, reportView } from "./vault-tools.ts";
 
@@ -38,6 +39,7 @@ function routeScreen(ctx: Ctx): HTMLElement {
     case "edit": return st.draft ? editScreen(ctx, st.draft, r.isNew) : listView(ctx);
     case "folders": return foldersView(ctx);
     case "report": return reportView(ctx);
+    case "notices": return noticesView(ctx);
     case "org": return orgView(ctx, r.id);
     case "list": return listView(ctx);
   }

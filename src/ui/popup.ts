@@ -4,6 +4,7 @@ import { loadCommonWords } from "../shared/strength.ts";
 import { createBiometricCredential, getBiometricPrf, platformAuthenticatorAvailable } from "./biometric.ts";
 import { h, inPanel, isRecord, motionOff, newSession, t, targetEl } from "./dom.ts";
 import { emergencyOpen, emergencyScreen } from "./emergency.ts";
+import { headsUp } from "./notices.ts";
 import { generatorScreen } from "./generator.ts";
 import { icon, type IconName } from "./icons.ts";
 import { navMotion } from "./motion.ts";
@@ -65,6 +66,7 @@ function unlockedView(s: Extract<State, { phase: "unlocked" }>): DocumentFragmen
   const detail = !!passkeyRequestId || (ui.tab === "vault" && vaultRouteKey() !== "list");
   const frag = document.createDocumentFragment();
   frag.append(
+    (!detail && headsUp(vaultCtx)) || "",
     tabContent(s),
     ...(detail
       ? []
@@ -117,6 +119,15 @@ const vaultCtx: Ctx = {
     render();
   },
   afterRender: (fn) => (swapPending ? afterSwap.push(fn) : fn()),
+  alerts: () => {
+    const s = getState();
+    return s?.phase === "unlocked" ? { notices: s.notices ?? 0, loginRequests: s.loginRequests ?? 0 } : { notices: 0, loginRequests: 0 };
+  },
+  reviewRequests: () => {
+    ui.requestsOpen = true;
+    ui.requests = undefined; // asked again: the banner may have answered one since
+    render();
+  },
   shareAsSend: (text) => {
     startTextSend(text);
     ui.tab = "send";
@@ -181,7 +192,7 @@ function screenKey(s: State): string {
   if (s.phase === "setup" || ui.editServer) return "setup";
   if (s.phase !== "unlocked") return s.phase;
   if (passkeyRequestId) return "passkey";
-  if (s.loginRequests && !ui.requestsLater) return "loginRequest";
+  if (s.loginRequests && ui.requestsOpen) return "loginRequest";
   return ui.tab === "vault" ? `vault:${vaultRouteKey()}` : ui.tab;
 }
 
@@ -192,7 +203,7 @@ function buildView(s: State): Node {
   if (s.phase === "deviceLogin") return deviceLoginView(s);
   if (s.phase === "locked") return lockedView(s);
   if (passkeyRequestId) return passkeyScreen(vaultCtx);
-  if (s.loginRequests && !ui.requestsLater) return loginRequestView(s);
+  if (s.loginRequests && ui.requestsOpen) return loginRequestView(s);
   return unlockedView(s);
 }
 
@@ -219,6 +230,10 @@ export function render(): void {
     resetPasskey(); // nor a master password typed for a passkey request
     scrollMemory.clear(); // a locked or logged-out screen never restores a vault position
     ui.requests = undefined;
+  }
+  // Once no request waits, the next one comes as a banner again, not over the whole screen.
+  if (s.phase !== "unlocked" || !s.loginRequests) {
+    ui.requestsOpen = false;
   }
   const view = buildView(s);
   const key = screenKey(s);
@@ -266,7 +281,8 @@ setRenderer(render);
 // Escape on a sub-screen (item, editor, a Send form) goes back, as its top-left button does; the editor's own
 // unsaved-changes check still applies. An open menu takes the Escape itself, and a search box clears first.
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || e.defaultPrevented || document.querySelector(":popover-open")) return;
+  // The heads-up is an open popover too, but no menu: Escape still goes back while it shows.
+  if (e.key !== "Escape" || e.defaultPrevented || document.querySelector(":popover-open:not(.heads-wrap)")) return;
   const back = app.querySelector<HTMLElement>(".top > button.icon-btn:first-child");
   if (!back) return;
   e.preventDefault();
@@ -308,7 +324,7 @@ const FALLBACK_SETTINGS: State["settings"] = {
   autoLockMinutes: 15, timeoutAction: "lock", lockOnSystemLock: true, inlineMenu: true, savePrompt: true, neverSave: [], blocked: [],
   defaultManager: false, favicons: false, autoCopyTotp: true, defaultUriMatch: 0, clearClipboardDelay: "oneMinute",
   autofillOnPageLoad: false, autofillOnPageLoadDefault: true, autosubmit: false, inlineMenuCards: true, inlineMenuIdentities: true, signupUsernames: "private", contextMenu: true,
-  showCardsOnTab: true, showIdentitiesOnTab: true, quickActionMenus: false, badgeCounter: true,
+  showCardsOnTab: true, showIdentitiesOnTab: true, quickActionMenus: false, badgeCounter: true, leakWatch: false,
 };
 
 void stateRequest({ type: "getState" }).then((res) => {
@@ -322,11 +338,12 @@ void stateRequest({ type: "getState" }).then((res) => {
   render();
 });
 
+const listLength = (v: unknown): number => (Array.isArray(v) ? v.length : 0);
+const stateCount = (s: State, key: "loginRequests" | "notices"): number => (s.phase === "locked" || s.phase === "unlocked" ? (s[key] ?? 0) : 0);
+
 function shouldRefreshSession(next: Record<string, unknown> | undefined, cur: State): boolean {
-  // A login request pushed while the popup is open shows at once.
-  const curRequests = "loginRequests" in cur ? (cur.loginRequests ?? 0) : 0;
-  const nextRequests = Array.isArray(next?.loginRequests) ? next.loginRequests.length : 0;
-  if (nextRequests !== curRequests) return true;
+  // A login request pushed while the popup is open shows at once, and so does a notice (the bell's count).
+  if ((["loginRequests", "notices"] as const).some((k) => listLength(next?.[k]) !== stateCount(cur, k))) return true;
   // loggedOut -> locked (SSO finished in another tab) leaves `unlocked` false, so a logged-out view always refreshes.
   return typeof next?.unlocked === "boolean" && (next.unlocked !== (cur.phase === "unlocked") || cur.phase === "loggedOut");
 }

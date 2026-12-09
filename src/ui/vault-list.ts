@@ -5,6 +5,7 @@ import { type Child, chipRow, h, inputVal, plural, setUiPref, t, uiPref } from "
 import { icon, type IconName } from "./icons.ts";
 import { newItem } from "./vault-edit.ts";
 import { itemRow, matches, saveFromPage, searchable, sortItems, suggestionRow } from "./vault-list-rows.ts";
+import { bellButton } from "./notices.ts";
 import { TYPE_LABEL } from "./vault-schema.ts";
 import { clearOpened, type Ctx, errorBox, iconButton, loadOpened, menu, open, recentShown, sectionTitle, SORT_KEY, SORTS, st, syncNow, topBar } from "./vault-shared.ts";
 
@@ -258,15 +259,8 @@ function filterChips(ctx: Ctx): HTMLElement {
   );
 }
 
-const attentionCount = () =>
-  !st.attentionHidden && uiPref("attentionBanner") === "on" && !st.query && !st.folder
-    ? (st.list?.items.filter((i) => i.reused || i.weak).length ?? 0)
-    : 0;
-
 function listBanner(ctx: Ctx): Child {
-  // One banner at a time, so the list stays near the top. The default-manager offer goes first: it is asked once and
-  // never again, while "Not now" on the attention banner only lasts until the popup closes, so the other order could
-  // hold the offer back for good.
+  // The default-manager offer, asked once. Weak and reused passwords are under the bell (notices.ts), not here.
   const settings = ctx.settings();
   if (settings && !settings.defaultManager && uiPref("defaultAsked") !== "yes" && st.list?.items.length) {
     return h(
@@ -287,27 +281,7 @@ function listBanner(ctx: Ctx): Child {
       ),
     );
   }
-  const attention = attentionCount();
-  if (!attention) return null;
-  return h(
-    "div",
-    { class: "notice banner warn", role: "region", "aria-label": t("securityReport") },
-    icon("error"),
-    h(
-      "div",
-      {},
-      h("strong", {}, t("attentionTitle", String(attention))),
-      h("p", { class: "caption" }, t("attentionBody")),
-      h(
-        "div",
-        { class: "row-actions" },
-        h("button", { type: "button", class: "btn tonal small", onclick: () => open(ctx, { kind: "report" }) }, t("attentionReview")),
-        h("button", { type: "button", class: "btn text small", onclick: () => ((st.attentionHidden = true), ctx.rerender()) }, t("defaultAskLater")),
-        // For good; Settings → "Weak and reused password banner" brings it back.
-        h("button", { type: "button", class: "btn text small", onclick: () => (setUiPref("attentionBanner", "off"), ctx.rerender()) }, t("attentionNever")),
-      ),
-    ),
-  );
+  return null;
 }
 
 function searchControl(redraw: () => void): HTMLElement {
@@ -388,6 +362,7 @@ export function listView(ctx: Ctx): HTMLElement {
     { class: "page list-page" },
     topBar(
       searchControl(redraw),
+      bellButton(ctx),
       makeSortButton(ctx),
       iconButton("refresh", t("syncNow"), () => void syncNow(ctx, true), { id: "vault-sync", class: `icon-btn sm${st.syncing ? " spin" : ""}`, disabled: st.syncing }),
       iconButton("lock", t("lockNow"), () => ctx.lock(), { class: "icon-btn sm" }),

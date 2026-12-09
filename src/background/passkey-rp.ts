@@ -7,6 +7,7 @@ import { Psl } from "../autofill/match.ts";
 import { checkRpId, checkRorRpId } from "../offscreen/fido2.ts";
 import { coreCall } from "./core.ts";
 import { assertEpoch, lockEpoch } from "./lock.ts";
+import { addNotice } from "./notices.ts";
 import { isBlocked } from "./private.ts";
 import { repromptPending } from "./reprompt.ts";
 import { getLocal, getTabState, setTabState } from "./store.ts";
@@ -234,8 +235,7 @@ export async function conditionalCreate(call: Extract<PasskeyCall, { kind: "crea
       itemId: item.id,
     });
     await putCipher(r.cipher, () => assertEpoch(epoch));
-    void chrome.notifications.create({
-      type: "basic", iconUrl: "icons/warren-128.png",
+    void addNotice({ kind: "passkeyUpgraded", itemId: item.id, rpId }, {
       title: chrome.i18n.getMessage("passkeyUpgradedTitle"),
       message: chrome.i18n.getMessage("passkeyUpgradedNote", [item.name || rpId, o.user.name]),
     });

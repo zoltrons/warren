@@ -60,6 +60,13 @@ async function open(path, { width = 380, height = 600 } = {}) {
 
 const scenes = {
   list: async (page) => page.getByRole("searchbox").waitFor(),
+  requests: async (page) => page.getByRole("region", { name: "Notifications" }).getByRole("button", { name: "Approve" }).waitFor(),
+  notices: async (page) => {
+    await page.getByRole("searchbox").waitFor();
+    await page.screenshot({ path: join(shots, "notices-bell.png") });
+    await page.getByRole("button", { name: /notifications/ }).click();
+    await page.getByRole("heading", { name: "Notifications" }).waitFor();
+  },
   item: async (page) => {
     await page.getByRole("searchbox").waitFor();
     await page.getByRole("listitem").filter({ hasText: "GitHub" }).first().locator(".row-main").click();

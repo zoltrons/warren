@@ -28,9 +28,10 @@ export interface Ui {
   exportFormat?: ExportFormat;
   /** Settings: a password-protected export waiting for its file password. */
   importing?: string;
-  /** Other devices' login requests: fetched when the approval screen opens; `later` hides it for this popup. */
+  /** Other devices' login requests: fetched when the approval screen opens. */
   requests?: LoginRequest[];
-  requestsLater?: boolean;
+  /** The login request screen is open (the heads-up's "Review", or the bell's row). */
+  requestsOpen?: boolean;
   /** Settings: the search box's text; rows that do not mention it are hidden. */
   settingsQuery?: string;
 }

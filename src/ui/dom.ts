@@ -15,6 +15,15 @@ export const plural = (key: string, n: number): string =>
 
 /** A date as people read it: no seconds. */
 export const when = (v: string | number): string => new Date(v).toLocaleString(UI_LOCALE, { dateStyle: "medium", timeStyle: "short" });
+const relative = new Intl.RelativeTimeFormat(UI_LOCALE, { numeric: "auto" });
+const UNITS = [["day", 86_400_000], ["hour", 3_600_000], ["minute", 60_000]] as const;
+/** "2 minutes ago", "yesterday"; the date (`when`) once it is over a week old. */
+export function ago(at: number, now = Date.now()): string {
+  const ms = at - now;
+  if (-ms > 7 * 86_400_000) return when(at);
+  const unit = UNITS.find(([, size]) => Math.abs(ms) >= size);
+  return unit ? relative.format(Math.round(ms / unit[1]), unit[0]) : relative.format(0, "minute");
+}
 /** The date alone, in the same style as `when`. */
 export const day = (v: string | number): string => new Date(v).toLocaleDateString(UI_LOCALE, { dateStyle: "medium" });
 
@@ -33,12 +42,12 @@ export function wordsStartWith(text: string, query: string): boolean {
 }
 
 export const THEMES = ["system", "light", "dark", "black"] as const;
-export type UiPrefKey = "theme" | "width" | "compact" | "motion" | "breachSave" | "defaultAsked" | "attentionBanner";
+export type UiPrefKey = "theme" | "width" | "compact" | "motion" | "breachSave" | "defaultAsked" | "attentionBanner" | "noticeSeen" | "attentionSeen";
 export const savedTheme = (): string => uiPref("theme");
 /** Popup width, compact rows and animations: per-device like the theme, as data-* on <html>. */
 export const WIDTHS = ["default", "wide", "extraWide"] as const;
 export function uiPref(key: UiPrefKey): string {
-  const fallback = { theme: "system", width: "default", compact: "off", motion: "on", breachSave: "off", defaultAsked: "no", attentionBanner: "on" }[key];
+  const fallback = { theme: "system", width: "default", compact: "off", motion: "on", breachSave: "off", defaultAsked: "no", attentionBanner: "on", noticeSeen: "0", attentionSeen: "0" }[key];
   try {
     return localStorage.getItem(key) ?? fallback;
   } catch {

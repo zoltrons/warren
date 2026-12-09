@@ -149,7 +149,24 @@ Updates caused by our own device id are ignored. Vault, folder, send and setting
 per burst, only while unlocked (the popup syncs on open anyway). Updates sent while the socket was down are lost,
 so every (re)connect queues the same `sync(false)` (a revision-date call when nothing changed), and `PUSH_ALARM`
 also syncs an unlocked vault last synced over 30 minutes ago, which covers servers without WebSockets; `LogOut` logs out; `AuthRequest` stores the id in
-`storage.session` (`loginRequests`) and shows a notification whose click opens the popup's approval screen.
+`storage.session` (`loginRequests`) and shows a notification whose click opens the popup, where a heads-up leads to
+the approval screen.
+
+### In-app notices
+
+`src/background/notices.ts` keeps what happened while the popup was closed in `storage.session` (`notices`,
+newest first, at most 30, dropped at logout): a passkey added by a site's automatic upgrade, passwords newly found
+in a data breach, a trusted contact's emergency access request. `getState` counts them with the login requests,
+and the vault list shows a bell with that count. The newest one also slides down over the top of the popup
+(a heads-up, `headsUp`): a login request, with its device, address and phrase, Approve
+and Review, until it is answered (it no longer takes the whole screen); else a notice not seen yet, which goes by
+itself after 8 s, not while the pointer or focus is on it ("seen" is a per-device time stamp, `noticeSeen`). It is a
+manual popover (top layer) in a region named "Notifications", said once by `ariaNotify()` as it appears. The bell also lists "logins need attention" (weak or reused passwords, counted in the popup from its list) while
+more of them need it than when it was last dismissed (`attentionSeen`); the vault list has no banner for it. The bell's screen (`src/ui/notices.ts`) opens the item, the security
+report (which then runs the breach check) or the emergency access screen, and dismisses one notice or all. The
+checks behind the last two run from `PUSH_ALARM` while unlocked (`src/background/watch.ts`): emergency access every
+6 hours, the breach check weekly and only with "Watch for leaked passwords" on; a failed one retries in an hour.
+Each notice names only what is new since the last check (`watch` in the encrypted private record).
 
 Log in with device (Bitwarden auth requests): the WASM makes a one-off RSA-2048 key and keeps its private half
 (about 88 KiB of WASM for RSA key generation; the fingerprint phrase avoids the SDK's bignum crate); `POST /api/auth-requests`

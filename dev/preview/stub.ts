@@ -53,7 +53,7 @@ const state: State =
           }
         : scene === "setup"
           ? { phase: "setup", settings }
-          : { phase: "unlocked", serverUrl: "https://vault.example.com", serverVersion: "1.37.4", email: "ada@example.com", settings };
+          : { phase: "unlocked", serverUrl: "https://vault.example.com", serverVersion: "1.37.4", email: "ada@example.com", settings, ...(scene === "notices" ? { notices: 3 } : {}), ...(scene === "requests" ? { loginRequests: 2 } : {}) };
 
 const item = (i: Partial<VaultItem> & { id: string; name: string }): VaultItem => ({
   type: 1,
@@ -159,6 +159,17 @@ function respond(req: Request): Response<unknown> {
       return { ok: true, data: { ...state, phase: "locked" } };
     case "vaultList":
       return { ok: true, data: listed };
+    case "loginRequests":
+      return { ok: true, data: [{ id: "r1", fingerprint: "alpha-bravo-candle-delta-ember", device: "Firefox on Linux", ip: "203.0.113.7", createdAt: Date.now() - 60_000 }] };
+    case "notices":
+      return {
+        ok: true,
+        data: [
+          { id: "n1", at: Date.now() - 600_000, kind: "emergency", who: "grace@example.com", waitDays: 7 },
+          { id: "n2", at: Date.now() - 3_600_000, kind: "exposed", itemIds: ["2", "10"] },
+          { id: "n3", at: Date.now() - 86_400_000, kind: "passkeyUpgraded", itemId: "1", rpId: "github.com" },
+        ],
+      };
     case "deleteItem":
     case "restoreItem":
     case "archiveItem":

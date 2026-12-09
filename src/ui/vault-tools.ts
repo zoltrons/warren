@@ -2,7 +2,7 @@
 import type { BreachResults, Collection, SecurityReport, VaultItem } from "../shared/messages.ts";
 import { checkedOf, type Child, h, inputVal, leave, rowOf, send, switchOf, t, withChevron } from "./dom.ts";
 import { icon } from "./icons.ts";
-import { fetchRange } from "./pwned.ts";
+import { fetchRange } from "../shared/pwned-range.ts";
 import { type Ctx, errorBox, iconButton, open, progress, sectionTitle, st, str, topBar } from "./vault-shared.ts";
 import { itemRow, sortItems } from "./vault-list.ts";
 import { twoTap, vaultAction } from "./vault-item.ts";
@@ -112,13 +112,15 @@ export function orgView(ctx: Ctx, id: string): HTMLElement {
 
 export const REPORT_PARALLEL = 6;
 
-export async function loadReport(ctx: Ctx) {
+/** `check`: also look the passwords up in HIBP at once (a "found in a data breach" notice opened the report). */
+export async function loadReport(ctx: Ctx, check?: true) {
   st.report = { done: 0, running: false, failed: false };
   const r = await send<SecurityReport>({ type: "securityReport" });
   if (st.route.kind !== "report") return;
   if (!r.ok) return ((st.error = r.error), ctx.rerender());
   st.report.data = r.data;
   ctx.rerender();
+  if (check) await checkExposed(ctx);
 }
 
 /** Asks HIBP for each prefix (a few at a time) and lets the worker match the answers against its own hashes. */
