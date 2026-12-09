@@ -109,6 +109,7 @@ function loginSummaryExtras(type: number, login: Json | undefined): Partial<Vaul
   return {
     ...(type === 1 && !s(login?.password) ? { noPassword: true } : {}),
     ...(jsonList(login?.fido2Credentials).length ? { hasPasskey: true } : {}),
+    ...(login?.passwordRevisionDate ? { passwordDate: parseTime(login.passwordRevisionDate) } : {}),
     ...(typeof autoLoad === "boolean" ? { autofillOnPageLoad: autoLoad } : {}),
   };
 }

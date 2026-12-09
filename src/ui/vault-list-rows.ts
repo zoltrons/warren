@@ -60,11 +60,14 @@ function isDuplicate(i: VaultItem): boolean {
   return ids.has(i.id);
 }
 
+const YEAR_MS = 365 * 24 * 3600 * 1000;
+
 /** What `is:` answers to. */
 const FLAGS: Record<string, (i: VaultItem) => boolean> = {
   favorite: (i) => i.favorite, reused: (i) => !!i.reused, weak: (i) => !!i.weak, totp: (i) => i.hasTotp, reprompt: (i) => !!i.reprompt,
   passkey: (i) => !!i.hasPasskey, nopassword: (i) => !!i.noPassword, readonly: (i) => i.readOnly, insecure: (i) => i.uris.some(isInsecureUri),
   duplicate: isDuplicate,
+  old: (i) => i.type === 1 && !i.noPassword && Date.now() - (i.passwordDate ?? i.creationDate ?? Date.now()) > YEAR_MS,
 };
 
 export function searchFields(i: VaultItem): Searchable {

@@ -63,6 +63,8 @@ export interface VaultItem {
   favorite: boolean; readOnly: boolean; hasTotp: boolean; noPassword?: boolean; hasPasskey?: boolean;
   reused?: number; weak?: boolean; hidesPassword?: boolean; reprompt?: boolean;
   autofillOnPageLoad?: boolean; revisionDate?: number; creationDate?: number; brand?: string;
+  /** When the login password last changed (unset: never since the item was created). */
+  passwordDate?: number;
   failed?: boolean; regexOnly?: true;
 }
 
