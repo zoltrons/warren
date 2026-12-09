@@ -99,6 +99,8 @@ interface TabState {
   ident: { origin: string; username: string; at: number };
   /** What the open menu's "Use a strong password" / "Use a private username" rows show and fill, for that document (`nonce`) only. */
   suggest: { nonce: string; password?: string; username?: string };
+  /** A guided password change opened in this tab (change-password.ts): which login, for which site, since when. */
+  change: { itemId: string; host: string; at: number };
 }
 
 export async function getTabState<K extends keyof TabState>(kind: K, tabId: number): Promise<TabState[K] | undefined> {

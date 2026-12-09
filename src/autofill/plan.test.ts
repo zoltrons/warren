@@ -351,3 +351,15 @@ test("worst-case regex custom fields and 256 formless fields stay bounded in tim
   analyzePage(formless);
   assert.ok(performance.now() - t1 < 2000, "256 formless fields analyzePage must stay fast");
 });
+
+test("a guided password change fills boxes by their autocomplete token: new and confirm, then the current one", () => {
+  const p = page([
+    field(1, "text", "user", { autocompleteType: "username" }),
+    field(2, "password", "old", { autocompleteType: "current-password" }),
+    field(3, "password", "new", { autocompleteType: "new-password" }),
+    field(4, "password", "again", { autocompleteType: "new-password" }),
+    field(5, "password", "unmarked"),
+  ]);
+  assert.deepEqual(planFill(p, { kind: "form", keys: ["new-password"] }).ops, [{ fieldId: 3, source: "new-password" }, { fieldId: 4, source: "new-password" }]);
+  assert.deepEqual(planFill(p, { kind: "form", keys: ["current-password"] }).ops, [{ fieldId: 2, source: "current-password" }]);
+});

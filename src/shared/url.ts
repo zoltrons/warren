@@ -32,3 +32,9 @@ export function normalizeServerUrl(input: string): string {
     throw new Error("Server URL must not contain credentials, a query or a fragment");
   return `${u.origin}${u.pathname.replace(/\/+$/, "")}`;
 }
+
+/** The change page may sit on another host of the site: accounts.example.com for example.com, or the reverse. */
+export const sameSite = (a: string, b: string): boolean => {
+  const [x, y] = [a, b].map((h) => h.toLowerCase().replace(/^www\./, ""));
+  return x === y || !!x?.endsWith(`.${y}`) || !!y?.endsWith(`.${x}`);
+};

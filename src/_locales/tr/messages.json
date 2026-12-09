@@ -497,6 +497,9 @@
   "copyCustomFieldName": {
     "message": "Özel alan adını kopyala"
   },
+  "errNoPasswordToChange": {
+    "message": "Bu girişin değiştirilecek bir parolası ve web sitesi yok"
+  },
   "changeOnSite": {
     "message": "Bu parolayı sitede değiştir"
   },

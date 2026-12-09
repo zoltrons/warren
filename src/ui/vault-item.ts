@@ -46,6 +46,7 @@ import {
   str,
   tile,
   timers,
+  toast,
   topBar,
   webUrl,
 } from "./vault-shared.ts";
@@ -364,14 +365,16 @@ function itemHeader(ctx: Ctx, item: Json, editable: boolean): HTMLElement {
 }
 
 /**
- * A weak, reused or old password: a link to the site's own change-password page, found through the standard
- * /.well-known/change-password address (the site redirects it; one that does not support it shows its 404).
+ * A weak, reused or old password: opens the site's change-password page (the standard /.well-known/change-password
+ * address), and Warren fills that form with the current password and a new one (background/change-password.ts).
  */
-function changeOnSite(summary: VaultItem | undefined, uris: string[]): Child {
-  const site = uris.map(webUrl).find(Boolean);
-  if (!site || !summary || !(summary.weak || summary.reused || passwordIsOld(summary))) return null;
-  const url = new URL("/.well-known/change-password", site).href;
-  return h("button", { type: "button", class: "btn text small", onclick: () => void chrome.tabs.create({ url }) }, icon("external"), t("changeOnSite"));
+function changeOnSite(ctx: Ctx, summary: VaultItem | undefined, uris: string[]): Child {
+  if (!summary || summary.readOnly || !uris.some((u) => webUrl(u)) || !(summary.weak || summary.reused || passwordIsOld(summary))) return null;
+  const run = async () => {
+    const r = await send({ type: "startPasswordChange", id: summary.id });
+    if (!r.ok) toast(ctx, r.error, { error: true });
+  };
+  return h("button", { type: "button", class: "btn text small", onclick: () => void run() }, icon("external"), t("changeOnSite"));
 }
 
 function loginMetaNodes(ctx: Ctx, item: Json, login: Json | undefined, summary: VaultItem | undefined, editable: boolean): Child[] {
@@ -385,7 +388,7 @@ function loginMetaNodes(ctx: Ctx, item: Json, login: Json | undefined, summary: 
       ? h("div", { class: "notice warn" }, icon("error"), h("div", {}, plural("reusedNotice", reused)), h("button", { type: "button", class: "btn text small", onclick: () => ((st.folder = "reused"), open(ctx, { kind: "list" })) }, t("showReused")))
       : null,
     login?.passwordRevisionDate ? h("p", { class: "caption" }, t("passwordChanged", fmtDate(login.passwordRevisionDate))) : null,
-    changeOnSite(summary, uriEntries.map((u) => u.uri)),
+    changeOnSite(ctx, summary, uriEntries.map((u) => u.uri)),
     ...section(t("websites"), ...uriEntries.map(({ uri: u, match }, i) => uriRow(ctx, i, u, match, editable ? (to) => fixUri(u, to) : undefined))),
   ];
 }

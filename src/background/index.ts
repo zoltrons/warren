@@ -34,6 +34,7 @@ import { handleFrame, handlePage, resumeSaves, showBar } from "./inline.ts";
 import { ensurePasskeyScripts, onPasskeyPort, onWindowRemoved, passkeyDecision, passkeyPrompt, resumePasskeys } from "./passkey.ts";
 import { startFieldPicker, takeFieldPick } from "./picker.ts";
 import { omniboxOpen, omniboxSuggest } from "./omnibox.ts";
+import { continuePasswordChange, startPasswordChange } from "./change-password.ts";
 import { AUTOFILL_COMMAND, autofillFromGesture, copyNewPassword, fillShownTab, onContextMenu, pageMatches, readPageLogin, resumeFill, updateTabUi } from "./autofill.ts";
 import { generateAlias, getAliasSettings, saveAliasSettings } from "./alias.ts";
 import {
@@ -219,6 +220,7 @@ const routes: { [K in Request["type"]]: (req: Extract<Request, { type: K }>) => 
   takeNewLogin: async () => { const { newLogin } = await getSession(); if (newLogin) await updateSession({ newLogin: undefined }); return newLogin ?? null; },
   vaultList: async (r) => { await requireUnlocked(); if (!r.passive) await touchAutoLock(); return vaultList(); },
   sync: withUnlocked(async (r) => { const changed = await sync(r.force); if (changed) void resumePasskeys().catch(() => undefined); return changed ? vaultList() : null; }),
+  startPasswordChange: withUnlocked((r) => startPasswordChange(r.id)),
   getItem: withUnlocked(async (r) => (await requireRepromptClear(r.id), coreCall({ op: "getCipher", id: r.id }))),
   totp: withUnlocked(async (r) => (await requireRepromptClear(r.id), coreCall({ op: "totp", id: r.id })), false),
   saveItem: withUnlocked((r) => save(r.item, r.collectionIds)),
@@ -406,6 +408,7 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   if (info.url) void duoTabUpdated(tabId, info.url).catch((e: unknown) => console.error(e));
   if (info.status !== "complete") return;
   queue = queue.then(() => showBar(tabId)).catch((e: unknown) => console.error(e));
+  void continuePasswordChange(tabId, tab).catch((e: unknown) => console.warn("password change", e));
   if (tab.active) void updateTabUi();
 });
 chrome.tabs.onActivated.addListener(() => void updateTabUi());
