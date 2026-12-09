@@ -1,10 +1,11 @@
-// Guided password change. "Change this password on the site" opens the site's /.well-known/change-password in a tab
+// Site account pages found through well-known URLs. Guided password change: "Change this password on the site" opens the site's /.well-known/change-password in a tab
 // Warren remembers for a while. When that tab shows a form marked up for a change (autocomplete="new-password", the
 // markup browsers' own automated password change asks sites for), a fresh password goes into the new and confirm
 // boxes and the login's current one into autocomplete="current-password". The user submits; the save bar's update
 // waits for that, so a password the site refuses never replaces the one that works.
 import type { VaultItem } from "../shared/messages.ts";
-import { httpUrl, sameSite } from "../shared/url.ts";
+import { httpUrl, passkeyEnrollUrl, sameSite } from "../shared/url.ts";
+import { readBytes } from "../transport/http.ts";
 import { UserError, msg } from "./errors.ts";
 import { coreCall } from "./core.ts";
 import { fillInFrames } from "./engine.ts";
@@ -58,4 +59,26 @@ export async function continuePasswordChange(tabId: number, tab: chrome.tabs.Tab
   const current = typeof full.login?.password === "string" ? full.login.password : "";
   if (current) await fillInFrames(tabId, { frameIds: [hit.frameId] }, { mode: "form", origin, values: { "current-password": current }, epoch });
   await loginSubmitted(tabId, url.href, item.sub, fresh, { generated: true, beforeSubmit: true });
+}
+
+/**
+ * "Add a passkey on this site": the `enroll` page the site lists in /.well-known/passkey-endpoints (W3C draft), asked
+ * only on this click (the request tells the site someone looked). No cookies, a small bounded body. Redirects are
+ * followed (paypal.com serves it from paypalobjects.com, as text/plain): the page opened must still be on the login's
+ * own site (passkeyEnrollUrl).
+ */
+export async function openPasskeyEnroll(id: string): Promise<null> {
+  const item = await coreCall<VaultItem>({ op: "cipherSummary", id });
+  const site = item.uris.map(website).find((u) => u?.protocol === "https:");
+  let doc: unknown;
+  try {
+    const res = site && (await fetch(new URL("/.well-known/passkey-endpoints", site), { credentials: "omit", redirect: "follow", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(8000) }));
+    if (res && res.ok) doc = JSON.parse(new TextDecoder().decode(await readBytes(res, 16 * 1024, "passkey endpoints")));
+  } catch {
+    // offline, no such file, not JSON: the site lists no page
+  }
+  const url = site && passkeyEnrollUrl(doc, site.hostname);
+  if (!url) throw new UserError("invalid", msg("errNoPasskeyPage"));
+  await chrome.tabs.create({ url });
+  return null;
 }

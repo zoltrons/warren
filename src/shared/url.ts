@@ -38,3 +38,10 @@ export const sameSite = (a: string, b: string): boolean => {
   const [x, y] = [a, b].map((h) => h.toLowerCase().replace(/^www\./, ""));
   return x === y || !!x?.endsWith(`.${y}`) || !!y?.endsWith(`.${x}`);
 };
+
+/** The `enroll` page of a /.well-known/passkey-endpoints document (W3C draft), if it is an https page of the same site. */
+export function passkeyEnrollUrl(doc: unknown, host: string): string | undefined {
+  const raw: unknown = typeof doc === "object" && doc !== null ? Reflect.get(doc, "enroll") : undefined;
+  const url = typeof raw === "string" ? URL.parse(raw) : null;
+  return url?.protocol === "https:" && sameSite(url.hostname, host) ? url.href : undefined;
+}

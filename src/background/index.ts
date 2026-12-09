@@ -34,7 +34,7 @@ import { handleFrame, handlePage, resumeSaves, showBar } from "./inline.ts";
 import { ensurePasskeyScripts, onPasskeyPort, onWindowRemoved, passkeyDecision, passkeyPrompt, resumePasskeys } from "./passkey.ts";
 import { startFieldPicker, takeFieldPick } from "./picker.ts";
 import { omniboxOpen, omniboxSuggest } from "./omnibox.ts";
-import { continuePasswordChange, startPasswordChange } from "./change-password.ts";
+import { continuePasswordChange, openPasskeyEnroll, startPasswordChange } from "./change-password.ts";
 import { AUTOFILL_COMMAND, autofillFromGesture, copyNewPassword, fillShownTab, onContextMenu, pageMatches, readPageLogin, resumeFill, updateTabUi } from "./autofill.ts";
 import { generateAlias, getAliasSettings, saveAliasSettings } from "./alias.ts";
 import {
@@ -221,6 +221,7 @@ const routes: { [K in Request["type"]]: (req: Extract<Request, { type: K }>) => 
   vaultList: async (r) => { await requireUnlocked(); if (!r.passive) await touchAutoLock(); return vaultList(); },
   sync: withUnlocked(async (r) => { const changed = await sync(r.force); if (changed) void resumePasskeys().catch(() => undefined); return changed ? vaultList() : null; }),
   startPasswordChange: withUnlocked((r) => startPasswordChange(r.id)),
+  passkeyEnroll: withUnlocked((r) => openPasskeyEnroll(r.id)),
   getItem: withUnlocked(async (r) => (await requireRepromptClear(r.id), coreCall({ op: "getCipher", id: r.id }))),
   totp: withUnlocked(async (r) => (await requireRepromptClear(r.id), coreCall({ op: "totp", id: r.id })), false),
   saveItem: withUnlocked((r) => save(r.item, r.collectionIds)),

@@ -500,6 +500,12 @@
   "errNoPasswordToChange": {
     "message": "This login has no password and website to change"
   },
+  "addPasskeyOnSite": {
+    "message": "Add a passkey on this site"
+  },
+  "errNoPasskeyPage": {
+    "message": "This site does not list a page for adding a passkey (/.well-known/passkey-endpoints)."
+  },
   "changeOnSite": {
     "message": "Change this password on the site"
   },

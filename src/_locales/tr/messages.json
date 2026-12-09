@@ -500,6 +500,12 @@
   "errNoPasswordToChange": {
     "message": "Bu girişin değiştirilecek bir parolası ve web sitesi yok"
   },
+  "addPasskeyOnSite": {
+    "message": "Bu sitede passkey ekle"
+  },
+  "errNoPasskeyPage": {
+    "message": "Bu site passkey eklemek için bir sayfa bildirmiyor (/.well-known/passkey-endpoints)."
+  },
   "changeOnSite": {
     "message": "Bu parolayı sitede değiştir"
   },
