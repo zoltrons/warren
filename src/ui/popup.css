@@ -84,7 +84,7 @@
   --warning: var(--ink-yellow);
   --warning-weak: rgba(134 98 9 / 0.1);
   --error: var(--ink-red);
-  --error-container: rgba(200 40 60 / 0.1);
+  --error-container: rgba(200 40 60 / 0.08);
   --attention: var(--ink-violet);
   --attention-weak: rgba(111 74 197 / 0.1);
 
@@ -254,31 +254,32 @@
   }
 }
 
-/* Pure black (OLED): the dark theme with flat black surfaces; cards are told apart by a lifted grey. */
+/* Pure black (OLED): the dark theme with pure black page; cards are told apart by a subtle lifted charcoal. */
 :root[data-theme="black"] {
   --surface: #000000;
-  --surface-container: #000000;
-  --surface-container-high: #1a1a1a;
-  --surface-dim: #000000;
+  --surface-container: #121212;
+  --surface-container-high: #1e1e1e;
+  --surface-dim: #0a0a0a;
   --tile-mix: 36%;
   --outline-variant: rgba(255 211 220 / 0.22);
   --on-primary: #000000;
   --switch-thumb: #000000;
-  --switch-off: rgba(255 247 248 / 0.45);
+  --switch-off: rgba(255 247 248 / 0.5);
   --primary-container: rgba(255 79 123 / 0.28);
-  --outline: rgba(255 211 220 / 0.41);
+  --outline: rgba(255 211 220 / 0.43);
 }
 
 /* ---------- base ---------- */
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
+/* Paint the root canvas too: body has container-type: inline-size, which stops body's background from propagating
+   below short centered screens (locked, setup). */
+html { background: var(--surface); }
 /* The action popup sizes itself to its content, up to Chrome's 600 px limit. Asking for the limit keeps the
    window the same height on every screen; taller screens scroll. The gutter does the same for the width. */
 html:not(.frame, .panel) { scrollbar-gutter: stable; }
-/* Locked/login screens are short: a transient height change (error box, busy bar) must not flash a scrollbar. */
 /* html.centered: set by popup.ts render (a :has() on the root re-checked the whole list on every DOM change). */
-html.centered:not(.frame) { overflow-y: hidden; }
 html.centered body, html.centered #app { min-height: 0; }
 .page.center { padding-bottom: 24px; }
 /* Narrow layouts key on the body's width (@container below), not the viewport's: Chrome sizes the action popup by
@@ -356,19 +357,19 @@ svg.i.solid { fill: currentColor; }
 .field select:focus-visible,
 .field-card input:focus-visible,
 .field-card select:focus-visible,
-.row input:focus-visible,
-.row select:focus-visible,
-.menu-item:focus-visible,
-.nav button:focus-visible,
-.chip:focus-visible,
-.btn:focus-visible,
-.icon-btn:focus-visible,
-.row:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); }
+.select > select:focus-visible,
+.switch input:focus-visible { box-shadow: none; }
+/* Standalone inputs and unwrapped selects inside rows paint a 2 px inset border on focus. */
+.row input:not([type="checkbox"], [type="range"], [type="file"]):focus-visible,
+.row > select:focus-visible { border-color: var(--focus-ring); box-shadow: inset 0 0 0 1px var(--focus-ring); }
+/* Hidden file pickers inside label controls paint the ring on their visible label. */
+label.row:has(> input[type="file"]:focus-visible) { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+label.icon-btn:has(> input[type="file"]:focus-visible),
+label.btn:has(> input[type="file"]:focus-visible) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus-ring); }
 /* An "on" switch is the ring's own color: a gap of the card color keeps the ring readable around it. */
 .switch input:checked:focus-visible + span { box-shadow: 0 0 0 2px var(--surface-container), 0 0 0 4px var(--focus-ring); }
-.search input:focus-visible, .field input:focus-visible, .field textarea:focus-visible, .field select:focus-visible, .row input:focus-visible, .row select:focus-visible, .field-card input:focus-visible, .field-card select:focus-visible { box-shadow: none; }
 /* Rows sit in a card that clips its overflow: their ring is drawn inside, so no edge of it is cut off. */
-.row:focus-visible, .row-main:focus-visible, .heads-main:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+.row:focus-visible, .row-main:focus-visible, .body.copyable:focus-visible, .heads-main:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 /* Filled and tonal controls: a gap of the page color between the control and its ring. */
 .btn:focus-visible, .icon-btn:focus-visible, .chip:focus-visible { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus-ring); }
 [hidden] { display: none !important; }
@@ -405,6 +406,13 @@ svg.i.solid { fill: currentColor; }
 .top h1 { font-size: var(--fs-title-medium); font-weight: 500; line-height: 1.25; margin: 0; flex: 1; min-width: 0; }
 .top h1.ellipsis { font-size: var(--fs-title-small); }
 .top > svg.i { color: var(--primary); }
+/* Optical alignment: the 18 px glyph inside a leading 32 px back button sits flush with the 16 px content edge. */
+.top > .icon-btn:first-child { margin-inline-start: -7px; }
+/* Narrow side panels (≤ 300 px): keep the search box full-width on its own line instead of squishing it beside 5 icons. */
+@container (max-width: 300px) {
+  .top:has(> .search) { flex-wrap: wrap; row-gap: 8px; justify-content: flex-end; }
+  .top:has(> .search) > .search { flex: 1 0 100%; }
+}
 
 .icon-btn {
   width: 2rem; height: 2rem; padding: 0; /* icon button: 32 px round at the 16 px base; rem so it grows with the text */
@@ -464,7 +472,7 @@ button.heads-main { cursor: pointer; }
 .btn.approve:hover { background-image: linear-gradient(rgb(from var(--on-primary) r g b / 0.08), rgb(from var(--on-primary) r g b / 0.08)); }
 /* The list's bell: how many notices wait, on a small capsule at its corner. */
 .bell .count {
-  position: absolute; top: -2px; right: -4px; min-width: 16px; padding: 0 4px; border-radius: 8px;
+  position: absolute; top: -1px; right: -2px; min-width: 16px; padding: 0 4px; border-radius: 8px;
   background: var(--primary); color: var(--on-primary);
   font: 600 10px/16px var(--font); text-align: center; font-variant-numeric: tabular-nums;
 }
@@ -522,7 +530,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 
 /* Selects: a plain label plus the app's chevron; the native control is transparent on top. */
 .select { position: relative; display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 2px; border-radius: var(--corner-extra-small); }
-.select-value { font-size: var(--fs-body-small); font-weight: 500; color: var(--on-surface); white-space: nowrap; }
+.select-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-body-small); font-weight: 500; color: var(--on-surface); white-space: nowrap; }
 .select > select { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .select > svg.i { width: 1rem; height: 1rem; color: var(--on-surface-variant); pointer-events: none; }
 /* The open list looks like the app's popover menu (.menu), not the browser's default one. */
@@ -548,6 +556,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 .field-card .select-value { font-size: var(--fs-body-small); font-weight: 400; color: var(--on-surface-variant); }
 .field-card .select > svg.i { color: var(--on-surface-variant); }
 .field .trailing { display: flex; align-items: center; gap: 2px; }
+.field:has(:disabled) { opacity: var(--disabled); }
 .field-block { display: flex; flex-direction: column; gap: 4px; }
 .sheet-body .field { background: var(--surface); }
 
@@ -580,7 +589,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 .btn:disabled { opacity: var(--disabled); cursor: default; }
 .actions { display: flex; flex-direction: column; gap: 8px; }
 .actions.apart { margin-top: 0; }
-.row-actions { flex-direction: row; justify-content: flex-end; gap: 8px; }
+.row-actions { display: flex; flex-direction: row; justify-content: flex-end; gap: 8px; }
 
 /* ---------- chips (filter chips: 32 px pills like Chrome's buttons and segments, outlined; tonal with a check when on) ---------- */
 
@@ -605,7 +614,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .chip:disabled { opacity: var(--disabled); cursor: default; }
-.chips.scroll { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding: 2px 16px; }
+.chips.scroll { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; margin-block: -2px; padding: 4px 16px; }
 .chips.scroll::-webkit-scrollbar { display: none; }
 /* Each edge fades only while there is more to scroll that way (a scroll-driven animation of the two stops). */
 @property --fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
@@ -624,11 +633,11 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 .chips.segmented { flex-wrap: nowrap; gap: 0; }
 /* Long labels (four username types, Turkish) wrap to two lines instead of clipping mid-word. */
 .chips.segmented .chip { border-color: var(--outline); flex: 1 1 0; min-width: 0; justify-content: center; padding: 4px 8px; height: auto; min-height: 32px; line-height: 1.2; text-align: center; border-radius: 0; margin-inline-start: -1px; overflow-wrap: anywhere; }
-.chips.segmented .chip:first-child { border-radius: var(--corner-full) 0 0 var(--corner-full); margin-inline-start: 0; }
-.chips.segmented .chip:last-child { border-radius: 0 var(--corner-full) var(--corner-full) 0; }
+.chips.segmented .chip:first-child { border-radius: 16px 0 0 16px; margin-inline-start: 0; }
+.chips.segmented .chip:last-child { border-radius: 0 16px 16px 0; }
 .chips.segmented .chip[aria-pressed="true"] { border-color: var(--outline); position: relative; }
 .chips.segmented .chip[aria-pressed="true"]::before { display: none; }
-.chips.segmented .chip[aria-pressed="true"] svg.i { display: block; }
+.chips.segmented .chip[aria-pressed="true"] svg.i { display: block; color: currentColor; }
 /* Without scroll-driven animations the end edge always fades, so a cut chip still reads as "more this way". */
 @supports not (animation-timeline: scroll()) { .chips.scroll { animation: none; --fade-end: 20px; } }
 .chips.scroll .chip { flex: none; }
@@ -665,6 +674,8 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 button.row, a.row, label.row { cursor: pointer; }
 button.row:hover, a.row:hover, label.row:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
 button.row:active, a.row:active { background-image: linear-gradient(var(--state-pressed), var(--state-pressed)); }
+button.row:disabled { opacity: var(--disabled); cursor: default; }
+button.row:disabled:hover { background-image: none; }
 a.row { text-decoration: none; color: var(--on-surface); }
 /* A row whose body opens the item, with its own action on the right: the button fills the row so the
    whole left side is a hit target, while the row itself paints the hover (the button is transparent). */
@@ -683,8 +694,8 @@ a.row { text-decoration: none; color: var(--on-surface); }
 .row > .quick-action { margin-inline: -6px; transition: opacity var(--effects-fast) var(--effects); }
 .row > .quick-action + .btn { margin-inline-start: 4px; }
 /* The list's Fill is a text button in the link color (Chrome's quiet row action), so the names lead. */
-.row > .btn.small.tonal { background: transparent; border-color: transparent; color: var(--link); }
-.row > .btn.small.tonal:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
+.list-body .row > .btn.small.tonal { background: transparent; border-color: transparent; color: var(--link); }
+.list-body .row > .btn.small.tonal:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
 .row > .quick-action:disabled { display: none; }
 /* Collapsed rather than transparent, so a favorite star sits at the edge; the -6px margins cancel the
    row gap. Still focusable: tabbing to one opens the row up. */
@@ -692,8 +703,8 @@ a.row { text-decoration: none; color: var(--on-surface); }
   .row:not(:hover, :focus-within) > .quick-action { width: 0; opacity: 0; overflow: hidden; }
   /* The open actions take the place of the code and favorite marks; a weak or reused warning stays. */
   .row:is(:hover, :focus-within):has(> .quick-action:not(:disabled)) .meta:not(.warn) { display: none; }
-  /* Send rows: copy and delete show on the hovered or focused row; an armed delete stays. */
-  .row:not(:hover, :focus-within) > .hover-actions:not(:has(.danger)) { opacity: 0; }
+  /* Send rows: keep copy and delete gently visible at rest so the affordance is clear, full strength on hover/focus. */
+  .row:not(:hover, :focus-within) > .hover-actions:not(:has(.danger)) { opacity: 0.65; }
 }
 /* Item view: the label and value copy on a click. */
 .body.copyable { cursor: pointer; }
@@ -726,7 +737,7 @@ a.row { text-decoration: none; color: var(--on-surface); }
 /* A switch or file row in a form (Send, 2FA, editor) is a list row on a card surface, as Material sets switches: no
    field edge, so it is not mistaken for a box to type in. */
 .form-row, .check-card { border: 0; border-radius: var(--corner-small); background: var(--surface-container); cursor: pointer; }
-.form-row:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
+.form-row:hover, .check-card:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
 .form-row:has(input:focus-visible) { box-shadow: 0 0 0 2px var(--focus-ring); }
 .row select { border: 0; background: transparent; color: var(--on-surface); font-weight: 500; font-size: var(--fs-body-small); cursor: pointer; padding: 4px; border-radius: var(--corner-extra-small); }
 .row select:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
@@ -736,21 +747,20 @@ a.row { text-decoration: none; color: var(--on-surface); }
   background: transparent; padding: 6px 8px;
 }
 .row.field-row { padding-block: 8px; align-items: flex-start; }
-.row.totp-row { align-items: center; }
-/* Centers the 18 px glyph on the label + value pair (~36 px), level with the actions, like the TOTP row. */
-.row.field-row:not(.totp-row) > svg.i:first-child { margin-top: 9px; }
-.row.field-row:not(.totp-row) > .field-actions { margin-top: 2px; }
+/* Centers the 18 px glyph on the label + value pair (~36 px), level with the actions, on every field row including TOTP. */
+.row.field-row > svg.i:first-child { margin-top: 9px; }
+.row.field-row > .field-actions { margin-top: 2px; }
 /* Trailing value actions stay a tight pair instead of inheriting the row gap. */
 .field-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 /* Too narrow for text and controls side by side (large text, a narrow panel): the controls drop under the text
    rather than squeezing it to a word per line or over it. */
-.row:has(> .field-actions, > .select, > .row-main) { flex-wrap: wrap; }
-.row:has(> .field-actions, > .select) > .body { flex: 1 1 5em; }
+.row:has(> .field-actions, > .select, > .row-main, > .trailing) { flex-wrap: wrap; }
+.row:has(> .field-actions, > .select, > .trailing) > .body { flex: 1 1 5em; }
 /* A list row keeps room for its tile and name; Fill and the actions wrap under it before that. */
 .row > .row-main { flex: 1 1 8em; }
 /* Very narrow (a side panel at high zoom): the status marks give their room to the name; the row's label keeps them. */
 @container (max-width: 240px) { .row-main .meta { display: none; } }
-.row > .field-actions, .row > .select { margin-inline-start: auto; }
+.row > .field-actions, .row > .select, .row > .trailing { margin-inline-start: auto; }
 .row > .trailing { display: flex; align-items: center; gap: 8px; flex: none; }
 /* Inline-editable text inside a row (folder names, the new-folder field). */
 .row-input {
@@ -804,9 +814,9 @@ a.row { text-decoration: none; color: var(--on-surface); }
 .tile.glyph { background: var(--primary-container); color: var(--on-primary-container); }
 .card-mark { width: 30px; height: auto; border-radius: 3px; box-shadow: 0 0 0 1px var(--outline-variant); }
 .hero .card-mark { width: 40px; }
-.tile img { width: 20px; height: 20px; }
+.tile img { width: 20px; height: 20px; object-fit: contain; }
 .hero .tile { width: 44px; height: 44px; border-radius: var(--corner-small); font-size: var(--fs-title-medium); }
-.hero .tile img { width: 24px; height: 24px; }
+.hero .tile img { width: 24px; height: 24px; object-fit: contain; }
 
 /* ---------- switches (Chrome's toggle: outlined track and small knob off, filled track and larger knob on) ---------- */
 
@@ -828,6 +838,8 @@ a.row { text-decoration: none; color: var(--on-surface); }
 .switch input:checked + span { background: var(--switch-on); box-shadow: none; }
 .switch input:checked + span::after { background: var(--switch-thumb); transform: translateX(12px); }
 .switch input:focus-visible + span { box-shadow: inset 0 0 0 2px var(--switch-off), 0 0 0 2px var(--surface-container), 0 0 0 4px var(--focus-ring); }
+.switch input:disabled { cursor: default; }
+.switch input:disabled + span { opacity: var(--disabled); }
 .check { display: flex; align-items: center; gap: 12px; padding: 4px 4px 4px 12px; }
 .check .body { flex: 1; }
 
@@ -841,7 +853,7 @@ a.row { text-decoration: none; color: var(--on-surface); }
   flex: 1; min-width: 0;
   transition: border-color var(--effects-fast) var(--effects), box-shadow var(--effects-fast) var(--effects);
 }
-.search:focus-within { border-color: var(--focus-ring); background: var(--surface); }
+.search:focus-within { border-color: var(--focus-ring); box-shadow: inset 0 0 0 1px var(--focus-ring); background: var(--surface); }
 .page > .search { flex: none; }
 .search svg.i { width: 1.125rem; height: 1.125rem; color: var(--on-surface-variant); }
 .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: var(--fs-body-medium); }
@@ -873,15 +885,17 @@ a.row { text-decoration: none; color: var(--on-surface); }
 .notice svg.i { color: var(--on-surface-variant); }
 .notice.warn { padding: 8px 12px; border-radius: var(--corner-small); border: 1px solid; background: var(--error-container); border-color: color-mix(in srgb, var(--error) 22%, transparent); color: var(--error); }
 .notice.warn svg.i { color: var(--error); }
-/* A banner with actions (vault list) is a card: the icon carries the tone and sits on the title's line, the text
-   stays in the ink roles, so a warning doesn't paint the whole top of the list red. */
+.notice.info, .notice.info svg.i { color: var(--success); }
+/* A banner with actions (vault list) is a card: the icon sits in the same 32 px column as list tiles below it. */
 .notice.banner, .notice.banner.warn {
-  align-items: flex-start; gap: 12px; padding: 12px 16px 8px;
+  align-items: flex-start; gap: 12px; padding: 12px;
   border: 0; border-radius: var(--corner-medium);
   background: var(--surface-container); color: var(--on-surface-variant);
 }
 .notice.banner strong { color: var(--on-surface); font-weight: 500; }
-.notice.banner > svg.i { margin-top: 1px; }
+.notice.banner > svg.i { margin-top: 1px; margin-inline: 7px; }
+.notice.banner .caption { margin: 2px 0 8px; }
+.notice.banner .row-actions { justify-content: flex-start; }
 
 /* ---------- empty ---------- */
 
@@ -969,7 +983,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .menu::backdrop { background: transparent; }
 .menu-item {
   display: flex; align-items: center; gap: 8px;
-  height: 32px; padding: 0 16px;
+  min-height: 32px; padding: 4px 16px;
   border: 0; border-radius: 0;
   background: transparent; color: var(--on-surface);
   font-size: var(--fs-body-medium); text-align: start; cursor: pointer;
@@ -1047,7 +1061,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 /* The next code: a quiet pill under the current one, tinted in its last seconds. */
 .totp-next {
   display: inline-flex; align-items: center; gap: 6px; align-self: flex-start;
-  margin-top: 4px; padding: 2px 8px; border-radius: 999px;
+  margin-top: 4px; min-height: 24px; padding: 4px 8px; border-radius: 999px;
   background: var(--surface-dim); color: var(--on-surface-variant);
   font-size: var(--fs-body-small); line-height: 16px; border: 0; font-family: inherit; cursor: pointer;
   transition: color var(--effects-fast) var(--effects), background-color var(--effects-fast) var(--effects);
@@ -1121,22 +1135,24 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 /* Captioned boxes (custom fields) hold inputs with their own field edge, so the box only groups them. */
 .field-card:has(.field-card-col) { gap: 4px; border-color: var(--outline-variant); }
 .field-card-top:has(.field-card-col) { align-items: flex-end; padding-bottom: 0; border-bottom: 0; }
+.field-card-top:has(.field-card-col) > .icon-btn { margin-bottom: -2px; }
 .field-card-col .select-value { font-size: var(--fs-body-small); color: var(--on-surface); }
 .field-card-col.grow .select { display: flex; justify-content: space-between; }
 .field-card input::placeholder { color: var(--on-surface-variant); }
-.field-card input:focus { outline: 0; border-color: var(--focus-ring); box-shadow: 0 0 0 2px var(--focus-ring); }
+.field-card input:focus { outline: 0; border-color: var(--focus-ring); box-shadow: inset 0 0 0 1px var(--focus-ring); }
 .field-card select {
   border: 1px solid var(--outline); background: var(--surface-container);
   border-radius: var(--corner-small); padding: 4px 6px; font-size: var(--fs-body-small); color: var(--on-surface-variant);
   cursor: pointer;
 }
 .field-card.add { border-style: dashed; border-color: var(--outline-variant); }
+.field-card.add input { border-color: var(--outline); }
 .add-field { align-self: flex-start; }
 .add-field-row { display: flex; flex-wrap: wrap; gap: 4px; }
-.check-card { padding: 8px 8px 8px 12px; min-height: 48px; } /* 13: lines up with a field's text, inside its 1 px border */
+.check-card { padding: 8px 12px 8px 13px; min-height: 48px; } /* 13: lines up with a field's text, inside its 1 px border */
 .editor-footer {
   position: sticky; bottom: 0; z-index: 3;
-  margin: 4px -16px -20px;
+  margin: auto -16px -20px;
   padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
   background: var(--surface);
   border-top: 1px solid var(--outline-variant);
@@ -1221,14 +1237,14 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 /* One line: label, slider, value box. */
 .slider-row .body { flex: 0 0 auto; }
 .slider-row .body .title { white-space: nowrap; }
-.slider-row input[type="range"] { flex: 1 1 auto; min-width: 0; width: auto; }
+.slider-row input[type="range"] { flex: 1 1 72px; min-width: 72px; width: auto; }
 .slider-row .value-badge { flex: none; }
 /* Generator rows: the stepper or the charset chips drop under their label when the row runs out of width. */
 .row:has(> .chips), .row:has(> .stepper) { flex-wrap: wrap; }
 .stepper { display: inline-flex; align-items: center; gap: 2px; flex: none; }
 .stepper .value-badge { min-width: 28px; text-align: center; color: var(--on-surface); }
 .stepper input.value-badge { width: 40px; height: 28px; padding: 0; border: 1px solid var(--outline); border-radius: var(--corner-small); background: transparent; }
-.stepper input.value-badge:focus-visible { border-color: var(--primary); box-shadow: none; }
+.stepper input.value-badge:focus-visible { border-color: var(--focus-ring); box-shadow: inset 0 0 0 1px var(--focus-ring); }
 .stepper .icon-btn { width: 2rem; height: 2rem; }
 .row .chips { flex: 0 1 auto; min-width: 0; justify-content: flex-end; }
 /* The label keeps its width; chips that do not fit beside it wrap under it. */
@@ -1243,12 +1259,13 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .row-details > summary:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
 .row-details > summary svg.i { color: var(--on-surface-variant); transition: transform var(--spatial-fast) var(--spatial); }
 .row-details[open] > summary svg.i { transform: rotate(180deg); }
+.row-details > .row:not(summary) { border-top: 1px solid var(--outline-variant); padding-inline-start: 24px; }
 .small-input { max-width: 70px; }
 
 /* ---------- toast (inverse surface, pill, above the tab bar) ---------- */
 
 .toast {
-  position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%);
+  position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
   width: max-content;
   z-index: 20;
   display: flex; align-items: center; gap: 8px;
@@ -1260,9 +1277,12 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
   font-size: var(--fs-body-medium); font-weight: 400;
   animation: toast-in var(--fast) var(--enter);
 }
+#app.has-nav .toast { bottom: 76px; }
+.toast.error-toast { background: var(--error); color: var(--on-primary); }
 .toast svg.i { width: 1.125rem; height: 1.125rem; color: currentColor; }
 .btn.text.toast-action { margin: -4px -8px -4px 4px; color: var(--inverse-primary); }
 .btn.text.toast-action:hover { background-image: linear-gradient(rgb(from var(--inverse-on-surface) r g b / 0.08), rgb(from var(--inverse-on-surface) r g b / 0.08)); }
+.btn.text.toast-action:focus-visible { box-shadow: 0 0 0 2px var(--inverse-surface), 0 0 0 4px var(--inverse-primary); }
 /* A re-render while the toast is up keeps it where it is; only a new one slides in. */
 .toast.still { animation: none; }
 .toast.out { animation: toast-out var(--fast) var(--exit) forwards; }
@@ -1297,15 +1317,15 @@ body.frame .row .tile { width: 28px; height: 28px; }
 /* Chrome's dropdown rows are quiet: a bare key (card, person) glyph instead of the list's colored monograms. */
 body.frame .row .tile:not(:has(img)):not(.card-tile) { background: transparent; color: var(--on-surface-variant); }
 body.frame .row .tile svg.i { width: 1.25rem; height: 1.25rem; }
-body.frame .row .title { font-weight: 400; }
+body.frame .menu-foot .icon-btn:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+body.frame .row .title { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The keyboard row is a filled highlight, as in Chrome's dropdown, not a ring. */
 body.frame .row:focus-visible, body.frame .row[aria-selected="true"] { box-shadow: none; background: var(--selected); }
 body.frame .note { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 12px; text-align: start; color: var(--error); font-size: var(--fs-body-medium); }
 body.frame .row > svg.i { width: 1.25rem; height: 1.25rem; margin-inline: 4px; }
 .bar { display: flex; flex-direction: column; gap: 12px; padding: 12px; } /* + the frame's 4 px: Chrome's 16 px bubble inset; the frame grows to its content (bar.ts) */
-.bar .top { align-items: flex-start; }
+.bar .top { align-items: flex-start; gap: 12px; min-height: 0; background: transparent; }
 .bar strong { font-size: var(--fs-title-small); font-weight: 500; }
-.bar .top { background: transparent; }
 .bar .body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 /* The box only groups the two rows (outline-variant); the editable username inside keeps the field's 3:1 edge. */
 body.frame .bar .group { background: transparent; box-shadow: inset 0 0 0 1px var(--outline-variant); border-radius: var(--corner-medium); }
@@ -1313,6 +1333,8 @@ body.frame .bar .group > * + * { border-top: 1px solid var(--outline-variant); }
 .bar .group .row { min-height: 40px; padding: 6px 12px; gap: 12px; border-radius: 0; cursor: default; }
 .bar .group .label { width: 5.5rem; flex: none; }
 .bar .group .value { min-width: 0; }
+/* Align plain text value (masked password) with the editable input text above it (1 px border + 8 px padding). */
+.bar .group .row > span.value { padding-inline: 9px; }
 .bar .sub { color: var(--on-surface-variant); font-size: var(--fs-body-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar-mark { width: 32px; height: 32px; flex: none; }
 .bar .error { margin: 0; }
@@ -1401,7 +1423,9 @@ html[data-nav="fade"]::view-transition-old(root), html[data-nav="fade"]::view-tr
 [data-width="wide"] body:not(.panel):not(.frame) { width: 480px; }
 [data-width="extraWide"] body:not(.panel):not(.frame) { width: 600px; }
 html[data-compact="on"]:not(.frame) .row { min-height: 40px; padding-block: 4px; }
+html[data-compact="on"]:not(.frame) .row-main { margin-block: -4px; padding-block: 4px; }
 html[data-compact="on"]:not(.frame) .page { gap: 8px; }
+.page > .btn.text.small, .page > .chip.small { align-self: flex-start; }
 
 /* ---------- Large Type, notes toggle, rendered notes, warning sub-line ---------- */
 .large { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 4px; padding: 12px 4px; }
@@ -1417,7 +1441,9 @@ html[data-compact="on"]:not(.frame) .page { gap: 8px; }
 .notes.md p:last-child { margin-bottom: 0; }
 .notes.md h3 { margin: 0 0 8px; font-size: var(--fs-body-medium); font-weight: 500; }
 .notes.md ul { margin: 0 0 8px; padding-inline-start: 18px; }
+.notes.md ul:last-child { margin-bottom: 0; }
 .notes.md li.task { list-style: none; margin-inline-start: -18px; }
+.notes.md li.task label { -webkit-user-select: text; user-select: text; }
 .notes.md li.task input { margin: 0 6px 0 0; vertical-align: -2px; accent-color: var(--primary); }
 .notes.md code { font-family: var(--mono); font-size: var(--fs-body-small); background: var(--state-hover); padding: 0 4px; border-radius: var(--corner-extra-small); }
 .notes.md a { color: var(--link); }
@@ -1430,4 +1456,4 @@ html[data-compact="on"]:not(.frame) .page { gap: 8px; }
 .caption.warn { color: var(--error); }
 
 /* Log in with device: the fingerprint phrase both devices show. */
-.phrase { display: block; font-family: var(--mono); font-size: var(--fs-title-small); font-weight: 500; line-height: 1.5; color: var(--primary); overflow-wrap: anywhere; }
+.phrase { display: block; font-family: var(--mono); font-size: var(--fs-title-small); font-weight: 500; line-height: 1.5; color: var(--primary); overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
