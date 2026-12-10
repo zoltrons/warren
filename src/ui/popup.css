@@ -1454,7 +1454,7 @@ html[data-nav="fade"]::view-transition-old(root), html[data-nav="fade"]::view-tr
 html[data-compact="on"]:not(.frame) .row { min-height: 40px; padding-block: 4px; }
 html[data-compact="on"]:not(.frame) .row-main { margin-block: -4px; padding-block: 4px; }
 html[data-compact="on"]:not(.frame) .page { gap: 8px; }
-.page > .btn.text.small, .page > .chip.small { align-self: flex-start; }
+.page > .btn.text.small:not(.server-link), .page > .chip.small { align-self: flex-start; }
 
 /* ---------- Large Type, notes toggle, rendered notes, warning sub-line ---------- */
 .large { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 4px; padding: 12px 4px; }
