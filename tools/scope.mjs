@@ -18,7 +18,7 @@ const ADVISORIES = /^(Cargo\.(toml|lock)$|package(-lock)?\.json$|deny\.toml$)/;
 // The Rust job: fmt, clippy, crypto test vectors.
 const RUST = /^(crates\/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|upstream\.lock$|\.cargo\/|tools\/fetch-test-vectors\.sh$)/;
 // Code the e2e suite never needs: unit tests, locales, static icons, and measurement/smoke/pack tools.
-const NO_E2E = /(\.test\.(ts|mjs)$|^src\/_locales\/(?!en\/)|^src\/icons\/|^src\/ui\/icons\.ts$|^tools\/(smoke-[^/]+|check-contrast\.mjs|size-[^/]+|mutate\.mjs|icons\.mjs|pack-crx\.mjs)$)/;
+const NO_E2E = /(\.test\.(ts|mjs)$|^src\/_locales\/(?!en\/)|^src\/icons\/|^tools\/(smoke-[^/]+|check-contrast\.mjs|size-[^/]+|mutate\.mjs|icons\.mjs|pack-crx\.mjs)$)/;
 // The check definitions themselves.
 const ALL = /^(tools\/(verify|scope)\.mjs|\.github\/workflows\/ci\.yml)$/;
 

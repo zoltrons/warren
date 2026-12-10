@@ -24,10 +24,12 @@ test("localized TS changes run only their matching E2E shards; shared UI/config/
   assert.deepEqual(scope(["src/_locales/en/messages.json"]), { rust: false, ext: true, e2e: true, workflows: false, advisories: false, shards: ALL_SHARDS });
 });
 
-test("unit tests, non-en locales, icons and smoke tools skip e2e", () => {
-  assert.deepEqual(scope(["src/shared/csv.test.ts", "tools/smoke-fill.mjs", "src/_locales/tr/messages.json", "src/ui/icons.ts"]), {
+test("unit tests, non-en locales, icon images and smoke tools skip e2e", () => {
+  assert.deepEqual(scope(["src/shared/csv.test.ts", "tools/smoke-fill.mjs", "src/_locales/tr/messages.json", "src/icons/warren-128.png"]), {
     rust: false, ext: true, e2e: false, workflows: false, advisories: false, shards: [],
   });
+  // icon() sets the aria-labels e2e locators find rows and marks by.
+  assert.equal(scope(["src/ui/icons.ts"]).e2e, true);
 });
 
 test("a crate runs rust, ext and all e2e shards; lockfile changes also run advisories", () => {
