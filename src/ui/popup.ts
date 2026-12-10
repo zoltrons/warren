@@ -292,7 +292,7 @@ document.addEventListener("keydown", (e) => {
   // The heads-up is an open popover too, but no menu: Escape still goes back while it shows.
   // An open modal dialog (confirmFill) handles its own Escape and must not navigate the screen behind it.
   if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open], :popover-open:not(.heads-wrap)")) return;
-  const back = app.querySelector<HTMLElement>(".top > button.icon-btn:first-child");
+  const back = app.querySelector<HTMLElement>(".top > button.icon-btn:first-child, [data-escape]");
   if (!back) return;
   e.preventDefault();
   back.click();

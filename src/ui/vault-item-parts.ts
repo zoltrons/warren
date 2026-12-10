@@ -1,7 +1,7 @@
 // Item view building blocks: reprompt, field rows, Large Type, QR, TOTP, vault actions, attachments.
 import { MAX_QR_BYTES } from "../shared/qr.ts";
-import type { VaultList } from "../shared/messages.ts";
-import { type Child, h, plural, send, t } from "./dom.ts";
+import type { VaultItem, VaultList } from "../shared/messages.ts";
+import { type Child, h, plural, revealToggle, send, t, when } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
 import { qrSvg } from "./qr.ts";
 import {
@@ -60,7 +60,7 @@ export function repromptView(ctx: Ctx, id: string): HTMLElement {
       ),
     ),
     h("div", { class: "brand" }, h("div", { class: "logo" }, icon("lock")), h("h1", {}, t("repromptTitle")), h("p", {}, t("repromptHint"))),
-    h("div", { class: "field" }, h("label", { for: "reprompt-password" }, h("span", {}, t("masterPassword")), input)),
+    h("div", { class: "field" }, h("label", { for: "reprompt-password" }, h("span", {}, t("masterPassword")), input), revealToggle(input, t("masterPassword"))),
     errorBox(),
     st.busy ? progress() : null,
     h("div", { class: "actions" }, h("button", { type: "submit", class: "btn filled wide", disabled: st.busy }, t("repromptConfirm"))),
@@ -105,7 +105,7 @@ export function fieldRow(ctx: Ctx, key: string, title: string, value: string, op
     h(
       "span",
       { class: "field-actions" },
-      opts.secret ? iconButton(shown ? "eyeOff" : "eye", t(shown ? "hidePassword" : "showPassword"), toggleReveal) : null,
+      opts.secret ? iconButton(shown ? "eyeOff" : "eye", t(shown ? "hideField" : "showField", title), toggleReveal) : null,
       copyButton(ctx, key, opts.copyValue ?? value, t("copyField", title)),
       moreButton(ctx, value, opts.menu),
     ),
@@ -113,11 +113,11 @@ export function fieldRow(ctx: Ctx, key: string, title: string, value: string, op
 }
 
 /** "⋮" for a value: Large Type, share as a Send, plus whatever the row adds. */
-export function moreButton(ctx: Ctx, value: string, extra: MenuItem[] = []): HTMLElement {
+export function moreButton(ctx: Ctx, value: string, extra: MenuItem[] = [], hideQr = false): HTMLElement {
   const items: MenuItem[] = [
     ...extra,
     { label: t("largeType"), icon: "search", onClick: () => ((st.overlay = { kind: "large", text: value }), ctx.rerender()) },
-    ...(new TextEncoder().encode(value).length <= MAX_QR_BYTES
+    ...(!hideQr && new TextEncoder().encode(value).length <= MAX_QR_BYTES
       ? [{ label: t("showQr"), icon: "qr" as const, onClick: () => ((st.overlay = { kind: "qr", text: value }), ctx.rerender()) }]
       : []),
     { label: t("shareAsSend"), icon: "send", onClick: () => ctx.shareAsSend(value) },
@@ -212,11 +212,16 @@ export function totpRow(ctx: Ctx, id: string, secret: string, name: string): HTM
       { class: "field-actions" },
       h("span", { class: "totp-ring", "data-remaining": String(remaining), role: "img", "aria-label": plural("secondsLeft", remaining) }, ring(remaining / Math.max(period, 1)), h("span", { class: "totp-seconds", "aria-hidden": "true" }, String(remaining))),
       copyButton(ctx, "totp", code, t("copyField", t("oneTimeCode"))),
-      moreButton(ctx, code, [
-        ...(next ? [{ label: t("copyNextCode"), icon: "copy" as const, onClick: () => void copy(ctx, next) }] : []),
-        { label: t("copyAuthKey"), icon: "copy", onClick: () => void copy(ctx, secret) },
-        ...(canShowAuthQr ? [{ label: t("showAuthQr"), icon: "qr" as const, onClick: () => ((st.overlay = { kind: "qr", text: authUri, note: t("authQrNote") }), ctx.rerender()) }] : []),
-      ]),
+      moreButton(
+        ctx,
+        code,
+        [
+          ...(next ? [{ label: t("copyNextCode"), icon: "copy" as const, onClick: () => void copy(ctx, next) }] : []),
+          { label: t("copyAuthKey"), icon: "copy", onClick: () => void copy(ctx, secret) },
+          ...(canShowAuthQr ? [{ label: t("showAuthQr"), icon: "qr" as const, onClick: () => ((st.overlay = { kind: "qr", text: authUri, note: t("authQrNote") }), ctx.rerender()) }] : []),
+        ],
+        true,
+      ),
     ),
   );
 }
@@ -390,4 +395,35 @@ export function identityActions(data: Json): Child {
     address ? extLinkRow("home", t("showOnMap"), `https://www.openstreetmap.org/search?query=${encodeURIComponent(address)}`) : null,
   ].filter(Boolean);
   return rows.length ? h("div", { class: "group" }, ...rows) : null;
+}
+
+/** "Type it from memory": compared here, against the password the open item already holds. */
+export function memoryForm(ctx: Ctx, password: string, verdict: boolean | undefined): HTMLElement {
+  const input = h("input", { type: "password", autocomplete: "off", spellcheck: false, "aria-label": t("memoryTest"), "data-autofocus": "1" });
+  return h(
+    "form",
+    {
+      class: "field-card add",
+      onsubmit: (e: Event) => {
+        e.preventDefault();
+        const ok = input.value === password;
+        input.value = "";
+        st.overlay = { kind: "memory", ok };
+        ctx.rerender();
+      },
+    },
+    h("p", { class: "field-card-hint" }, t("memoryHint")),
+    h("div", { class: "field-card-bottom" }, input, h("button", { type: "submit", class: "btn tonal small" }, t("check"))),
+    verdict === undefined ? null : h("div", { class: `notice ${verdict ? "info" : "warn"}`, role: "status" }, icon(verdict ? "check" : "error"), h("div", {}, t(verdict ? "memoryMatch" : "memoryMismatch"))),
+  );
+}
+
+export const passkeyRow = (passkey: Json) =>
+  h("div", { class: "row field-row" }, icon("fingerprint"), h("div", { class: "body" }, h("span", { class: "label" }, t("passkey")), h("span", { class: "value" }, t("passkeyCreated", passkey.creationDate ? when(str(passkey.creationDate)) : ""))));
+
+export function statusBanner(inTrash: boolean, inArchive: boolean, summary: VaultItem | undefined): Child {
+  if (inTrash) return h("div", { class: "notice warn" }, icon("trash"), h("div", {}, t("inTrash")));
+  if (inArchive) return h("div", { class: "notice" }, icon("archive"), h("div", {}, t("inArchive")));
+  if (summary?.readOnly && !summary.failed) return h("div", { class: "notice" }, icon("lock"), h("div", {}, t("readOnlyItem")));
+  return null;
 }

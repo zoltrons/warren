@@ -344,14 +344,18 @@ export function listView(ctx: Ctx): HTMLElement {
   if (st.folder === "archive" && st.list && !st.list.archive.length) st.folder = ""; // the last item left the archive
   const listBox = h("div", { class: "list-body" });
   arrowNav(listBox);
+  const sortBtn = makeSortButton(ctx);
   const addBtn = iconButton("plus", t("newItem"), () => void newItem(ctx), { class: "icon-btn sm add" });
   const status = h("p", { class: "sr-only", role: "status" });
   const redraw = () => {
     const q = st.query.trim().toLowerCase();
-    const items = sortItems(listSource().filter((i) => matches(i, parseQuery(st.query))));
+    const source = listSource();
+    const items = sortItems(source.filter((i) => matches(i, parseQuery(st.query))));
     fillList(ctx, listBox, items, q);
+    const loading = st.loading && !st.list;
     // The empty vault leads with its own "New item" (emptyState): the header one would say it twice.
-    addBtn.hidden = !(st.loading && !st.list) && !items.length && !q && !st.folder; // not under the first-load skeleton
+    addBtn.hidden = !loading && !items.length && !q && !st.folder; // not under the first-load skeleton
+    if (sortBtn instanceof HTMLButtonElement) sortBtn.disabled = !loading && !source.length;
     // Said to screen readers while a search or filter is on: how many items it leaves (polite, so typing is not cut).
     if (!q && !st.folder) status.textContent = "";
     else status.textContent = items.length ? plural("itemsFound", items.length) : t("noMatches");
@@ -360,10 +364,11 @@ export function listView(ctx: Ctx): HTMLElement {
   return h(
     "div",
     { class: "page list-page" },
+    h("h1", { class: "sr-only" }, t("vault")),
     topBar(
       searchControl(redraw),
       bellButton(ctx),
-      makeSortButton(ctx),
+      sortBtn,
       iconButton("refresh", t("syncNow"), () => void syncNow(ctx, true), { id: "vault-sync", class: `icon-btn sm${st.syncing ? " spin" : ""}`, disabled: st.syncing }),
       iconButton("lock", t("lockNow"), () => ctx.lock(), { class: "icon-btn sm" }),
       addBtn,

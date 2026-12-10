@@ -4,7 +4,7 @@ import { linkedKey } from "../shared/linked-fields.ts";
 import { hasMarkup, toggleTask } from "../shared/markdown.ts";
 import { isInsecureUri, mainPage, toHttps } from "../shared/uri-tools.ts";
 import type { VaultItem } from "../shared/messages.ts";
-import { type Child, firstFile, h, isRecord, plural, send, t, UI_LOCALE, when } from "./dom.ts";
+import { checkedOf, type Child, firstFile, h, isRecord, plural, send, switchOf, t, UI_LOCALE, when } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { renderMarkdown } from "./markdown.ts";
 import { pwnedCount } from "./pwned.ts";
@@ -16,8 +16,11 @@ import {
   fieldRow,
   hideForReprompt,
   identityActions,
+  memoryForm,
   moreButton,
+  passkeyRow,
   repromptView,
+  statusBanner,
   totpRow,
   twoTap,
   upload,
@@ -92,27 +95,6 @@ export async function checkBreach(ctx: Ctx, id: string, password: string) {
   ctx.rerender();
 }
 
-/** "Type it from memory": compared here, against the password the open item already holds. */
-export function memoryForm(ctx: Ctx, password: string, verdict: boolean | undefined): HTMLElement {
-  const input = h("input", { type: "password", autocomplete: "off", spellcheck: false, "aria-label": t("memoryTest"), "data-autofocus": "1" });
-  return h(
-    "form",
-    {
-      class: "field-card add",
-      onsubmit: (e: Event) => {
-        e.preventDefault();
-        const ok = input.value === password;
-        input.value = "";
-        st.overlay = { kind: "memory", ok };
-        ctx.rerender();
-      },
-    },
-    h("p", { class: "field-card-hint" }, t("memoryHint")),
-    h("div", { class: "field-card-bottom" }, input, h("button", { type: "submit", class: "btn tonal small" }, t("check"))),
-    verdict === undefined ? null : h("div", { class: `notice ${verdict ? "info" : "warn"}`, role: "status" }, icon(verdict ? "check" : "error"), h("div", {}, t(verdict ? "memoryMatch" : "memoryMismatch"))),
-  );
-}
-
 /**
  * A URI with its host leading and the scheme and path quiet around it, so which site it is reads at a glance. Cut on
  * the text as saved (not a parsed URL), so what is shown is exactly what is stored; no "://" leaves it whole.
@@ -168,9 +150,6 @@ function schemaFieldRow(ctx: Ctx, item: { id: string; name: string; type: number
   });
 }
 
-const passkeyRow = (passkey: Json) =>
-  h("div", { class: "row field-row" }, icon("fingerprint"), h("div", { class: "body" }, h("span", { class: "label" }, t("passkey")), h("span", { class: "value" }, t("passkeyCreated", passkey.creationDate ? when(str(passkey.creationDate)) : ""))));
-
 const passkeyOf = (type: number, data: Json) =>
   type === 1 && Array.isArray(data.fido2Credentials) ? obj(data.fido2Credentials[0]) : undefined;
 
@@ -199,23 +178,20 @@ function customFieldRow(ctx: Ctx, item: Json, fields: Json[], type: number, edit
       return h("div", { class: "row" }, icon("note"), h("div", { class: "body" }, h("span", { class: "label" }, str(f.name) || t("untitled")), h("span", { class: "value" }, lk ? `${t("fieldLinked")}: ${label(lk)}` : t("fieldLinked"))));
     }
     if (kind === 2) {
-      const toggle = () => void vaultAction(ctx, { type: "saveItem", item: { ...item, fields: fields.map((x, j) => (j === i ? { ...x, value: str(x.value) === "true" ? "false" : "true" } : x)) } }, "saved", false);
+      const on = str(f.value) === "true";
+      const name = str(f.name) || t("untitled");
+      if (!editable) return h("div", { class: "row" }, icon("note"), h("div", { class: "body" }, h("span", { class: "label" }, name), h("span", { class: "value" }, t(on ? "yes" : "no"))));
+      const save = (checked: boolean) => void vaultAction(ctx, { type: "saveItem", item: { ...item, fields: fields.map((x, j) => (j === i ? { ...x, value: String(checked) } : x)) } }, "saved", false);
       return h(
-        editable ? "button" : "div",
-        { class: "row", ...(editable ? { type: "button", disabled: st.busy, onclick: toggle } : {}) },
+        "label",
+        { class: "row" },
         icon("note"),
-        h("div", { class: "body" }, h("span", { class: "label" }, str(f.name)), h("span", { class: "value" }, t(str(f.value) === "true" ? "yes" : "no"))),
+        h("div", { class: "body" }, h("span", { class: "title" }, name)),
+        switchOf(h("input", { type: "checkbox", checked: on, disabled: st.busy, "aria-label": name, onchange: (e: Event) => save(checkedOf(e)) })),
       );
     }
     return fieldRow(ctx, `field.${i}`, str(f.name) || t("untitled"), str(f.value), { icon: "note", secret: kind === 1 });
   };
-}
-
-function statusBanner(inTrash: boolean, inArchive: boolean, summary: VaultItem | undefined): Child {
-  if (inTrash) return h("div", { class: "notice warn" }, icon("trash"), h("div", {}, t("inTrash")));
-  if (inArchive) return h("div", { class: "notice" }, icon("archive"), h("div", {}, t("inArchive")));
-  if (summary?.readOnly && !summary.failed) return h("div", { class: "notice" }, icon("lock"), h("div", {}, t("readOnlyItem")));
-  return null;
 }
 
 function notesSection(ctx: Ctx, item: Json, editable: boolean, inTrash: boolean): Child[] {
@@ -243,10 +219,27 @@ function notesSection(ctx: Ctx, item: Json, editable: boolean, inTrash: boolean)
 
 function historySection(ctx: Ctx, history: Json[]): Child[] {
   if (!history.length) return [];
-  const rows = st.reveal.has("history")
-    ? history.map((p, i) => fieldRow(ctx, `history.${i}`, fmtDate(p.lastUsedDate), str(p.password), { icon: "key", secret: true, mono: true }))
-    : [actionRow("history", plural("showPasswordHistory", history.length), () => (st.reveal.add("history"), ctx.rerender()))];
-  return section(t("passwordHistory"), ...rows);
+  if (!st.reveal.has("history")) {
+    return section(
+      t("passwordHistory"),
+      h(
+        "button",
+        { type: "button", class: "row", disabled: st.busy, onclick: () => (st.reveal.add("history"), ctx.rerender()) },
+        icon("history"),
+        h("div", { class: "body" }, h("span", { class: "title" }, plural("showPasswordHistory", history.length))),
+        icon("chevron"),
+      ),
+    );
+  }
+  return [
+    h(
+      "div",
+      { class: "section-head" },
+      sectionTitle(t("passwordHistory")),
+      h("button", { type: "button", class: "btn text small", onclick: () => (st.reveal.delete("history"), ctx.rerender()) }, t("hidePasswordHistory")),
+    ),
+    h("div", { class: "group" }, ...history.map((p, i) => fieldRow(ctx, `history.${i}`, fmtDate(p.lastUsedDate), str(p.password), { icon: "key", secret: true, mono: true }))),
+  ];
 }
 
 function attachmentsSection(ctx: Ctx, id: string, attachments: Json[], canEdit: boolean): Child[] {

@@ -130,7 +130,7 @@ export async function copyTotp(ctx: Ctx, id: string) {
 export const iconMode = () => !settingsOf()?.quickActionMenus;
 const pickField = (o: string, k: string) => (item: Json) => str(obj(item[o])?.[k]);
 
-function iconQuickActions(ctx: Ctx, i: VaultItem, name: string): Child[] {
+function iconQuickActions(ctx: Ctx, i: VaultItem, name: string, onSite = false): Child[] {
   const button = (ic: IconName, text: string, run: () => void, enabled: boolean) =>
     iconButton(ic, `${text} (${name})`, run, { class: "icon-btn sm quick-action", disabled: !enabled });
   if (i.type === 3) {
@@ -140,9 +140,10 @@ function iconQuickActions(ctx: Ctx, i: VaultItem, name: string): Child[] {
     ];
   }
   if (i.type !== 1) return [];
-  const url = i.uris.map(webUrl).find(Boolean);
+  const url = onSite ? undefined : i.uris.map(webUrl).find(Boolean);
   return [
-    button("external", t("openWebsite"), () => { if (url) void chrome.tabs.create({ url }); }, !!url),
+    // On "On this site" rows the browser is already on the page, and Fill already sits on the right.
+    url ? button("external", t("openWebsite"), () => void chrome.tabs.create({ url }), true) : null,
     button("user", t("copyField", label("username")), () => void copy(ctx, i.sub), !!i.sub),
     button("key", t("copyField", label("password")), () => void copyOf(ctx, i.id, pickField("login", "password")), !i.noPassword && !i.hidesPassword),
     button("timer", t("copyField", t("oneTimeCode")), () => void copyTotp(ctx, i.id), i.hasTotp),
@@ -202,10 +203,10 @@ function moreMenuItems(ctx: Ctx, i: VaultItem): MenuItem[] {
  * the "Compact row actions" setting: a copy button (a menu when there is a choice) and "⋮" with
  * favorite, website, edit and clone. Secrets are fetched on use, through the worker's re-prompt check.
  */
-export function rowActions(ctx: Ctx, i: VaultItem): Child[] {
+export function rowActions(ctx: Ctx, i: VaultItem, onSite = false): Child[] {
   if (i.failed) return [];
   const name = i.name || t("untitled");
-  if (iconMode()) return iconQuickActions(ctx, i, name);
+  if (iconMode()) return iconQuickActions(ctx, i, name, onSite);
   const copies = copyMenuItems(ctx, i);
   const more = moreMenuItems(ctx, i);
   const firstCopy = copies[0];
@@ -255,7 +256,8 @@ function copyKeys(ctx: Ctx, i: VaultItem): Props {
 /** The status marks after a row's name (code, weak or reused, expired card, favorite), the same in every list section. */
 export function rowMarks(i: VaultItem): Child[] {
   return [
-    i.hasTotp && !(iconMode() && i.type === 1) ? h("span", { class: "meta" }, icon("timer", t("oneTimeCode"))) : null,
+    // Shown at rest even in icon mode (CSS swaps non-warning marks out when quick actions expand on hover/focus).
+    i.hasTotp ? h("span", { class: "meta" }, icon("timer", t("oneTimeCode"))) : null,
     i.reused || i.weak ? h("span", { class: "meta warn" }, icon("error", t(i.reused ? "filterReused" : "filterWeak"))) : null,
     i.expired ? h("span", { class: "meta warn" }, icon("calendar", t("expired"))) : null,
     i.favorite ? h("span", { class: "meta fav" }, icon("star", t("favorite"))) : null,
@@ -360,7 +362,7 @@ export function suggestionRow(ctx: Ctx, i: VaultItem): HTMLElement {
       h("div", { class: "body" }, h("span", { class: "title" }, name), i.sub ? h("span", { class: "sub" }, i.sub) : null),
       ...rowMarks(i),
     ),
-    ...rowActions(ctx, i),
+    ...rowActions(ctx, i, true),
     fillButton(ctx, i),
   );
 }
