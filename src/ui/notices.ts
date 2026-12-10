@@ -69,7 +69,8 @@ function describe(ctx: Ctx, n: Notice): { ic: IconName; title: string; sub: stri
 
 function noticeRow(ctx: Ctx, n: Notice): HTMLElement {
   const d = describe(ctx, n);
-  const body = [icon(d.ic), h("div", { class: "body" }, h("span", { class: "title" }, d.title), h("span", { class: "sub wrap" }, [d.sub, ago(n.at)].filter(Boolean).join(" · ")))];
+  const sub = [d.sub, ago(n.at).replaceAll(" ", "\u00a0")].filter(Boolean).join(" ·\u00a0");
+  const body = [icon(d.ic), h("div", { class: "body" }, h("span", { class: "title" }, d.title), h("span", { class: "sub wrap" }, sub))];
   return h(
     "div",
     { class: "row", role: "listitem" },

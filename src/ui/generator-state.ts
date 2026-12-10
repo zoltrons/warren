@@ -5,7 +5,7 @@ import { type Child, errMsg, h, isRecord, motionOff, plural, send, t, when } fro
 import { icon } from "./icons.ts";
 import { type FakeIdentity, fakeIdentity, type IdentityData } from "./identity-gen.ts";
 import { strength } from "./vault-schema.ts";
-import { charKind, copyButton, copyOnClick, type Ctx, iconButton, str, topBar } from "./vault-shared.ts";
+import { charKind, colorize, copyButton, copyOnClick, type Ctx, iconButton, str, topBar } from "./vault-shared.ts";
 
 export type Json = Record<string, unknown>;
 
@@ -334,7 +334,11 @@ export function historyScreen(ctx: Ctx, list: HistoryEntry[]): HTMLElement {
   return h(
     "div",
     { class: "page" },
-    topBar(iconButton("back", t("back"), close), h("h1", { class: "grow" }, t("generatorHistory"))),
+    topBar(
+      iconButton("back", t("back"), close),
+      h("h1", { class: "grow" }, t("generatorHistory")),
+      list.length ? h("button", { type: "button", class: "btn text small", onclick: clear }, t("clear")) : null,
+    ),
     list.length
       ? h(
           "div",
@@ -343,13 +347,12 @@ export function historyScreen(ctx: Ctx, list: HistoryEntry[]): HTMLElement {
             h(
               "div",
               { class: "row", role: "listitem" },
-              h("div", copyOnClick(ctx, `hist.${i}`, () => e.value, t("generatedValue")), h("span", { class: "title mono break" }, e.value), h("span", { class: "sub" }, when(e.date))),
+              h("div", copyOnClick(ctx, `hist.${i}`, () => e.value, t("generatedValue")), h("span", { class: "title mono break pw" }, ...colorize(e.value, false)), h("span", { class: "sub" }, when(e.date))),
               copyButton(ctx, `hist.${i}`, e.value, t("copyField", t("generatedValue"))),
             ),
           ),
         )
       : h("div", { class: "empty" }, icon("history"), h("strong", {}, t("generatorHistoryEmpty"))),
-    list.length ? h("button", { type: "button", class: "btn text", onclick: clear }, t("clear")) : null,
     genErrorBox(),
   );
 }

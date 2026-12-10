@@ -4,7 +4,7 @@ import { onePuxToExport } from "../shared/import-1password.ts";
 import type { Imported } from "../shared/import-csv.ts";
 import { keepassXmlToExport } from "../shared/import-keepass.ts";
 import type { ExportFormat, Request } from "../shared/messages.ts";
-import { type Child, errMsg, firstFile, h, inputVal, isRecord, type Props, send, sessionNow, t, withChevron, wordsStartWith } from "./dom.ts";
+import { type Child, errMsg, firstFile, h, inputVal, isRecord, type Props, send, sessionNow, t, withChevron, withReveal, wordsStartWith } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { passkeyRegistration } from "./login-passkey.ts";
 import { draft, render, stateRequest, ui } from "./popup-state.ts";
@@ -91,7 +91,7 @@ async function addLoginPasskey(name: string, password: string): Promise<void> {
 }
 
 const pkPasswordInput = () =>
-  h("input", { name: "password", type: "password", autocomplete: "current-password", required: true, "aria-label": t("masterPassword"), placeholder: t("masterPassword") });
+  withReveal(h("input", { name: "password", type: "password", autocomplete: "current-password", required: true, "aria-label": t("masterPassword"), placeholder: t("masterPassword") }), t("masterPassword"));
 
 const formValue = (f: HTMLFormElement, name: string): string => {
   const item = f.elements.namedItem(name);
@@ -337,9 +337,9 @@ function exportFormRows(): Child[] {
         },
       },
       ui.exportFormat === "encrypted"
-        ? h("input", { type: "password", autocomplete: "new-password", required: true, minlength: 8, "aria-label": t("filePassword"), placeholder: t("filePassword"), value: draft.filePassword, oninput: (e: Event) => (draft.filePassword = inputVal(e)) })
+        ? withReveal(h("input", { type: "password", autocomplete: "new-password", required: true, minlength: 8, "aria-label": t("filePassword"), placeholder: t("filePassword"), value: draft.filePassword, oninput: (e: Event) => (draft.filePassword = inputVal(e)) }), t("filePassword"))
         : null,
-      h("input", { type: "password", autocomplete: "current-password", required: true, "aria-label": t("masterPassword"), placeholder: t("masterPassword"), value: draft.password, oninput: (e: Event) => (draft.password = inputVal(e)) }),
+      withReveal(h("input", { type: "password", autocomplete: "current-password", required: true, "aria-label": t("masterPassword"), placeholder: t("masterPassword"), value: draft.password, oninput: (e: Event) => (draft.password = inputVal(e)) }), t("masterPassword")),
       h("button", { type: "submit", class: "btn tonal small", disabled: ui.busy }, t("exportConfirm")),
     ),
   ];
@@ -355,6 +355,7 @@ export function exportImportRows(): Child[] {
       { class: "row" },
       h("div", { class: "body" }, h("span", { class: "title" }, t("importVault")), h("span", { class: "sub wrap" }, t("importHint"))),
       h("input", { type: "file", accept: ".json,.csv,.xml,.1pux,application/json,text/csv,text/xml", class: "sr-only", "aria-label": t("importVault"), disabled: ui.busy, onchange: (e: Event) => void importVault(firstFile(e)) }),
+      icon("upload"),
     ),
     importing
       ? h(
@@ -368,7 +369,7 @@ export function exportImportRows(): Child[] {
               void sendImport(importing, password);
             },
           },
-          h("input", { type: "password", autocomplete: "off", required: true, "data-autofocus": "1", "aria-label": t("filePassword"), placeholder: t("filePassword"), value: draft.filePassword, oninput: (e: Event) => (draft.filePassword = inputVal(e)) }),
+          withReveal(h("input", { type: "password", autocomplete: "off", required: true, "data-autofocus": "1", "aria-label": t("filePassword"), placeholder: t("filePassword"), value: draft.filePassword, oninput: (e: Event) => (draft.filePassword = inputVal(e)) }), t("filePassword")),
           h("button", { type: "submit", class: "btn tonal small", disabled: ui.busy }, t("importConfirm")),
         )
       : null,

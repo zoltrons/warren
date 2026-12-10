@@ -401,7 +401,7 @@ label.btn:has(> input[type="file"]:focus-visible) { box-shadow: 0 0 0 2px var(--
   min-height: 44px;
   background: var(--surface);
   position: sticky; top: 0; z-index: 4;
-  padding-block: 2px; margin-block: -2px;
+  padding: 2px 16px; margin: -2px -16px;
 }
 .top h1 { font-size: var(--fs-title-medium); font-weight: 500; line-height: 1.25; margin: 0; flex: 1; min-width: 0; }
 .top h1.ellipsis { font-size: var(--fs-title-small); }
@@ -550,7 +550,8 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 /* Inside a field the select shrinks to its value so the chevron sits right next to it. */
 .field .select { flex: 1; align-self: stretch; justify-content: space-between; width: auto; max-width: 100%; padding: 0; }
 .field .select-value { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-body-medium); font-weight: 400; color: var(--on-surface); }
-.field .select > svg.i { color: var(--on-surface-variant); }
+/* Center the chevron vertically on the whole field (label + value) and align horizontally with trailing 32 px icon buttons. */
+.field .select > svg.i { color: var(--on-surface-variant); transform: translateY(-8px); margin-inline-end: 8px; }
 .row .select, .top .select { flex: none; max-width: 60%; min-height: 32px; padding: 4px 8px 4px 12px; border: 1px solid var(--outline); border-radius: var(--corner-small); }
 .field-card .select { flex: none; padding: 4px 8px; border: 1px solid var(--outline); border-radius: var(--corner-small); }
 .field-card .select-value { font-size: var(--fs-body-small); font-weight: 400; color: var(--on-surface-variant); }
@@ -584,7 +585,9 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 .btn.text.quiet { color: var(--on-surface-variant); }
 .btn.text:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
 .btn.wide { width: 100%; height: 36px; }
-.server-link { align-self: center; }
+.server-link { align-self: center; margin-top: -8px; }
+.login-links { display: flex; flex-direction: column; gap: 4px; padding-top: 4px; border-top: 1px solid var(--outline-variant); }
+.login-links .btn.text { justify-content: center; }
 .btn.small { height: 32px; padding: 0 12px; font-size: var(--fs-body-small); }
 .btn:disabled { opacity: var(--disabled); cursor: default; }
 .actions { display: flex; flex-direction: column; gap: 8px; }
@@ -754,8 +757,24 @@ a.row { text-decoration: none; color: var(--on-surface); }
 .field-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 /* Too narrow for text and controls side by side (large text, a narrow panel): the controls drop under the text
    rather than squeezing it to a word per line or over it. */
+/* Standalone password input with an inline show/hide button (Settings, Generator, Editor custom fields). */
+.input-wrap {
+  flex: 1; min-width: 0; display: flex; align-items: center;
+  border: 1px solid var(--outline); border-radius: var(--corner-small);
+  background: transparent; padding-inline-end: 2px;
+  transition: border-color var(--effects-fast) var(--effects), box-shadow var(--effects-fast) var(--effects);
+}
+.input-wrap:hover:not(:focus-within) { border-color: var(--on-surface-variant); }
+.input-wrap:focus-within { border-color: var(--focus-ring); box-shadow: inset 0 0 0 1px var(--focus-ring); }
+.input-wrap > input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 6px 4px 6px 8px; font-size: var(--fs-body-medium); }
+.input-wrap > input:focus, .input-wrap > input:focus-visible { outline: 0; border-color: transparent; box-shadow: none; }
+.row.stack > .input-wrap { flex: none; height: 36px; }
+.row.stack > .input-wrap > input { padding: 0 4px 0 12px; }
+.field-card-col > .input-wrap > input { padding: 4px 4px 4px 8px; }
 .row:has(> .field-actions, > .select, > .row-main, > .trailing) { flex-wrap: wrap; }
-.row:has(> .field-actions, > .select, > .trailing) > .body { flex: 1 1 5em; }
+.row:has(> .field-actions, > .select) > .body { flex: 1 1 5em; }
+/* Multi-action rows (Emergency Access, Settings trailing clusters) keep the title legible before wrapping actions below. */
+.row:has(> .trailing) > .body { flex: 1 1 10em; }
 /* A list row keeps room for its tile and name; Fill and the actions wrap under it before that. */
 .row > .row-main { flex: 1 1 8em; }
 /* Very narrow (a side panel at high zoom): the status marks give their room to the name; the row's label keeps them. */
@@ -910,6 +929,11 @@ a.row { text-decoration: none; color: var(--on-surface); }
 .empty .row-actions .btn.filled { order: -1; }
 /* Settings: one block per section (popup.ts section()), spaced like the page. */
 .settings-section { display: flex; flex-direction: column; gap: inherit; }
+.settings-feedback {
+  position: sticky; top: 44px; z-index: 3;
+  display: flex; flex-direction: column; gap: 8px;
+  background: var(--surface); padding-block: 4px;
+}
 /* A sub-option of the row above it (inline menu → cards, identities): indented under its parent's text. */
 .row.nested { padding-inline-start: 24px; }
 /* A heading takes focus only so a screen reader announces the new screen; it is not a control. */
@@ -1124,7 +1148,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .field-card input {
   flex: 1; min-width: 0;
   border: 1px solid transparent; border-radius: var(--corner-small);
-  background: transparent; padding: 4px 8px; font-size: var(--fs-body-small);
+  background: transparent; padding: 4px 8px; font-size: var(--fs-body-medium);
 }
 .field-card input.name { font-weight: 500; }
 .field-card-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -1159,8 +1183,10 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
   border-top: 1px solid var(--outline-variant);
 }
 .editor-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.editor-footer.stack { flex-direction: column; align-items: stretch; }
 .editor-footer .btn { height: 36px; }
 .editor-footer .btn.wide { width: auto; min-width: 96px; }
+.editor-footer.stack .btn.wide { width: 100%; }
 
 /* ---------- generator ---------- */
 
@@ -1242,7 +1268,8 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .slider-row .value-badge { flex: none; }
 /* Generator rows: the stepper or the charset chips drop under their label when the row runs out of width. */
 .row:has(> .chips), .row:has(> .stepper) { flex-wrap: wrap; }
-.stepper { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.row:has(> .chips) { row-gap: 6px; }
+.stepper { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-inline-end: -7px; }
 .stepper .value-badge { min-width: 28px; text-align: center; color: var(--on-surface); }
 .stepper input.value-badge { width: 40px; height: 28px; padding: 0; border: 1px solid var(--outline); border-radius: var(--corner-small); background: transparent; }
 .stepper input.value-badge:focus-visible { border-color: var(--focus-ring); box-shadow: inset 0 0 0 1px var(--focus-ring); }
@@ -1325,7 +1352,7 @@ body.frame .row:focus-visible, body.frame .row[aria-selected="true"] { box-shado
 body.frame .note { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 12px; text-align: start; color: var(--error); font-size: var(--fs-body-medium); }
 body.frame .row > svg.i { width: 1.25rem; height: 1.25rem; margin-inline: 4px; }
 .bar { display: flex; flex-direction: column; gap: 12px; padding: 12px; } /* + the frame's 4 px: Chrome's 16 px bubble inset; the frame grows to its content (bar.ts) */
-.bar .top { align-items: flex-start; gap: 12px; min-height: 0; background: transparent; }
+.bar .top { position: static; align-items: flex-start; gap: 12px; min-height: 0; margin: 0; padding: 0; background: transparent; }
 .bar strong { font-size: var(--fs-title-small); font-weight: 500; }
 .bar .body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 /* The box only groups the two rows (outline-variant); the editable username inside keeps the field's 3:1 edge. */

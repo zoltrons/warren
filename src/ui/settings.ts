@@ -1,7 +1,7 @@
 // Settings tab of the popup / side panel: autofill, security, appearance, vault, account, about sections.
 import { AUTO_LOCK_CHOICES, CLEAR_CLIPBOARD_CHOICES, type ClearClipboardDelay, URI_MATCH, URI_MATCH_ADVANCED } from "../shared/constants.ts";
 import type { Request, Settings, SignupUsernames, State } from "../shared/messages.ts";
-import { applyTheme, checkedOf, type Child, h, inPanel, inputVal, leave, plural, type Props, rowOf, savedTheme, setUiPref, switchOf, t, THEMES, uiPref, when, WIDTHS, withChevron } from "./dom.ts";
+import { applyTheme, checkedOf, type Child, h, inPanel, inputVal, leave, plural, type Props, rowOf, savedTheme, setUiPref, switchOf, t, THEMES, uiPref, when, WIDTHS, withChevron, withReveal } from "./dom.ts";
 import { openEmergency } from "./emergency.ts";
 import { icon } from "./icons.ts";
 import { act, armedLogout, busyBar, disableBiometric, draft, errorBox, host, inTab, render, setupBiometric, ui, windowId } from "./popup-state.ts";
@@ -235,7 +235,7 @@ function pinSetupRows(s: Unlocked): Child[] {
           });
         },
       },
-      h("input", { type: "password", autocomplete: "off", required: true, "data-autofocus": "1", "aria-label": t("pin"), placeholder: t("pin"), value: draft.pin, oninput: (e: Event) => (draft.pin = inputVal(e)) }),
+      withReveal(h("input", { type: "password", autocomplete: "off", required: true, "data-autofocus": "1", "aria-label": t("pin"), placeholder: t("pin"), value: draft.pin, oninput: (e: Event) => (draft.pin = inputVal(e)) }), t("pin")),
       h("button", { type: "submit", class: "btn tonal small", disabled: ui.busy }, t("setPin")),
     ),
   ];
@@ -354,11 +354,22 @@ function aboutSection(s: Unlocked): HTMLElement {
     h(
       "div",
       { class: "group" },
-      row(t("about"), chrome.runtime.getManifest().version),
+      row(t("version"), chrome.runtime.getManifest().version),
       row(t("helpCenter"), undefined, icon("external"), { type: "button", onclick: () => openExternal("https://github.com/zoltrons/warren#readme") }, "button"),
       s.serverUrl ? row(t("webVault"), host(s.serverUrl), icon("external"), { type: "button", onclick: () => openExternal(`${s.serverUrl}/#/`) }, "button") : null,
     ),
     h("p", { class: "note" }, t("disclaimer")),
+  );
+}
+
+function settingsFeedback(): Child {
+  if (!ui.busy && !ui.info && !ui.error) return null;
+  return h(
+    "div",
+    { class: "settings-feedback" },
+    busyBar(),
+    ui.info ? h("div", { class: "notice info", role: "status" }, icon("check"), h("div", {}, ui.info)) : null,
+    errorBox(),
   );
 }
 
@@ -368,6 +379,7 @@ export function settingsTab(s: Unlocked): HTMLElement {
     { class: "page" },
     h("div", { class: "top" }, h("h1", {}, t("settings"))),
     settingsSearch(),
+    settingsFeedback(),
     h("p", { class: "empty settings-none", role: "status", hidden: true }, t("noMatchingSettings")),
     autofillSection(s),
     pageLoadSection(s.settings),
@@ -378,10 +390,7 @@ export function settingsTab(s: Unlocked): HTMLElement {
     loginPasskeySection(),
     appearanceSection(s),
     vaultSection(s),
-    busyBar(),
-    ui.info ? h("p", { class: "note", role: "status" }, ui.info) : null,
     aboutSection(s),
-    errorBox(),
   );
   filterSettings(page, ui.settingsQuery ?? "");
   return page;

@@ -3096,5 +3096,33 @@
   },
   "headsUpActions": {
     "message": "Actions available"
+  },
+  "version": {
+    "message": "Version"
+  },
+  "showField": {
+    "message": "Show $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "hideField": {
+    "message": "Hide $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "hidePasswordHistory": {
+    "message": "Hide previous passwords"
+  },
+  "emVaultEmpty": {
+    "message": "This vault has no items."
+  },
+  "emConfirmAction": {
+    "message": "Tap again to confirm"
   }
 }

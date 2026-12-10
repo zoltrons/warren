@@ -1,6 +1,6 @@
 // Generator tab UI: password / passphrase / PIN / username / identity / forwarded email alias controls.
 import { ALIAS_INFO, ALIAS_VENDORS, type AliasField, type AliasSettings, type AliasVendor } from "../shared/alias.ts";
-import { checkedOf, type Child, detailsOpen, firstFile, h, inputVal, plural, type Props, send, switchOf, t, withChevron } from "./dom.ts";
+import { checkedOf, type Child, detailsOpen, firstFile, h, inputVal, plural, type Props, send, switchOf, t, withChevron, withReveal } from "./dom.ts";
 import {
   aliasFieldPatch, aliasReadyFor, currentAliasVendor, decode, ensureGeneratorLoaded, generateAliasNow,
   genErrorBox, gst, historyScreen, importWordlist, isAliasVendor, makeSetter, metaLine, openHistory,
@@ -203,13 +203,15 @@ function aliasOptions(ctx: Ctx, set: SetOpt, vendor: AliasVendor): HTMLElement {
       ctx.rerender();
     });
   };
-  const input = (field: AliasField, label: string, hint: string, props: Props) =>
-    h(
-      "label",
+  const input = (field: AliasField, label: string, hint: string, props: Props) => {
+    const el = h("input", { ...props, value: saved ? str(saved[field]) : "", disabled: !saved, "aria-label": label, spellcheck: false, autocomplete: "off", oninput: (e: Event) => save(aliasFieldPatch(field, inputVal(e)), true), onchange: (e: Event) => save(aliasFieldPatch(field, inputVal(e))) });
+    return h(
+      "div",
       { class: "row stack" },
       h("div", { class: "body" }, h("span", { class: "title" }, label), h("span", { class: "sub wrap" }, hint)),
-      h("input", { ...props, value: saved ? str(saved[field]) : "", disabled: !saved, "aria-label": label, spellcheck: false, autocomplete: "off", oninput: (e: Event) => save(aliasFieldPatch(field, inputVal(e)), true), onchange: (e: Event) => save(aliasFieldPatch(field, inputVal(e))) }),
+      props.type === "password" ? withReveal(el, label) : el,
     );
+  };
   const switchAlias = (v: string) => {
     if (!isAliasVendor(v)) return;
     Object.assign(gst, { alias: undefined, generated: "", error: undefined });
@@ -316,7 +318,7 @@ function generatorFooter(ctx: Ctx, pick: GeneratorPick | undefined, keep: (v: st
   if (pick && gst.generated) {
     return h(
       "div",
-      { class: "editor-footer" },
+      { class: `editor-footer${pick.addField ? " stack" : ""}` },
       h("button", { type: "button", class: "btn filled wide", onclick: () => (keep(gst.generated), pick.use(gst.generated)) }, icon("check"), t(pick.field === "password" ? "usePassword" : "useUsername")),
       // Named for what it is: custom fields fill page fields by id, name or label, so "Email" lands in an email box.
       pick.addField ? h("button", { type: "button", class: "btn tonal wide", onclick: () => (keep(gst.generated), pick.addField?.(customFieldName(gst.generated), gst.generated)) }, icon("plus"), t("addAsCustomField", customFieldName(gst.generated))) : null,
@@ -325,21 +327,29 @@ function generatorFooter(ctx: Ctx, pick: GeneratorPick | undefined, keep: (v: st
   if (pick) return null;
   if (gst.gen.type === "identity" && gst.identity) {
     const p = gst.identity;
-    return actionRow("plus", t("createIdentityWithThis"), () => {
-      ctx.goto("vault");
-      // Bitwarden identities have no birth date: it goes in a custom field, with the age it gives today.
-      startEdit(ctx, { type: 4, favorite: false, reprompt: 0, folderId: null, organizationId: null, name: `${p.firstName} ${p.lastName}`, identity: { firstName: p.firstName, lastName: p.lastName, username: p.username, city: p.city, country: p.country }, fields: [{ name: t("birthDate"), value: p.birthDate, type: 0, linkedId: null }, { name: t("age"), value: String(p.age), type: 0, linkedId: null }] }, {}, true);
-    });
+    return h(
+      "div",
+      { class: "group" },
+      actionRow("plus", t("createIdentityWithThis"), () => {
+        ctx.goto("vault");
+        // Bitwarden identities have no birth date: it goes in a custom field, with the age it gives today.
+        startEdit(ctx, { type: 4, favorite: false, reprompt: 0, folderId: null, organizationId: null, name: `${p.firstName} ${p.lastName}`, identity: { firstName: p.firstName, lastName: p.lastName, username: p.username, city: p.city, country: p.country }, fields: [{ name: t("birthDate"), value: p.birthDate, type: 0, linkedId: null }, { name: t("age"), value: String(p.age), type: 0, linkedId: null }] }, {}, true);
+      }),
+    );
   }
   if (!gst.generated) return null;
   const gType = gst.gen.type;
   let key = "createLoginWithPassword";
   if (gType === "alias") key = "createLoginWithEmail";
   else if (gType === "username") key = "createLoginWithUsername";
-  return actionRow("plus", t(key), () => {
-    ctx.goto("vault");
-    startEdit(ctx, undefined, { data: { [gType === "username" || gType === "alias" ? "username" : "password"]: gst.generated } });
-  });
+  return h(
+    "div",
+    { class: "group" },
+    actionRow("plus", t(key), () => {
+      ctx.goto("vault");
+      startEdit(ctx, undefined, { data: { [gType === "username" || gType === "alias" ? "username" : "password"]: gst.generated } });
+    }),
+  );
 }
 
 function aliasGenerateRow(ctx: Ctx, vendor: AliasVendor): Child {
