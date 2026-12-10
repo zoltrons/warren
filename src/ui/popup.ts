@@ -281,6 +281,8 @@ export function render(): void {
   syncPhaseState(s);
   const key = screenKey(s);
   if (key === "vault:list") setListScrollHint(lastScreen === key ? window.scrollY : (scrollMemory.get(key)?.y ?? 0));
+  // A list whose swap a newer screen skipped is never attached: stop its chunk loop from spinning on every frame.
+  else cancelListFill();
   const view = buildView(s);
   const seq = ++renderSeq;
   const swap = () => {
