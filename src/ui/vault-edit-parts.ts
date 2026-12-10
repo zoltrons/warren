@@ -244,9 +244,7 @@ export function uriEditor(ctx: Ctx, d: EditDraft): Child[] {
         h("input", { class: "name", value: u.uri, placeholder: "https://example.com", "aria-label": t("uriLabel", String(i + 1)), autocapitalize: "off", spellcheck: false, oninput: (e: Event) => (u.uri = inputVal(e)) }),
         iconButton("tune", t("matchDetection"), () => (isOpen ? st.uriOpen.delete(i) : st.uriOpen.add(i), ctx.rerender()), { class: `icon-btn sm${isOpen ? " on" : ""}`, "aria-pressed": String(isOpen) }),
         ...moveButtons(ctx, d.uris, i, () => st.uriOpen.clear()),
-        d.uris.length > 1
-          ? iconButton("trash", t("removeWebsite"), (e) => leave(rowOf(e, ".field-card"), () => (d.uris.splice(i, 1), st.uriOpen.clear(), ctx.rerender())), { class: "icon-btn sm" })
-          : null,
+        iconButton("trash", t("removeWebsite"), (e) => leave(rowOf(e, ".field-card"), () => (d.uris.splice(i, 1), st.uriOpen.clear(), ctx.rerender())), { class: "icon-btn sm" }),
       ),
       isOpen ? h("div", { class: "field-card-bottom" }, uriMatchSelect(ctx, u)) : null,
       isOpen ? h("p", { class: "field-card-hint" }, t("uriMatchHint")) : null,

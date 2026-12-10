@@ -2,9 +2,10 @@
 // Talks to the service worker only; the link (with its key fragment) is built there.
 import type { SendItem } from "../shared/messages.ts";
 import { ci } from "../shared/validate.ts";
-import { checkedOf, type Child, day, firstFile, h, inputVal, plural, type Props, send, sessionNow, switchOf, t, withChevron } from "./dom.ts";
+import { checkedOf, type Child, day, firstFile, h, inputVal, plural, type Props, revealToggle, send, sessionNow, switchOf, t, withChevron } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
-import { copy, type Ctx, iconButton, progress, str, toast } from "./vault-shared.ts";
+import { twoTap } from "./vault-item-parts.ts";
+import { copy, type Ctx, iconButton, progress, st, str, toast } from "./vault-shared.ts";
 
 export const sendSubScreen = (): boolean => Boolean(sd.draft);
 
@@ -57,16 +58,23 @@ const sd = {
   busy: false,
   error: undefined as string | undefined,
   draft: undefined as Draft | undefined,
+  draftAtOpen: "",
   confirmDelete: "",
 };
 
+const draftSnapshot = (d: Draft) => JSON.stringify({ ...d, file: d.file?.name ?? "" });
+
+function openDraft(d: Draft) {
+  Object.assign(sd, { draft: d, draftAtOpen: draftSnapshot(d), error: undefined });
+}
+
 /** Starts a new text send holding `text` (from "Share as Send" on a vault value). */
 export function startTextSend(text: string): void {
-  Object.assign(sd, { draft: { ...newDraft(), text, hidden: true }, error: undefined });
+  openDraft({ ...newDraft(), text, hidden: true });
 }
 
 export function resetSend(): void {
-  Object.assign(sd, { list: undefined, loading: false, busy: false, error: undefined, draft: undefined, confirmDelete: "" });
+  Object.assign(sd, { list: undefined, loading: false, busy: false, error: undefined, draft: undefined, draftAtOpen: "", confirmDelete: "" });
 }
 
 async function load(ctx: Ctx) {
@@ -123,7 +131,7 @@ async function editSend(ctx: Ctx, item: SendItem) {
     }
   }
   d.orig = { maxAccess: d.maxAccess, disabled: d.disabled, text: d.text, hidden: d.hidden };
-  sd.draft = d;
+  openDraft(d);
   ctx.rerender();
 }
 
@@ -170,7 +178,7 @@ function listBody(ctx: Ctx, items: SendItem[]): HTMLElement {
     { class: "empty" },
     h("strong", {}, t("noSends")),
     h("p", {}, t("noSendsHint")),
-    h("button", { type: "button", class: "btn filled small", onclick: () => ((sd.draft = newDraft()), (sd.error = undefined), ctx.rerender()) }, icon("plus"), t("newSend")),
+    h("button", { type: "button", class: "btn filled small", onclick: () => (openDraft(newDraft()), ctx.rerender()) }, icon("plus"), t("newSend")),
   );
 }
 
@@ -184,7 +192,7 @@ function listView(ctx: Ctx): HTMLElement {
       { class: "top" },
       h("h1", { class: "grow" }, t("send")),
       // The empty list leads with its own "New Send": the header one would say it twice.
-      h("button", { type: "button", class: "icon-btn sm add", hidden: !(sd.loading && !sd.list) && !items.length, "aria-label": t("newSend"), title: t("newSend"), onclick: () => ((sd.draft = newDraft()), (sd.error = undefined), ctx.rerender()) }, icon("plus")),
+      h("button", { type: "button", class: "icon-btn sm add", hidden: !(sd.loading && !sd.list) && !items.length, "aria-label": t("newSend"), title: t("newSend"), onclick: () => (openDraft(newDraft()), ctx.rerender()) }, icon("plus")),
     ),
     errorBox(),
     sd.busy ? progress() : null,
@@ -252,9 +260,9 @@ async function create(ctx: Ctx, d: Draft) {
   ctx.rerender();
 }
 
-function sendField(id: string, label: string, control: HTMLElement): HTMLElement {
+function sendField(id: string, label: string, control: HTMLElement, trailing?: Child): HTMLElement {
   (control.querySelector("select") ?? control).id = id;
-  return h("div", { class: "field" }, h("label", { for: id }, h("span", {}, label), control));
+  return h("div", { class: "field" }, h("label", { for: id }, h("span", {}, label), control), trailing);
 }
 
 function sendContentField(ctx: Ctx, d: Draft, isNew: boolean): Child {
@@ -294,10 +302,17 @@ function createView(ctx: Ctx, d: Draft): HTMLElement {
   const dayChoices: number[] = isNew ? [...DELETION_DAYS] : [0, ...DELETION_DAYS];
   const dayLabel = (n: number) => (n ? plural("days", n) : t("sendDeletes", d.deletionDate ? day(d.deletionDate) : ""));
   const pwLabel = isNew || !d.originalHasPassword || d.removePassword ? "sendPasswordOptional" : "newPasswordOptional";
+  const pwInput = input("password", { type: "password", autocomplete: "new-password", disabled: d.removePassword });
+  const exit = () => ((sd.draft = undefined), (sd.error = undefined), ctx.rerender());
+  const back = () => {
+    if (draftSnapshot(d) === sd.draftAtOpen) return exit();
+    if (!(st.confirmDelete && st.armed === "send-discard")) toast(ctx, t("unsavedChanges"), { action: { label: t("discard"), run: exit, shortcut: false } });
+    twoTap(ctx, exit, "send-discard");
+  };
   return h(
     "form",
     { class: "page", onsubmit: (e: Event) => (e.preventDefault(), void create(ctx, d)) },
-    h("div", { class: "top" }, iconButton("back", t("cancel"), () => ((sd.draft = undefined), (sd.error = undefined), ctx.rerender())), h("h1", {}, t(isNew ? "newSend" : "editSend"))),
+    h("div", { class: "top" }, iconButton("back", t("cancel"), back), h("h1", {}, t(isNew ? "newSend" : "editSend"))),
     isNew ? h("div", { class: "chips segmented", role: "group", "aria-label": t("sendType") }, kindChip("text", t("sendText"), "note"), kindChip("file", t("sendFile"), "attach")) : null,
     sendField("send-name", t("name"), input("name", { required: true, "data-autofocus": "1" })),
     sendContentField(ctx, d, isNew),
@@ -307,7 +322,7 @@ function createView(ctx: Ctx, d: Draft): HTMLElement {
       t("deleteAfter"),
       withChevron(h("select", { onchange: (e: Event) => (d.days = Number(inputVal(e))) }, ...dayChoices.map((n) => h("option", { value: String(n), selected: n === d.days }, dayLabel(n))))),
     ),
-    sendField("send-password", t(pwLabel), input("password", { type: "password", autocomplete: "new-password", disabled: d.removePassword })),
+    sendField("send-password", t(pwLabel), pwInput, revealToggle(pwInput, t(pwLabel))),
     sendField("send-max", t("maxAccessOptional"), input("maxAccess", { type: "number", min: 1, inputMode: "numeric" })),
     removePasswordRow(ctx, d),
     isNew ? toggleRow("eyeOff", t("hideEmail"), d.hideEmail, (on) => (d.hideEmail = on)) : toggleRow("lock", t("disableSend"), d.disabled, (on) => (d.disabled = on)),

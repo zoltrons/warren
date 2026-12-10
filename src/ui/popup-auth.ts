@@ -101,13 +101,17 @@ export function loginView(): HTMLElement {
       "div",
       { class: "actions" },
       submitButton(t("logIn")),
-      h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => void act({ type: "deviceLogin", email: draft.email }, t("busyRequesting")) }, t("logInWithDevice")),
-      h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => void loginWithPasskey() }, t("logInWithPasskey")),
-      // A phone or security-key dialog takes focus, which closes the action popup; a tab survives it (as for biometrics).
-      !inPanel && !inTab ? h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => void chrome.tabs.create({ url: location.href }) }, t("openInTab")) : null,
-      h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => void act({ type: "ssoStart" }, t("busyOpeningSso")) }, t("logInSso")),
+      h(
+        "div",
+        { class: "login-links" },
+        h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => void act({ type: "deviceLogin", email: draft.email }, t("busyRequesting")) }, t("logInWithDevice")),
+        h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => void loginWithPasskey() }, t("logInWithPasskey")),
+        h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => void act({ type: "ssoStart" }, t("busyOpeningSso")) }, t("logInSso")),
+      ),
     ),
     h("p", { class: "note" }, t("ssoHint")),
+    // A phone or security-key dialog takes focus, which closes the action popup; a tab survives it (as for biometrics).
+    !inPanel && !inTab ? h("button", { type: "button", class: "btn text small quiet server-link", disabled: ui.busy, onclick: () => void chrome.tabs.create({ url: location.href }) }, icon("external"), t("openInTab")) : null,
   );
 }
 

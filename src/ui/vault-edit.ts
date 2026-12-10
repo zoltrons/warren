@@ -3,7 +3,7 @@ import { cardBrand, luhnValid, storableBrand } from "../shared/card.ts";
 import { LINKED, linkedKey } from "../shared/linked-fields.ts";
 import { hasMarkup } from "../shared/markdown.ts";
 import type { VaultList } from "../shared/messages.ts";
-import { checkedOf, type Child, chipRow, enter, firstFile, h, inputVal, leave, type Props, rowOf, send, switchOf, t, UI_LOCALE, uiPref, withChevron } from "./dom.ts";
+import { checkedOf, type Child, chipRow, enter, firstFile, h, inputVal, leave, type Props, rowOf, send, switchOf, t, UI_LOCALE, uiPref, withChevron, withReveal } from "./dom.ts";
 import { type GeneratorPick, startGeneratorPick } from "./generator.ts";
 import { icon, type IconName } from "./icons.ts";
 import { renderMarkdown } from "./markdown.ts";
@@ -87,7 +87,7 @@ function secretTrailing(ctx: Ctx, d: EditDraft, f: Spec, id: string, reveal: boo
   return h(
     "span",
     { class: "trailing" },
-    iconButton(reveal ? "eyeOff" : "eye", t(reveal ? "hidePassword" : "showPassword"), () => {
+    iconButton(reveal ? "eyeOff" : "eye", t(reveal ? "hideField" : "showField", label(f.key)), () => {
       if (reveal) st.reveal.delete(id);
       else st.reveal.add(id);
       ctx.rerender();
@@ -163,7 +163,8 @@ function customValueControl(f: EditDraft["fields"][number], valueId: string, lin
   if (f.type === 2) {
     return cardCol(valueId, t("fieldChecked"), editSelect(() => (f.value === "true" ? "true" : "false"), (v) => ((f.value = v), syncHint()), [["false", t("no")], ["true", t("yes")]], valueId));
   }
-  return cardCol(valueId, t("fieldValue"), h("input", { id: valueId, value: f.value, type: f.type === 1 ? "password" : "text", oninput: (e: Event) => (f.value = inputVal(e)) }));
+  const input = h("input", { id: valueId, value: f.value, type: f.type === 1 ? "password" : "text", oninput: (e: Event) => (f.value = inputVal(e)) });
+  return cardCol(valueId, t("fieldValue"), f.type === 1 ? withReveal(input, f.name || t("fieldValue")) : input);
 }
 
 function customFieldRow(ctx: Ctx, d: EditDraft, f: EditDraft["fields"][number], i: number): HTMLElement {
@@ -354,7 +355,6 @@ export function editView(ctx: Ctx, isNew: boolean): HTMLElement {
     "form",
     { class: "page editor", onsubmit: (e: Event) => (e.preventDefault(), void saveEdit(ctx, d, isNew)) },
     topBar(iconButton("back", t("cancel"), back), h("h1", {}, t(isNew ? "newItem" : "editItem"))),
-    errorBox(),
     isNew ? typePickerRow(ctx, d) : null,
     editField("edit-name", t("name"), editText(() => d.name, (v) => (d.name = v), { required: true, "data-autofocus": "1" })),
     // The worker keeps a hidden password and puts it back on save: there is nothing here to edit.
@@ -375,6 +375,6 @@ export function editView(ctx: Ctx, isNew: boolean): HTMLElement {
     h("label", { class: "row check-card" }, h("div", { class: "body" }, h("span", { class: "title" }, t("favorite"))), switchOf(fav)),
     h("label", { class: "row check-card" }, h("div", { class: "body" }, h("span", { class: "title" }, t("repromptToggle")), h("span", { class: "sub wrap" }, t("repromptToggleHint"))), switchOf(h("input", { type: "checkbox", checked: d.reprompt, onchange: (e: Event) => (d.reprompt = checkedOf(e)) }))),
     st.busy ? progress() : null,
-    h("div", { class: "editor-footer" }, h("button", { type: "submit", class: "btn filled wide", disabled: st.busy }, icon("check"), t("save"))),
+    h("div", { class: "editor-footer" }, errorBox(), h("button", { type: "submit", class: "btn filled wide", disabled: st.busy }, icon("check"), t("save"))),
   );
 }
