@@ -36,6 +36,10 @@ const M = [
   ["epoch-afterUnlock", "src/background/account-core.ts", "await checkEpoch(epoch, () => updateSession({ unlocked: true }));", "await updateSession({ unlocked: true });", unit],
   ["epoch-saveBar", "src/background/save-bar.ts", '  if (epoch !== lockEpoch()) return;\n  await setTabState("save", tabId, { ...p, token });', '  await setTabState("save", tabId, { ...p, token });', unit],
   ["epoch-loginSubmitted", "src/background/save-bar.ts", '  if (outcome === "ignore" || epoch !== lockEpoch()) return;\n  await setTabState("save", tabId, outcome);', '  if (outcome === "ignore") return;\n  await setTabState("save", tabId, outcome);', unit],
+  // 3 guided password change: which page gets the current password
+  ["change-httpDowngrade", "src/background/change-password.ts", '  if (pending.https && url.protocol !== "https:") return undefined;\n', "", unit],
+  ["change-anyHost", "src/background/change-password.ts", "return sameHost(url.hostname, pending.host) || sameHost(url.hostname, pending.landed ?? \"\") ? pending : undefined;", "return sameSite(url.hostname, pending.host) ? pending : undefined;", unit],
+  ["change-noExpiry", "src/background/change-password.ts", "if (Date.now() - pending.at > WINDOW_MS) {", "if (false) {", unit],
   // 8b popup: a screen change still waiting for its view-transition frame never lands after a lock
   ["render-staleSwap", "src/ui/popup.ts", "    if (seq !== renderSeq) return;\n", "", preview],
   ["epoch-lockFirst", "src/background/lock.ts", "  const mine = ++epoch;\n  revokeReprompts();", "  revokeReprompts();\n  await Promise.resolve();\n  const mine = ++epoch;", unit],

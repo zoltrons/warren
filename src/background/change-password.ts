@@ -41,7 +41,7 @@ export async function startPasswordChange(id: string): Promise<null> {
  * is where the site's own redirect sent the tab; later pages must be on that host or the login's, so a link to another
  * subdomain (a user's blog on blog.example.com) never gets the current password.
  */
-async function pendingFor(tabId: number, url: URL): Promise<{ itemId: string } | undefined> {
+export async function pendingFor(tabId: number, url: URL): Promise<{ itemId: string } | undefined> {
   let pending = await getTabState("change", tabId);
   if (!pending) return undefined;
   // An https login's password never goes to an http page (a downgrade on the way): the change waits for an https one.
