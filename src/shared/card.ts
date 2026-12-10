@@ -25,7 +25,8 @@ export function cardBrand(n: string): string | undefined {
   if (/^(60(?!11)|652[12]|8[12]|508)/.test(d)) return "RuPay";
   // Troy: 979200-979289 is its own range; the rest are single Troy BINs inside 65 (Discover's) and 900, from
   // github.com/berkaybucan/turkey-bin-list (2026-01) plus 650173 (İş Bankası, Turkish BIN lists).
-  // shortcut: no official Troy BIN list exists publicly; add BINs as they are confirmed.
+  // shortcut: no official Troy BIN list exists publicly; add a BIN when a Troy card shows as Discover, swap in an
+  // official list if Troy publishes one.
   if (/^(9792[0-8]|650052|650173|654997|657366|657998|900002|900017|900020|900029|900210)/.test(d)) return "Troy";
   if (/^(6011|65|64[4-9])/.test(d)) return "Discover";
   if (/^3(0[0-5]|[68])/.test(d)) return "Diners Club";

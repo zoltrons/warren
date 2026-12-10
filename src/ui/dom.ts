@@ -126,7 +126,8 @@ export function whenNear(el: Element, run: () => void): void {
         nearObserver?.unobserve(e.target);
       }
       // Rows a re-render dropped never intersect again: let them go too.
-      // shortcut: a row attached late and off screen, then dropped, stays watched until the popup closes; fine for one view's rows.
+      // shortcut: a row attached late and off screen, then dropped, stays watched until the popup closes; fine for one view's
+      // rows. render() and list swaps call pruneNear(); a new path that drops rows without either must call it too.
       for (const [row] of nearby) {
         if (row.isConnected || !attached.has(row)) continue;
         nearby.delete(row);
