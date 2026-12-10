@@ -100,10 +100,11 @@ local.server = { url: "https://vault.test" };
 local.account = { email: "a@b.test", userId: "user-a", kdf: { type: 0, iterations: 600_000, memory: 0, parallelism: 0 }, protectedUserKey: "2.k|k|k" };
 session.session = { unlocked: true, accessToken: "token", accessExpiresAt: Date.now() + 3_600_000 };
 
-const { addGeneratorHistory, breachEmails, clearClipboard, ensureLoaded, longNotesError, putCipher, sync } = await import("./vault.ts");
+const { breachEmails, clearClipboard, ensureLoaded, longNotesError, putCipher, sync } = await import("./vault.ts");
 const { dropLoginRequest } = await import("./account.ts");
 const { coreAlive, coreCall } = await import("./core.ts");
-const { lockNow } = await import("./lock.ts");
+const { lockNow, newOwner } = await import("./lock.ts");
+const { addGeneratorHistory, resealLegacy } = await import("./seal.ts");
 const { ApiError } = await import("../transport/http.ts");
 const { onPasskeyPort, passkeyDecision, rememberFill } = await import("./passkey.ts");
 const { curveInput, withChosenAlg } = await import("./passkey-rp.ts");
@@ -566,6 +567,48 @@ test("two generator history adds at once keep both values", async () => {
     delete reply.encryptText;
   }
   assert.equal((local.genHistory as unknown[]).length, 2);
+});
+
+test("re-padding old history after an unlock keeps a value added meanwhile", async () => {
+  session.session = { unlocked: true, accessToken: "token", accessExpiresAt: Date.now() + 3_600_000 };
+  local.genHistory = [{ date: 1, value: "2.old|old|old" }];
+  reply.decryptText = ["old plain value"]; // written before padding existed
+  reply.encryptText = ["2.enc|enc|enc"];
+  // Like chrome.storage: a read answers with the value at the time it was asked, a moment later.
+  const storage = (globalThis as unknown as { chrome: { storage: { local: { get: (k: string | null) => Promise<unknown> } } } }).chrome.storage.local;
+  const get = storage.get;
+  storage.get = async (k) => {
+    const v = await get(k);
+    await new Promise((r) => setTimeout(r, 10));
+    return v;
+  };
+  try {
+    await Promise.all([addGeneratorHistory("new"), resealLegacy()]);
+  } finally {
+    storage.get = get;
+    delete reply.decryptText;
+    delete reply.encryptText;
+  }
+  assert.equal((local.genHistory as unknown[]).length, 2, "the new value survives the re-padding");
+});
+
+test("a history add whose account logged out meanwhile writes nothing", async () => {
+  session.session = { unlocked: true, accessToken: "token", accessExpiresAt: Date.now() + 3_600_000 };
+  delete local.genHistory;
+  reply.encryptText = ["2.enc|enc|enc"];
+  let release = () => undefined as void;
+  hold.encryptText = new Promise<void>((r) => (release = r));
+  try {
+    const adding = addGeneratorHistory("value of the old account");
+    for (let i = 0; i < 200 && !ops.includes("encryptText"); i++) await new Promise((r) => setTimeout(r, 5));
+    newOwner(); // logout: the account goes, and with it its history
+    release();
+    await assert.rejects(adding, (e: { code?: string }) => e.code === "sessionExpired");
+  } finally {
+    delete hold.encryptText;
+    delete reply.encryptText;
+  }
+  assert.equal(local.genHistory, undefined);
 });
 
 test("login requests dropped at once are all gone", async () => {

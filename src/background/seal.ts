@@ -1,7 +1,9 @@
 // Text encrypted with the user key for our own storage, padded first (like the official clients' padded data
 // packer): a ciphertext's length then tells neither a password's or PIN's length nor how big a record is.
+import type { HistoryEntry } from "../shared/messages.ts";
 import { coreCall } from "./core.ts";
-import { getLocal, setLocal } from "./store.ts";
+import { assertOwner, ownerEpoch } from "./lock.ts";
+import { getLocal, removeLocal, setLocal } from "./store.ts";
 
 /** Marks padded plaintext. Never part of a real value, so older unpadded values read back unchanged. */
 const MARK = "\u0000";
@@ -35,6 +37,34 @@ export const unseal = async (values: string[]): Promise<string[]> => (await core
 /** Block sizes: a secret (PIN, generated value) fits one block; records grow a block at a time. */
 export const BLOCK = { secret: 512, record: 1024, wordlist: 64 * 1024 } as const;
 
+// ---------- Generator history: copied generator values, newest first ----------
+
+const HISTORY_MAX = 100;
+
+/** genHistory writes, one at a time: the new-password shortcut and a password change run outside the router's queue. */
+let historyWrites: Promise<unknown> = Promise.resolve();
+const historyWrite = (write: () => Promise<void>): Promise<null> => (historyWrites = historyWrites.catch(() => undefined).then(write)).then(() => null);
+
+export async function generatorHistory(): Promise<HistoryEntry[]> {
+  const h = (await getLocal("genHistory")) ?? [];
+  const values = await unseal(h.map((e) => e.value));
+  return h.map((e, i) => ({ date: e.date, value: values[i] ?? "" }));
+}
+
+export async function addGeneratorHistory(value: string): Promise<null> {
+  // A logout meanwhile removed this account's history: its value must not come back after it.
+  const owner = ownerEpoch();
+  const [enc] = await seal([value], BLOCK.secret);
+  if (!enc) throw new Error("generator history could not be encrypted");
+  return historyWrite(async () => {
+    const before = (await getLocal("genHistory")) ?? [];
+    assertOwner(owner);
+    await setLocal("genHistory", [{ date: Date.now(), value: enc }, ...before].slice(0, HISTORY_MAX));
+  });
+}
+
+export const clearGeneratorHistory = () => historyWrite(() => removeLocal("genHistory"));
+
 async function resealHistory(): Promise<void> {
   const history = (await getLocal("genHistory")) ?? [];
   if (!history.length) return;
@@ -46,8 +76,10 @@ async function resealHistory(): Promise<void> {
   if (!old.length) return;
   const fresh = await seal(old.map((o) => o.plain), BLOCK.secret);
   const swap = new Map(old.flatMap((o, i) => (fresh[i] ? [[o.cipher, fresh[i]]] : [])));
-  const now = (await getLocal("genHistory")) ?? [];
-  await setLocal("genHistory", now.map((e) => ({ ...e, value: swap.get(e.value) ?? e.value })));
+  await historyWrite(async () => {
+    const now = (await getLocal("genHistory")) ?? [];
+    await setLocal("genHistory", now.map((e) => ({ ...e, value: swap.get(e.value) ?? e.value })));
+  });
 }
 
 async function resealValue(cipher: string | undefined, block: number): Promise<string | undefined> {

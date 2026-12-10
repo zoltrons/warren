@@ -2,7 +2,7 @@
 // Decryption happens in the offscreen worker; the SW only moves encrypted JSON around.
 import { CLEAR_CLIPBOARD_MS, PIN_KDF } from "../shared/constants.ts";
 import { clipboardDigest } from "../shared/digest.ts";
-import type { BreachResults, CoreRequest, ExportFormat, HistoryEntry, SendItem, VaultItem, VaultList } from "../shared/messages.ts";
+import type { BreachResults, CoreRequest, ExportFormat, SendItem, VaultItem, VaultList } from "../shared/messages.ts";
 import { safeKdf } from "./kdf.ts";
 import { revisionDate } from "../transport/auth.ts";
 import {
@@ -37,8 +37,7 @@ import { coreAlive, coreCall, coreCalls, coreGeneration, coreInflight } from "./
 import { assertEpoch, lockEpoch, ownerEpoch } from "./lock.ts";
 import { readPrivate, updatePrivate } from "./private.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
-import { BLOCK, seal, unseal } from "./seal.ts";
-import { getLocal, getSession, getSettings, removeLocal, setLocal, updateSession, type VaultCache } from "./store.ts";
+import { getLocal, getSession, getSettings, setLocal, updateSession, type VaultCache } from "./store.ts";
 
 export const CLIPBOARD_ALARM = "clipboard";
 
@@ -382,28 +381,6 @@ export async function deleteAttachment(cipherId: string, attachmentId: string): 
   await requireReprompt(cipherId);
   return thenSync((b, t) => apiDeleteAttachment(b, t, cipherId, attachmentId), epoch);
 }
-
-// ---------- Generator history ----------
-
-const HISTORY_MAX = 100;
-
-export async function generatorHistory(): Promise<HistoryEntry[]> {
-  const h = (await getLocal("genHistory")) ?? [];
-  const values = await unseal(h.map((e) => e.value));
-  return h.map((e, i) => ({ date: e.date, value: values[i] ?? "" }));
-}
-
-/** One at a time: the new-password shortcut and a password change run outside the router's queue. */
-let historyWrites: Promise<unknown> = Promise.resolve();
-const historyWrite = (write: () => Promise<void>): Promise<null> => (historyWrites = historyWrites.catch(() => undefined).then(write)).then(() => null);
-
-export async function addGeneratorHistory(value: string): Promise<null> {
-  const [enc] = await seal([value], BLOCK.secret);
-  if (!enc) throw new Error("generator history could not be encrypted");
-  return historyWrite(async () => setLocal("genHistory", [{ date: Date.now(), value: enc }, ...((await getLocal("genHistory")) ?? [])].slice(0, HISTORY_MAX)));
-}
-
-export const clearGeneratorHistory = () => historyWrite(() => removeLocal("genHistory"));
 
 // ---------- Send ----------
 

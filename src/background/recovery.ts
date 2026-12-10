@@ -8,7 +8,8 @@ import { lockEpoch } from "./lock.ts";
 import { withWordlist } from "./private.ts";
 import { msg } from "./errors.ts";
 import { repromptPending } from "./reprompt.ts";
-import { addGeneratorHistory, save } from "./vault.ts";
+import { save } from "./vault.ts";
+import { addGeneratorHistory } from "./seal.ts";
 
 /** Selection text is page-controlled: kept to what a page of recovery codes needs. */
 const MAX_SELECTION = 4000;

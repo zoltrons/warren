@@ -14,7 +14,8 @@ import { generatorPrefs, withWordlist } from "./private.ts";
 import { repromptPending, REPROMPT_MESSAGE } from "./reprompt.ts";
 import { awaitChangeSubmit } from "./save-bar.ts";
 import { getTabState, setTabState } from "./store.ts";
-import { addGeneratorHistory, isUnlocked } from "./vault.ts";
+import { isUnlocked } from "./vault.ts";
+import { addGeneratorHistory } from "./seal.ts";
 
 /** Long enough to sign in again on the way (a site may ask before it shows the form), short enough to forget. */
 const WINDOW_MS = 10 * 60_000;

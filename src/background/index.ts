@@ -40,12 +40,11 @@ import { continuePasswordChange, openPasskeyEnroll, startPasswordChange } from "
 import { AUTOFILL_COMMAND, autofillFromGesture, copyNewPassword, fillShownTab, onContextMenu, pageMatches, readPageLogin, resumeFill, updateTabUi } from "./autofill.ts";
 import { generateAlias, getAliasSettings, saveAliasSettings } from "./alias.ts";
 import {
-  addAttachment, addGeneratorHistory, archive, breachEmails, clearClipboard, clearGeneratorHistory,
-  CLIPBOARD_ALARM, deleteAttachment, deleteFolder, deleteSend, downloadAttachment, ensureLoaded, exportVault,
-  generatorHistory, getSend, importVault, list as vaultList, moveToOrg, purge,
-  requireUnlocked, restore, save, saveFolder, saveSend, scheduleClipboardClear, sendList,
-  setCollections, sync, trash,
+  addAttachment, archive, breachEmails, clearClipboard, CLIPBOARD_ALARM, deleteAttachment, deleteFolder, deleteSend,
+  downloadAttachment, ensureLoaded, exportVault, getSend, importVault, list as vaultList, moveToOrg, purge,
+  requireUnlocked, restore, save, saveFolder, saveSend, scheduleClipboardClear, sendList, setCollections, sync, trash,
 } from "./vault.ts";
+import { addGeneratorHistory, clearGeneratorHistory, generatorHistory } from "./seal.ts";
 
 async function isSessionUnlocked(session: Awaited<ReturnType<typeof getSession>>): Promise<boolean> {
   if (!session.unlocked) return false;
