@@ -20,6 +20,13 @@ All notable changes to Warren. Versions match the `v*` release tags.
   Have I Been Pwned the same way the security report does, and tells you about new matches.
 - An emergency access request against your account now shows up in Warren with a system notification, not only by
   email: it is checked every 6 hours while the vault is unlocked.
+- Show/hide toggles (with browser spellcheck disabled) on secret inputs across the extension: Send password, alias API
+  key, hidden custom fields in the editor, master-password re-prompt, emergency takeover password, and Settings PIN,
+  passkey, export and import password forms.
+- Emergency access: search and empty state in a grantor's vault view, masked secrets with reveal and click-to-copy,
+  open/copy actions on websites, and two-tap confirmation before approving, rejecting or removing a contact.
+- Item view and editor: copy button for notes, live Markdown preview while editing notes, a toggle to collapse password
+  history again, and an unsaved-changes guard when leaving a Send form.
 
 ### Changed
 
@@ -27,6 +34,13 @@ All notable changes to Warren. Versions match the `v*` release tags.
   the approval screen.
 - "Logins need attention" (weak and reused passwords) moved from a banner over the vault list to the notifications.
   Once dismissed it comes back only when more logins need attention.
+- Full UI/UX alignment, contrast and keyboard-navigation polish across the popup, side panel, OLED black theme,
+  compact mode, narrow panels, inline menu and save bar: edge-to-edge sticky headers, aligned select chevrons,
+  steppers, mono field rows and custom-field cards, lifted OLED card surfaces, complete keyboard focus rings,
+  clearer login and pick-mode action hierarchy, and field-specific show/hide labels.
+- Editable boolean custom fields in the item view show as toggle switches; TOTP icons stay visible at rest on vault
+  rows; generator history values are colorized with Clear moved into the header; and Settings shows a Version row, an
+  import icon and top-mounted busy/error feedback.
 
 ### Fixed
 
@@ -35,6 +49,15 @@ All notable changes to Warren. Versions match the `v*` release tags.
   now notices the change and asks you to log in again.
 - Signing in with a P-384 (ES384) passkey works. Bitwarden's browser extension and desktop app create those when the
   server turns on the `p384-passkeys` flag; Warren used to offer them but could not sign with them.
+- `minlength`, `spellcheck: false` and `novalidate` attributes now apply properly on UI forms (enforcing minimum
+  lengths on encrypted exports and emergency takeover passwords and preventing revealed secrets from being spellchecked).
+- Inline autofill menu positioning now handles quirks-mode pages (`BackCompat`) and caps menu height to available
+  viewport space so it does not cover the active input; the save bar re-enables buttons if saving fails.
+- Open dialogs close on lock, `Escape` cancels passkey-replace confirmation (which now focuses Cancel by default) and
+  no longer triggers behind open dialogs, `Ctrl/Cmd+Z` no longer triggers Discard, and popover menus clean up their
+  DOM and return focus on close.
+- Fixed Turkish copy consistency, grapheme-safe monograms and letter headers (`Intl.Segmenter`), a potential render
+  loop when login-passkeys answers null, non-breaking notification timestamps, and single-URI removal in the editor.
 
 ## 0.1.3 — 2026-12-09
 
