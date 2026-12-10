@@ -39,6 +39,26 @@ export class Psl {
   }
 }
 
+const loaded = new Map<string, Promise<Psl>>();
+
+/**
+ * The suffix list shipped with the extension, read once per context (`url`: where this context finds psl.json); a
+ * failed read is tried again next time. Anything but a non-empty list of strings throws: an empty list would make
+ * every *.co.uk or *.github.io one site, and offer one's logins on all of them.
+ */
+export function loadPsl(url: string): Promise<Psl> {
+  const list = loaded.get(url) ?? fetch(url).then(async (r) => {
+    const raw: unknown = await r.json();
+    if (!Array.isArray(raw) || !raw.length || !raw.every((x): x is string => typeof x === "string")) throw new Error("invalid public suffix list");
+    return new Psl(raw);
+  });
+  loaded.set(url, list);
+  return list.catch((e: unknown) => {
+    loaded.delete(url);
+    throw e;
+  });
+}
+
 /**
  * Saved URIs may lack a scheme ("example.com"); Bitwarden treats those as http(s). Other schemes are not
  * websites: `androidapp://com.ebay.mobile` must not match the registrable domain ebay.mobile.

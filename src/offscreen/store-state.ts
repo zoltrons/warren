@@ -1,7 +1,7 @@
 // Shared in-memory decrypted vault state inside the offscreen crypto worker. Terminated on lock.
 import type { Collection, Folder, VaultList } from "../shared/messages.ts";
 import { asObject, asString, normalizeKeys } from "../shared/validate.ts";
-import { Psl } from "../autofill/match.ts";
+import { loadPsl, type Psl } from "../autofill/match.ts";
 
 export type Json = Record<string, unknown>;
 
@@ -30,15 +30,7 @@ export const store = {
   stashedDraft: undefined as string | undefined,
 };
 
-let psl: Psl | undefined;
-
-export async function getPsl(): Promise<Psl> {
-  if (!psl) {
-    const raw: unknown = await (await fetch(new URL("psl.json", import.meta.url))).json();
-    psl = new Psl(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : []);
-  }
-  return psl;
-}
+export const getPsl = (): Promise<Psl> => loadPsl(new URL("psl.json", import.meta.url).href);
 
 export function invalidateCaches(): void {
   store.cachedList = undefined;

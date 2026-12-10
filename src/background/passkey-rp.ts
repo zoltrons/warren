@@ -3,7 +3,7 @@ import { asObject } from "../shared/validate.ts";
 import type { PasskeyCall, PasskeyCandidate, PasskeyResult, VaultItem } from "../shared/messages.ts";
 import { readBytes } from "../transport/http.ts";
 import { featureFlag } from "../transport/config.ts";
-import { Psl } from "../autofill/match.ts";
+import { loadPsl, type Psl } from "../autofill/match.ts";
 import { checkRpId, checkRorRpId } from "../offscreen/fido2.ts";
 import { coreCall } from "./core.ts";
 import { assertEpoch, lockEpoch } from "./lock.ts";
@@ -43,23 +43,8 @@ const rorCache = new Map<string, { at: number; ttl: number; origins: Set<string>
 /** Deduplicates concurrent `.well-known/webauthn` fetches for the same RP ID. */
 const rorInflight = new Map<string, Promise<Set<string>>>();
 
-/** Rebuildable cache: the service worker reads the suffix list again after it restarts. */
-let psl: Promise<Psl> | undefined;
-
-/** The suffix list shipped with the extension; a failed read is retried next time. */
-export async function publicSuffixes(): Promise<Psl> {
-  psl ??= fetch(chrome.runtime.getURL("psl.json")).then(async (r) => {
-    const raw: unknown = await r.json();
-    if (!Array.isArray(raw) || !raw.every((x): x is string => typeof x === "string")) {
-      throw new Error("invalid public suffix list");
-    }
-    return new Psl(raw);
-  });
-  return psl.catch((e: unknown) => {
-    psl = undefined;
-    throw e;
-  });
-}
+/** The suffix list shipped with the extension (a rebuildable cache: read again after a worker restart). */
+export const publicSuffixes = (): Promise<Psl> => loadPsl(chrome.runtime.getURL("psl.json"));
 
 function relatedOriginCandidate(item: string, list: Psl): { origin: string; label: string } | undefined {
   const u = URL.parse(item);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { MATCH, Psl, uriMatches } from "./match.ts";
+import { loadPsl, MATCH, Psl, uriMatches } from "./match.ts";
 
 // Needs dist/psl.json (node tools/fetch-psl.mjs).
 const psl = new Psl(JSON.parse(readFileSync(new URL("../../dist/psl.json", import.meta.url), "utf8")) as string[]);
@@ -65,4 +65,20 @@ test("a saved URI without a match strategy uses the account default", () => {
   assert.ok(!uriMatches("https://accounts.example.com", null, p, psl, MATCH.Never));
   // An explicit strategy on the URI still wins over the default.
   assert.ok(uriMatches("https://example.com", MATCH.Domain, p, psl, MATCH.Never));
+});
+
+test("a suffix list that is empty or malformed is refused, and read again next time", async () => {
+  const realFetch = globalThis.fetch;
+  let body = "[]";
+  globalThis.fetch = (async () => new Response(body)) as unknown as typeof fetch;
+  try {
+    // Empty, every *.co.uk would be one site.
+    await assert.rejects(loadPsl("test:psl.json"), /invalid public suffix list/);
+    body = '["co.uk", 1]';
+    await assert.rejects(loadPsl("test:psl.json"), /invalid public suffix list/);
+    body = '["co.uk"]';
+    assert.equal((await loadPsl("test:psl.json")).baseDomain("a.b.co.uk"), "b.co.uk");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
