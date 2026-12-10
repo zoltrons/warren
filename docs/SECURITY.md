@@ -157,6 +157,8 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
     owner, so a token never goes to a server or account it was not issued for. A logout or login also ends an SSO
     login still waiting for its callback. PIN and biometric material is stored only as a *wrapped* user key
     (`storage.local`, removed on logout); the PIN is additionally limited to 5 attempts per session.
+    Re-arming or migrating the PIN's Argon2id key after unlock runs in the background behind vault loading under the
+    same `lockEpoch` guard, so a lock drops it immediately without ever disturbing a newer session.
     Biometric unlock uses WebAuthn's PRF extension with `userVerification: "required"`, an RP ID of the
     extension origin and a random salt, and refuses authenticators without PRF instead of degrading to
     "biometrics as a UI gate".

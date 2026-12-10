@@ -221,9 +221,30 @@ export async function cancelTwoFactor(): Promise<void> {
   if ((deviceLogin || pending?.opener.kind === "device") && !unlocked) await coreCall({ op: "lock" }).catch(() => undefined);
 }
 
+/**
+ * Optional hook run before background PIN arming so vault decryption (loadVault) and initial listing
+ * never queue behind PIN_KDF's Argon2id in the single-threaded crypto worker.
+ */
+let afterUnlockWait: (() => Promise<void>) | undefined;
+export const setAfterUnlockWait = (fn: () => Promise<void>): void => { afterUnlockWait = fn; };
+
 export async function armPin(account: Account, pin: string, epoch: number): Promise<string> {
   const key = await coreCall<string>({ op: "pinProtect", pin, email: account.email, kdf: PIN_KDF });
   await checkEpoch(epoch, () => updateSession({ pin: { email: account.email, key, attempts: 0 } }));
+  return key;
+}
+
+/** Background variant: silently abandons if a lock overtook `epoch` (never locks a newer session). */
+async function armPinBackground(account: Account, pin: string, epoch: number): Promise<string | undefined> {
+  if (lockEpoch() !== epoch) return undefined;
+  const key = await coreCall<string>(
+    { op: "pinProtect", pin, email: account.email, kdf: PIN_KDF },
+    () => assertEpoch(epoch),
+  );
+  if (lockEpoch() !== epoch) return undefined;
+  const fresh = await getLocal("account");
+  if (lockEpoch() !== epoch || fresh?.email !== account.email || fresh.protectedPin !== account.protectedPin) return undefined;
+  await updateSession({ pin: { email: account.email, key, attempts: 0 } });
   return key;
 }
 
@@ -231,40 +252,45 @@ async function migrateDiskPinKey(account: Account, plain: string, epoch: number)
   if (!account.pinKey) return false;
   if (!pinOnlyStrong(plain)) {
     // A PIN-only key set before the strength rule, behind a short number: works until restart only.
-    await armPin(account, plain, epoch);
+    if (!(await armPinBackground(account, plain, epoch))) return true;
     const fresh = await getLocal("account");
-    if (fresh?.pinKey === account.pinKey) {
+    if (lockEpoch() === epoch && fresh?.pinKey === account.pinKey) {
       const { pinKey: _, pinKdf: __, ...rest } = fresh;
-      await checkEpoch(epoch, () => setLocal("account", rest));
+      await setLocal("account", rest);
     }
     return true;
   }
   if (JSON.stringify(account.pinKdf) === JSON.stringify(PIN_KDF)) return false;
   // A PIN-only key from an older build is wrapped through the account KDF: re-wrap it with PIN_KDF once.
-  const key = await armPin(account, plain, epoch);
+  const key = await armPinBackground(account, plain, epoch);
+  if (!key) return true;
   const fresh = await getLocal("account");
-  if (fresh?.pinKey === account.pinKey) await checkEpoch(epoch, () => setLocal("account", { ...fresh, pinKey: key, pinKdf: PIN_KDF }));
+  if (lockEpoch() === epoch && fresh?.pinKey === account.pinKey) {
+    await setLocal("account", { ...fresh, pinKey: key, pinKdf: PIN_KDF });
+  }
   return true;
 }
 
-async function reconcilePinAfterUnlock(account: Account, epoch: number): Promise<void> {
+async function reconcilePinBackground(account: Account, epoch: number): Promise<void> {
+  if (afterUnlockWait) {
+    await afterUnlockWait().catch(() => undefined);
+    // Let the popup's initial vaultList/pageMatches finish in the worker before Argon2id occupies it.
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  if (lockEpoch() !== epoch) return;
   const { pin } = await getSession();
   const [plain] = account.protectedPin ? await unseal([account.protectedPin]) : [];
-  if (plain) {
-    if (await migrateDiskPinKey(account, plain, epoch)) return;
-    if (!account.pinKey && pin?.email !== account.email) {
-      await armPin(account, plain, epoch);
-      return;
-    }
-  }
-  if (pin?.attempts) await checkEpoch(epoch, () => updateSession({ pin: { ...pin, attempts: 0 } }));
+  if (!plain || lockEpoch() !== epoch) return;
+  if (await migrateDiskPinKey(account, plain, epoch)) return;
+  if (!account.pinKey && pin?.email !== account.email) await armPinBackground(account, plain, epoch);
 }
 
 /** Shared tail of every unlock path (master password, PIN, biometrics). */
 export async function afterUnlock(account: Account, epoch: number): Promise<void> {
   await checkEpoch(epoch, () => updateSession({ unlocked: true }));
   await touchAutoLock(epoch);
-  await reconcilePinAfterUnlock(account, epoch);
+  const { pin } = await getSession();
+  if (pin?.attempts) await checkEpoch(epoch, () => updateSession({ pin: { ...pin, attempts: 0 } }));
   const counted = await getLocal("account");
   if (counted?.pinAttempts) {
     const { pinAttempts: _, ...rest } = counted;
@@ -275,6 +301,8 @@ export async function afterUnlock(account: Account, epoch: number): Promise<void
   await resealLegacy().catch(() => undefined);
   // Seals a token that came while locked, and the clear-text one of older builds.
   await relocateRefreshToken().catch(() => undefined);
+  // PIN arming/migration runs Argon2id (PIN_KDF): defer it behind vault loading so unlock feels instant.
+  if (account.protectedPin) void reconcilePinBackground(account, epoch).catch(() => undefined);
 }
 
 export async function logout(): Promise<void> {

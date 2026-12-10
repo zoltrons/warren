@@ -2,7 +2,17 @@ import type { FrameRequest, Request, Response } from "../shared/messages.ts";
 import { fold } from "../shared/search.ts";
 import { icon } from "./icons.ts";
 
-export const t = (key: string, ...subs: string[]): string => chrome.i18n.getMessage(key, subs) || key;
+const msgCache = new Map<string, string>();
+export function t(key: string, ...subs: string[]): string {
+  if (!subs.length) {
+    const cached = msgCache.get(key);
+    if (cached !== undefined) return cached;
+    const value = chrome.i18n.getMessage(key) || key;
+    msgCache.set(key, value);
+    return value;
+  }
+  return chrome.i18n.getMessage(key, subs) || key;
+}
 
 // Dates and plurals follow the language the strings came in (`uiLocale` of the messages file the browser picked),
 // not the browser's: a sentence never mixes "Deletes" with "5 Kas 2026".
@@ -128,6 +138,21 @@ export function whenNear(el: Element, run: () => void): void {
   nearObserver.observe(el);
 }
 
+/** Drops every detached element from the observer right after a render/list swap so old DOM trees can GC immediately. */
+export function pruneNear(): void {
+  for (const [row] of nearby) {
+    if (row.isConnected) continue;
+    nearby.delete(row);
+    nearObserver?.unobserve(row);
+  }
+}
+
+/** Releases all watched elements and disconnects the observer (e.g. on lock/logout, so no detached list stays alive). */
+export function clearNear(): void {
+  nearObserver?.disconnect();
+  nearby.clear();
+}
+
 /** Animations are off: the user's system setting or Settings → Appearance. */
 export const motionOff = (): boolean =>
   document.documentElement.dataset.motion === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -179,7 +204,8 @@ const attrStr = (v: unknown) => (typeof v === "string" || typeof v === "number" 
 function applyProp(el: HTMLElement, k: string, v: Props[string]): void {
   // Boolean false skips absent attributes/properties (disabled, hidden, checked), except spellcheck which defaults true.
   if (v === undefined || (v === false && k !== "spellcheck")) return;
-  if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), (e) => { v(e); });
+  if (k === "class") el.className = attrStr(v);
+  else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), (e) => { v(e); });
   else if (isAttr(k)) el.setAttribute(k, k === "novalidate" && v === true ? "" : attrStr(v));
   else Reflect.set(el, k, v);
 }
@@ -190,8 +216,12 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   ...children: Child[]
 ): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) applyProp(el, k, v);
-  for (const c of children) if (c) el.append(c);
+  for (const k in props) {
+    if (Object.hasOwn(props, k)) applyProp(el, k, props[k]);
+  }
+  for (const c of children) {
+    if (c) el.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+  }
   return el;
 }
 

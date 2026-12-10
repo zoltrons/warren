@@ -77,12 +77,15 @@ export function startPush(base: string, owner: string, token: string, on: Handle
   void chrome.alarms.create(PUSH_ALARM, { periodInMinutes: 1 });
 }
 
+let pushDropped = false;
+
 export function stopPush(): void {
   void chrome.alarms.clear(PUSH_ALARM);
   const ws = socket;
   socket = undefined;
   socketOwner = "";
   lastTry = 0;
+  pushDropped = false;
   ws?.close();
 }
 
@@ -105,11 +108,16 @@ async function notifyLoginRequest(id: string): Promise<void> {
   });
 }
 
-function queueSync(): void {
+const RECENT_SYNC_MS = 10_000;
+
+function queueSync(skipIfRecent = false): void {
   clearTimeout(pushSync);
   pushSync = setTimeout(() => {
     enqueueWork(async () => {
-      if ((await isUnlocked()) && (await sync(false))) void resumePasskeys().catch(() => undefined);
+      if (!(await isUnlocked())) return;
+      const age = Date.now() - ((await getLocal("syncedAt")) ?? 0);
+      if (skipIfRecent && age >= 0 && age < RECENT_SYNC_MS) return;
+      if (await sync(false)) void resumePasskeys().catch(() => undefined);
       await updateTabUi();
     });
   }, 1000);
@@ -135,8 +143,18 @@ export async function ensurePush(): Promise<void> {
     const { token } = await auth(epoch);
     startPush(server.url, owner, token, {
       onUpdate: (u) => { if (epoch === ownerEpoch()) void onPush(u).catch((e: unknown) => console.error(e)); },
-      onOpen: () => { if (epoch === ownerEpoch()) queueSync(); },
-      onDrop: () => { if (epoch === ownerEpoch()) void ensurePush(); },
+      onOpen: () => {
+        if (epoch !== ownerEpoch()) return;
+        const wasDropped = pushDropped;
+        pushDropped = false;
+        // Skip only on initial connect when a sync just finished; always sync after a drop to recover missed pushes.
+        queueSync(!wasDropped);
+      },
+      onDrop: () => {
+        if (epoch !== ownerEpoch()) return;
+        pushDropped = true;
+        void ensurePush();
+      },
     });
   } catch { /* offline or session ended: PUSH_ALARM retries */ }
 }

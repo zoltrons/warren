@@ -4,7 +4,7 @@ import { checkedOf, type Child, h, inputVal, leave, rowOf, send, switchOf, t, wi
 import { icon } from "./icons.ts";
 import { fetchRange } from "../shared/pwned-range.ts";
 import { type Ctx, errorBox, iconButton, open, progress, sectionTitle, st, str, topBar } from "./vault-shared.ts";
-import { itemRow, sortItems } from "./vault-list.ts";
+import { bindRowEvents, itemRow, sortItems } from "./vault-list.ts";
 import { twoTap, vaultAction } from "./vault-item.ts";
 
 const strList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
@@ -214,7 +214,7 @@ export function reportView(ctx: Ctx): HTMLElement {
   const rows = (ids: string[]) => ids.map((id) => byId.get(id)).filter((i): i is VaultItem => !!i);
   const block = (title: string, ids: string[]): Child[] => {
     const items = rows(ids);
-    return items.length ? [sectionTitle(`${title} (${items.length})`), h("div", { class: "group", role: "list" }, ...sortItems(items).map((i) => itemRow(ctx, i)))] : [];
+    return items.length ? [sectionTitle(`${title} (${items.length})`), h("div", { class: "group", role: "list" }, ...sortItems(items).map(itemRow))] : [];
   };
   const d = rep?.data;
   const sections: Child[] = [];
@@ -223,7 +223,9 @@ export function reportView(ctx: Ctx): HTMLElement {
     if (clean && !rep.exposed) sections.push(h("div", { class: "empty" }, icon("shield"), h("strong", {}, t("reportClean")), h("p", {}, t("reportCleanHint"))));
     sections.push(...block(t("reportReused"), d.reused), ...block(t("reportWeak"), d.weak), ...block(t("reportInsecure"), d.insecure), ...block(t("reportNoTotp"), d.noTotp), ...reportChecks(ctx, rep, d, block));
   }
-  return h("div", { class: "page" }, topBar(iconButton("back", t("back"), () => open(ctx, { kind: "list" })), h("h1", {}, t("securityReport"))), errorBox(), d ? null : progress(), ...sections);
+  const page = h("div", { class: "page" }, topBar(iconButton("back", t("back"), () => open(ctx, { kind: "list" })), h("h1", {}, t("securityReport"))), errorBox(), d ? null : progress(), ...sections);
+  bindRowEvents(page, ctx);
+  return page;
 }
 
 export function foldersView(ctx: Ctx): HTMLElement {

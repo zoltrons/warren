@@ -23,10 +23,13 @@ set(
     unobserve(el: object) {
       observed.delete(el);
     }
+    disconnect() {
+      observed.clear();
+    }
   },
 );
 
-const { whenNear } = await import("./dom.ts");
+const { clearNear, pruneNear, whenNear } = await import("./dom.ts");
 const row = (isConnected = true) => ({ isConnected }) as unknown as Element;
 
 test("runs once when the row comes on screen, then stops watching it", () => {
@@ -69,4 +72,22 @@ test("a row built now and attached a frame later still loads", () => {
   r.isConnected = true;
   report?.([{ target: late, isIntersecting: true }]);
   assert.equal(runs, 1);
+});
+
+test("pruneNear drops detached rows immediately even before the observer ever reported them", () => {
+  const stay = { isConnected: true };
+  const dropped = { isConnected: false };
+  whenNear(stay as unknown as Element, () => {});
+  whenNear(dropped as unknown as Element, () => {});
+  pruneNear();
+  assert.equal(observed.has(stay), true);
+  assert.equal(observed.has(dropped), false);
+});
+
+test("clearNear disconnects and drops every watched row on lock", () => {
+  const live = row(true);
+  whenNear(live, () => {});
+  assert.equal(observed.has(live), true);
+  clearNear();
+  assert.equal(observed.size, 0);
 });

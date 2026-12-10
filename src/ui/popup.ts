@@ -2,7 +2,8 @@
 import type { State } from "../shared/messages.ts";
 import { loadCommonWords } from "../shared/strength.ts";
 import { createBiometricCredential, getBiometricPrf, platformAuthenticatorAvailable } from "./biometric.ts";
-import { h, inPanel, isRecord, motionOff, newSession, t, targetEl } from "./dom.ts";
+import { clearNear, h, inPanel, isRecord, motionOff, newSession, pruneNear, t, targetEl } from "./dom.ts";
+import { clearFavicons } from "./favicon.ts";
 import { emergencyOpen, emergencyScreen } from "./emergency.ts";
 import { headsUp } from "./notices.ts";
 import { generatorScreen, generatorSubScreen } from "./generator.ts";
@@ -28,6 +29,7 @@ import { resetSend, sendScreen, sendSubScreen, startTextSend } from "./send.ts";
 import { retryLoginPasskeys, settingsTab } from "./settings.ts";
 import { stashEdits } from "./vault-edit.ts";
 import { type Ctx, refreshPageMatches, reloadList, resetVault, setIconBase, toastEl, vaultRouteKey } from "./vault-shared.ts";
+import { cancelListFill, setListScrollHint } from "./vault-list.ts";
 import { vaultScreen } from "./vault.ts";
 
 // ---------- unlocked shell ----------
@@ -158,6 +160,19 @@ function anchorFor(el: HTMLElement): { id: string; top: number; y: number } | un
   return { id, top, y: top + window.scrollY };
 }
 
+function firstVisibleItem(items: NodeListOf<HTMLElement>): HTMLElement | undefined {
+  // Binary search in vertical document order: O(log N) getBoundingClientRect calls instead of scanning every row.
+  let lo = 0;
+  let hi = items.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    const el = items[mid];
+    if (el && el.getBoundingClientRect().top < 0) lo = mid + 1;
+    else hi = mid;
+  }
+  return items[lo];
+}
+
 function scrollAnchor(): { id: string; top: number; y: number } | undefined {
   if (!window.scrollY) return undefined; // at the top the screen stays at the top
   const active = document.activeElement;
@@ -165,15 +180,14 @@ function scrollAnchor(): { id: string; top: number; y: number } | undefined {
     const b = active.getBoundingClientRect();
     if (b.bottom > 0 && b.top < innerHeight) return anchorFor(active);
   }
-  for (const el of app.querySelectorAll<HTMLElement>("[data-item]")) {
-    if (el.getBoundingClientRect().top >= 0) return anchorFor(el);
-  }
-  return undefined;
+  const first = firstVisibleItem(app.querySelectorAll<HTMLElement>("[data-item]"));
+  return first ? anchorFor(first) : undefined;
 }
 
 function restoreScroll(key: string) {
   const mem = scrollMemory.get(key);
-  window.scrollTo(0, mem?.y ?? 0);
+  const targetY = mem?.y ?? 0;
+  if (window.scrollY !== targetY) window.scrollTo(0, targetY);
   const a = mem?.anchor;
   if (!a) return;
   // The copy nearest its old place, when an item is listed twice (a favorite, a recent one).
@@ -225,12 +239,30 @@ function restoreFocus(focused: string | undefined, path: { steps: number[]; tag:
   target?.focus({ preventScroll: true });
 }
 
-export function render(): void {
-  const s = getState();
-  if (!s) return;
+let wordsLoaded = false;
+let missedUnlockRefresh = false;
+
+function ensureCommonWords(phase: State["phase"]): void {
+  if (phase !== "unlocked" || wordsLoaded) return;
+  wordsLoaded = true;
+  requestIdleCallback(() => void loadCommonWords().catch(() => { wordsLoaded = false; }), { timeout: 1000 });
+}
+
+function flushMissedUnlock(phase: State["phase"]): void {
+  if (!missedUnlockRefresh || ui.busy) return;
+  missedUnlockRefresh = false;
+  if (phase !== "unlocked") void stateRequest({ type: "getState", passive: true }).then((r) => { if (r.ok) render(); });
+}
+
+function syncPhaseState(s: State): void {
+  ensureCommonWords(s.phase);
+  flushMissedUnlock(s.phase);
   if (s.phase !== "twoFactor") ui.webauthnPaused = false;
   setIconBase(s.settings.favicons && s.serverUrl ? `${s.serverUrl}/icons` : undefined);
   if (s.phase !== "unlocked") {
+    cancelListFill();
+    clearNear();
+    clearFavicons();
     for (const d of document.querySelectorAll<HTMLDialogElement>("dialog[open]")) d.close();
     ui.tab = "vault"; // a new session always starts on the vault
     resetVault(); // and holds no decrypted data from the previous one
@@ -240,11 +272,16 @@ export function render(): void {
     ui.requests = undefined;
   }
   // Once no request waits, the next one comes as a banner again, not over the whole screen.
-  if (s.phase !== "unlocked" || !s.loginRequests) {
-    ui.requestsOpen = false;
-  }
-  const view = buildView(s);
+  if (s.phase !== "unlocked" || !s.loginRequests) ui.requestsOpen = false;
+}
+
+export function render(): void {
+  const s = getState();
+  if (!s) return;
+  syncPhaseState(s);
   const key = screenKey(s);
+  if (key === "vault:list") setListScrollHint(lastScreen === key ? window.scrollY : (scrollMemory.get(key)?.y ?? 0));
+  const view = buildView(s);
   const seq = ++renderSeq;
   const swap = () => {
     // A newer render (a lock, say) already replaced the screen: this one must not land on top of it.
@@ -257,6 +294,7 @@ export function render(): void {
     // A sideways chip row keeps its position on the same screen (picking a chip re-renders it).
     const chipsLeft = lastScreen === key ? app.querySelector(".chips.scroll")?.scrollLeft : undefined;
     app.replaceChildren(view);
+    pruneNear(); // immediately release old screen's IntersectionObserver targets so detached DOM trees can GC
     // Classes instead of :has() on html/#app, which made every DOM change re-check the whole list (popup.css).
     document.documentElement.classList.toggle("centered", !!app.querySelector(".page.center"));
     app.classList.toggle("has-nav", !!app.querySelector(":scope > .nav"));
@@ -326,8 +364,7 @@ if (!inPanel) {
   });
 }
 
-// The full weak-word list for the strength labels, after the first paint (the inline menu never needs it).
-requestIdleCallback(() => void loadCommonWords(), { timeout: 500 });
+// common-words.json is loaded on idle once the vault is unlocked (render()), not on the locked/login screen.
 
 const FALLBACK_SETTINGS: State["settings"] = {
   autoLockMinutes: 15, timeoutAction: "lock", lockOnSystemLock: true, inlineMenu: true, savePrompt: true, neverSave: [], blocked: [],
@@ -351,6 +388,13 @@ const listLength = (v: unknown): number => (Array.isArray(v) ? v.length : 0);
 const stateCount = (s: State, key: "loginRequests" | "notices"): number => (s.phase === "locked" || s.phase === "unlocked" ? (s[key] ?? 0) : 0);
 
 function shouldRefreshSession(next: Record<string, unknown> | undefined, cur: State): boolean {
+  // An unlock/login initiated in this popup already brings back the authoritative State and renders once:
+  // a second getState here races it and rebuilds the whole vault list twice back-to-back. If the busy
+  // action fails (e.g. cancelled biometric while another window unlocked), flushMissedUnlock recovers.
+  if (ui.busy && next?.unlocked === true && cur.phase !== "unlocked") {
+    missedUnlockRefresh = true;
+    return false;
+  }
   // A login request pushed while the popup is open shows at once, and so does a notice (the bell's count).
   if ((["loginRequests", "notices"] as const).some((k) => listLength(next?.[k]) !== stateCount(cur, k))) return true;
   // loggedOut -> locked (SSO finished in another tab) leaves `unlocked` false, so a logged-out view always refreshes.

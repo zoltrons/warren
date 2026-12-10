@@ -2,7 +2,7 @@
 import type { FillResult, PageLogin } from "../autofill/types.ts";
 import { type Clause, duplicateIds, folded, itemFlags, matchesQuery, type Searchable } from "../shared/search.ts";
 import type { VaultItem } from "../shared/messages.ts";
-import { type Child, h, type Props, send, t, UI_LOCALE } from "./dom.ts";
+import { type Child, h, type Props, send, t, targetEl, UI_LOCALE } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
 import { sitePrefill, startEdit } from "./vault-edit.ts";
 import { vaultAction } from "./vault-item-parts.ts";
@@ -10,7 +10,6 @@ import { label, TYPE_ENGLISH, TYPE_LABEL } from "./vault-schema.ts";
 import {
   copy,
   type Ctx,
-  iconButton,
   type Json,
   loadOpened,
   menu,
@@ -130,23 +129,29 @@ export async function copyTotp(ctx: Ctx, id: string) {
 export const iconMode = () => !settingsOf()?.quickActionMenus;
 const pickField = (o: string, k: string) => (item: Json) => str(obj(item[o])?.[k]);
 
-function iconQuickActions(ctx: Ctx, i: VaultItem, name: string, onSite = false): Child[] {
-  const button = (ic: IconName, text: string, run: () => void, enabled: boolean) =>
-    iconButton(ic, `${text} (${name})`, run, { class: "icon-btn sm quick-action", disabled: !enabled });
+const rowItems = new WeakMap<Element, VaultItem>();
+
+function actionButton(ic: IconName, text: string, act: string, extra: Props = {}): HTMLElement {
+  return h("button", { type: "button", class: "icon-btn sm", "aria-label": text, title: text, "data-act": act, ...extra }, icon(ic));
+}
+
+function iconQuickActions(i: VaultItem, name: string, onSite = false): Child[] {
+  const button = (ic: IconName, text: string, act: string, enabled: boolean) =>
+    actionButton(ic, `${text} (${name})`, act, { class: "icon-btn sm quick-action", disabled: !enabled });
   if (i.type === 3) {
     return [
-      button("card", t("copyField", label("number")), () => void copyOf(ctx, i.id, pickField("card", "number")), true),
-      button("key", t("copyField", label("code")), () => void copyOf(ctx, i.id, pickField("card", "code")), true),
+      button("card", t("copyField", label("number")), "copy-card-num", true),
+      button("key", t("copyField", label("code")), "copy-card-code", true),
     ];
   }
   if (i.type !== 1) return [];
-  const url = onSite ? undefined : i.uris.map(webUrl).find(Boolean);
+  const hasUrl = !onSite && i.uris.some((u) => Boolean(webUrl(u)));
   return [
     // On "On this site" rows the browser is already on the page, and Fill already sits on the right.
-    url ? button("external", t("openWebsite"), () => void chrome.tabs.create({ url }), true) : null,
-    button("user", t("copyField", label("username")), () => void copy(ctx, i.sub), !!i.sub),
-    button("key", t("copyField", label("password")), () => void copyOf(ctx, i.id, pickField("login", "password")), !i.noPassword && !i.hidesPassword),
-    button("timer", t("copyField", t("oneTimeCode")), () => void copyTotp(ctx, i.id), i.hasTotp),
+    hasUrl ? button("external", t("openWebsite"), "open-url", true) : null,
+    button("user", t("copyField", label("username")), "copy-user", Boolean(i.sub)),
+    button("key", t("copyField", label("password")), "copy-pw", !i.noPassword && !i.hidesPassword),
+    button("timer", t("copyField", t("oneTimeCode")), "copy-totp", i.hasTotp),
   ];
 }
 
@@ -196,6 +201,19 @@ function moreMenuItems(ctx: Ctx, i: VaultItem): MenuItem[] {
   return out;
 }
 
+function menuCopyButton(i: VaultItem, name: string): HTMLElement | null {
+  if (i.type === 2) return actionButton("copy", `${t("copyField", t("notes"))} (${name})`, "copy-menu");
+  if (i.type === 3) return actionButton("copy", t("copyOptions", name), "copy-menu", { "aria-haspopup": "menu" });
+  if (i.type !== 1) return null;
+  const labels: string[] = [];
+  if (i.sub) labels.push(t("copyField", label("username")));
+  if (!i.noPassword && !i.hidesPassword) labels.push(t("copyField", label("password")));
+  if (i.hasTotp) labels.push(t("copyField", t("oneTimeCode")));
+  if (!labels.length) return null;
+  if (labels.length === 1 && labels[0]) return actionButton("copy", `${labels[0]} (${name})`, "copy-menu");
+  return actionButton("copy", t("copyOptions", name), "copy-menu", { "aria-haspopup": "menu" });
+}
+
 /**
  * Quick actions of a list row, like the official extension. By default one button each for a login:
  * open the website, copy the username, the password and the code (dimmed when the login has none); for a
@@ -203,54 +221,85 @@ function moreMenuItems(ctx: Ctx, i: VaultItem): MenuItem[] {
  * the "Compact row actions" setting: a copy button (a menu when there is a choice) and "⋮" with
  * favorite, website, edit and clone. Secrets are fetched on use, through the worker's re-prompt check.
  */
-export function rowActions(ctx: Ctx, i: VaultItem, onSite = false): Child[] {
+export function rowActions(i: VaultItem, onSite = false): Child[] {
   if (i.failed) return [];
   const name = i.name || t("untitled");
-  if (iconMode()) return iconQuickActions(ctx, i, name, onSite);
-  const copies = copyMenuItems(ctx, i);
-  const more = moreMenuItems(ctx, i);
-  const firstCopy = copies[0];
-  let copyBtn: HTMLElement | null = null;
-  if (copies.length === 1 && firstCopy) {
-    copyBtn = iconButton("copy", `${firstCopy.label} (${name})`, firstCopy.onClick, { class: "icon-btn sm" });
-  } else if (copies.length) {
-    const btn = iconButton("copy", t("copyOptions", name), () => menu(btn, t("copyOptions", name), copies), { class: "icon-btn sm", "aria-haspopup": "menu" });
-    copyBtn = btn;
-  }
-  const moreBtn = more.length
-    ? (() => {
-        const btn = iconButton("more", t("moreOptions", name), () => menu(btn, t("moreOptions", name), more), { class: "icon-btn sm", "aria-haspopup": "menu" });
-        return btn;
-      })()
-    : null;
-  return [copyBtn, moreBtn];
+  if (iconMode()) return iconQuickActions(i, name, onSite);
+  const editable = !i.readOnly && st.folder !== "trash";
+  const hasMore = editable || i.uris.some((u) => Boolean(webUrl(u)));
+  return [
+    menuCopyButton(i, name),
+    hasMore ? actionButton("more", t("moreOptions", name), "more-menu", { "aria-haspopup": "menu" }) : null,
+  ];
 }
 
-/**
- * Copy from a focused login row without opening it: Ctrl/Cmd+C the password, +Shift the username, +Alt the code.
- * e.code, as Alt changes e.key on a Mac. Secrets still go through the worker's re-prompt check (copyOf, copyTotp).
- */
-function copyKeys(ctx: Ctx, i: VaultItem): Props {
-  if (i.failed || i.type !== 1) return {};
-  return {
-    "aria-keyshortcuts": "Control+C Meta+C Control+Shift+C Meta+Shift+C Control+Alt+C Meta+Alt+C",
-    onkeydown: (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.code !== "KeyC" || (e.shiftKey && e.altKey)) return;
-      e.preventDefault();
-      if (e.altKey) {
-        if (i.hasTotp) void copyTotp(ctx, i.id);
-        else toast(ctx, t("nothingToCopy"));
-        return;
-      }
-      if (e.shiftKey) {
-        if (i.sub) void copy(ctx, i.sub);
-        else toast(ctx, t("nothingToCopy"));
-        return;
-      }
-      if (i.hidesPassword) return toast(ctx, t("passwordHiddenByOrg"));
-      void copyOf(ctx, i.id, (item) => str(obj(item.login)?.password));
-    },
-  };
+function copyKeyAllowed(i: VaultItem, e: KeyboardEvent): boolean {
+  return !i.failed && i.type === 1 && (e.ctrlKey || e.metaKey) && e.code === "KeyC" && !(e.shiftKey && e.altKey);
+}
+
+function handleCopyKey(ctx: Ctx, i: VaultItem, e: KeyboardEvent): void {
+  if (!copyKeyAllowed(i, e)) return;
+  e.preventDefault();
+  if (e.altKey) {
+    if (i.hasTotp) void copyTotp(ctx, i.id);
+    else toast(ctx, t("nothingToCopy"));
+    return;
+  }
+  if (e.shiftKey) {
+    if (i.sub) void copy(ctx, i.sub);
+    else toast(ctx, t("nothingToCopy"));
+    return;
+  }
+  if (i.hidesPassword) return toast(ctx, t("passwordHiddenByOrg"));
+  void copyOf(ctx, i.id, (item) => str(obj(item.login)?.password));
+}
+
+function runMenuAction(ctx: Ctx, i: VaultItem, btn: HTMLElement, act: "copy-menu" | "more-menu"): void {
+  const name = i.name || t("untitled");
+  if (act === "copy-menu") {
+    const copies = copyMenuItems(ctx, i);
+    if (copies.length === 1 && copies[0]) copies[0].onClick();
+    else if (copies.length) menu(btn, t("copyOptions", name), copies);
+    return;
+  }
+  const more = moreMenuItems(ctx, i);
+  if (more.length) menu(btn, t("moreOptions", name), more);
+}
+
+function runRowAction(ctx: Ctx, i: VaultItem, btn: HTMLElement, act: string): void {
+  switch (act) {
+    case "open": return open(ctx, { kind: "item", id: i.id });
+    case "fill": return void fill(ctx, i.id);
+    case "open-url": {
+      const url = i.uris.map(webUrl).find(Boolean);
+      if (url) void chrome.tabs.create({ url });
+      return;
+    }
+    case "copy-user": return void copy(ctx, i.sub);
+    case "copy-pw": return void copyOf(ctx, i.id, pickField("login", "password"));
+    case "copy-totp": return void copyTotp(ctx, i.id);
+    case "copy-card-num": return void copyOf(ctx, i.id, pickField("card", "number"));
+    case "copy-card-code": return void copyOf(ctx, i.id, pickField("card", "code"));
+    case "copy-menu":
+    case "more-menu": return runMenuAction(ctx, i, btn, act);
+    default: return;
+  }
+}
+
+/** One delegated click + keydown listener on a list container instead of 5-6 listeners on every row. */
+export function bindRowEvents(container: HTMLElement, ctx: Ctx): void {
+  container.addEventListener("click", (e) => {
+    const btn = targetEl(e)?.closest<HTMLElement>("[data-act]");
+    const row = btn?.closest(".row");
+    const item = row ? rowItems.get(row) : undefined;
+    if (btn && item) runRowAction(ctx, item, btn, btn.dataset.act ?? "");
+  });
+  container.addEventListener("keydown", (e) => {
+    const main = targetEl(e)?.closest<HTMLElement>(".row-main");
+    const row = main?.closest(".row");
+    const item = row ? rowItems.get(row) : undefined;
+    if (item) handleCopyKey(ctx, item, e);
+  });
 }
 
 /** The status marks after a row's name (code, weak or reused, expired card, favorite), the same in every list section. */
@@ -273,23 +322,28 @@ export function rowLabel(i: VaultItem, name: string): string {
   return [t("showItem", name), ...marks.filter(Boolean)].join(", ");
 }
 
-export function itemRow(ctx: Ctx, i: VaultItem): HTMLElement {
+const copyShortcutAttr = (i: VaultItem): Props =>
+  !i.failed && i.type === 1 ? { "aria-keyshortcuts": "Control+C Meta+C Control+Shift+C Meta+Shift+C Control+Alt+C Meta+Alt+C" } : {};
+
+export function itemRow(i: VaultItem): HTMLElement {
   const name = i.failed ? t("decryptFailed") : i.name || t("untitled");
-  return h(
+  const row = h(
     "div",
     // The row is the list item; the button inside keeps its button role (a role on it would replace that).
     { class: "row", role: "listitem" },
     h(
       "button",
-      { type: "button", class: "row-main", "data-item": i.id, "aria-label": rowLabel(i, name), onclick: () => open(ctx, { kind: "item", id: i.id }), ...copyKeys(ctx, i) },
+      { type: "button", class: "row-main", "data-item": i.id, "data-act": "open", "aria-label": rowLabel(i, name), ...copyShortcutAttr(i) },
       tile(i.name, i.type, i.uris, i.brand),
       h("div", { class: "body" }, h("span", { class: "title" }, name), h("span", { class: "sub" }, i.sub || t(TYPE_LABEL[i.type] ?? "untitled"))),
       ...rowMarks(i),
     ),
-    ...rowActions(ctx, i),
+    ...rowActions(i),
     // Fill sits only on the rows listed for this page (suggestionRow): repeated down the whole vault it hid which
     // rows match. Any other item still fills from its own view ("Fill this site", with the mismatch check).
   );
+  rowItems.set(row, i);
+  return row;
 }
 
 // ---------- this site ----------
@@ -328,8 +382,8 @@ export function confirmFill(host: string): Promise<boolean> {
   return new Promise((resolve) => d.addEventListener("close", () => (d.remove(), resolve(d.returnValue === "fill"))));
 }
 
-export const fillButton = (ctx: Ctx, i: VaultItem) =>
-  h("button", { type: "button", class: "btn small tonal", "aria-label": t("fillNamed", i.name), onclick: () => void fill(ctx, i.id) }, t("fill"));
+export const fillButton = (i: VaultItem) =>
+  h("button", { type: "button", class: "btn small tonal", "aria-label": t("fillNamed", i.name), "data-act": "fill" }, t("fill"));
 
 /** Save what the user typed on the page: update the login with the same username, or create one. */
 export async function saveFromPage(ctx: Ctx) {
@@ -349,20 +403,22 @@ export async function saveFromPage(ctx: Ctx) {
 }
 
 /** A row of the site section: the body opens the item, the button fills it (cards and identities too). */
-export function suggestionRow(ctx: Ctx, i: VaultItem): HTMLElement {
+export function suggestionRow(i: VaultItem): HTMLElement {
   const name = i.name || t("untitled");
-  return h(
+  const row = h(
     "div",
     // A list item like the vault rows, so the arrow keys and Enter from the search reach the site's matches first.
     { class: "row", role: "listitem" },
     h(
       "button",
-      { type: "button", class: "row-main", "data-item": i.id, "aria-label": rowLabel(i, name), onclick: () => open(ctx, { kind: "item", id: i.id }), ...copyKeys(ctx, i) },
+      { type: "button", class: "row-main", "data-item": i.id, "data-act": "open", "aria-label": rowLabel(i, name), ...copyShortcutAttr(i) },
       tile(i.name, i.type, i.uris, i.brand),
       h("div", { class: "body" }, h("span", { class: "title" }, name), i.sub ? h("span", { class: "sub" }, i.sub) : null),
       ...rowMarks(i),
     ),
-    ...rowActions(ctx, i, true),
-    fillButton(ctx, i),
+    ...rowActions(i, true),
+    fillButton(i),
   );
+  rowItems.set(row, i);
+  return row;
 }

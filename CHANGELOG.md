@@ -41,6 +41,10 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - Editable boolean custom fields in the item view show as toggle switches; TOTP icons stay visible at rest on vault
   rows; generator history values are colorized with Clear moved into the header; and Settings shows a Version row, an
   import icon and top-mounted busy/error feedback.
+- Faster unlock and large-vault rendering: PIN Argon2id re-arming runs in the background after the vault loads, hot
+  WASM crypto crates compile at `opt-level = 3`, vault rows use delegated events and progressive chunked rendering with
+  in-place filter toggles, and website icons are concurrency-capped, rAF-batched, and never requested for local/LAN/IP
+  or `.onion`/`.i2p` hosts.
 
 ### Fixed
 
@@ -58,6 +62,9 @@ All notable changes to Warren. Versions match the `v*` release tags.
   DOM and return focus on close.
 - Fixed Turkish copy consistency, grapheme-safe monograms and letter headers (`Intl.Segmenter`), a potential render
   loop when login-passkeys answers null, non-breaking notification timestamps, and single-URI removal in the editor.
+- Fixed a detached-DOM retention leak in `whenNear` (`IntersectionObserver`) so replaced vault lists and favicon blob
+  URLs are released immediately on re-render and lock, and eliminated duplicate post-unlock renders and initial push
+  syncs.
 
 ## 0.1.3 — 2026-12-09
 

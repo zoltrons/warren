@@ -33,6 +33,7 @@ export {
   PENDING_ALARM,
   relocateRefreshToken,
   requireServer,
+  setAfterUnlockWait,
   verifyMasterPassword,
 } from "./account-core.ts";
 export {

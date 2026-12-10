@@ -120,12 +120,15 @@ fn walk(v: &mut Value, f: &mut Leaf) -> Result<()> {
     Ok(())
 }
 
+fn is_container(k: &str) -> bool {
+    CONTAINERS.iter().any(|c| eq_ci(k, c))
+}
+
 fn apply(obj: &mut Map<String, Value>, f: &mut Leaf) -> Result<()> {
     for (k, v) in obj.iter_mut() {
-        let k = k.to_lowercase();
-        if k == "name" || k == "notes" || CONTAINERS.contains(&k.as_str()) {
+        if eq_ci(k, "name") || eq_ci(k, "notes") || is_container(k) {
             walk(v, f)?;
-        } else if k == "attachments"
+        } else if eq_ci(k, "attachments")
             && let Value::Array(items) = v
         {
             for a in items.iter_mut().filter_map(Value::as_object_mut) {
@@ -154,7 +157,20 @@ fn decrypt_str(key: &SymmetricCryptoKey, s: &str) -> Result<Option<String>> {
 pub(crate) fn unique_keys(v: &Value) -> Result<()> {
     match v {
         Value::Object(m) => {
-            let mut seen = std::collections::HashSet::new();
+            if m.len() <= 1 {
+                return m.values().try_for_each(unique_keys);
+            }
+            if m.len() <= 24 {
+                // Zero-allocation fast path for normal cipher objects (ASCII eq_ci avoids String + HashSet allocs).
+                for (i, (k, child)) in m.iter().enumerate() {
+                    if m.keys().take(i).any(|prev| eq_ci(prev, k)) {
+                        return Err(format!("field {k} appears twice"));
+                    }
+                    unique_keys(child)?;
+                }
+                return Ok(());
+            }
+            let mut seen = std::collections::HashSet::with_capacity(m.len());
             m.iter().try_for_each(|(k, v)| {
                 // Unicode lowering, as JavaScript's toLowerCase: the Kelvin sign is a `k` there.
                 if !seen.insert(k.to_lowercase()) {
@@ -184,8 +200,7 @@ pub fn decrypt(s: &Session, cipher: &mut Value) -> Result<()> {
     if let Some(data) = data {
         // Only the blob counts: legacy fields next to it are dropped, not decrypted and mixed in.
         obj.retain(|k, _| {
-            let k = k.to_lowercase();
-            k != "name" && k != "notes" && k != "type" && !CONTAINERS.contains(&k.as_str())
+            !eq_ci(k, "name") && !eq_ci(k, "notes") && !eq_ci(k, "type") && !is_container(k)
         });
         apply(obj, &mut |v| decrypt_str(key, v))?; // attachment names stay field-encrypted
         obj.extend(blob::open(key, &data)?);
@@ -300,10 +315,7 @@ pub fn encrypt(s: &Session, cipher: &mut Value) -> Result<()> {
         s.security_version >= BLOB_SECURITY_VERSION && str_ci(obj, "organizationId").is_none()
     }) {
         let data = blob::seal(item, obj)?;
-        obj.retain(|k, _| {
-            let k = k.to_lowercase();
-            k != "name" && k != "notes" && !CONTAINERS.contains(&k.as_str())
-        });
+        obj.retain(|k, _| !eq_ci(k, "name") && !eq_ci(k, "notes") && !is_container(k));
         apply(obj, enc)?; // attachment names stay field-encrypted, as in the SDK
         obj.insert("name".into(), Value::Null);
         obj.insert("data".into(), data.into());

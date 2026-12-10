@@ -20,6 +20,8 @@ const area = (data: Record<string, unknown>) => ({
 let offscreen = false;
 /** The worker refuses every PIN while set. */
 let wrongPin = false;
+let holdPinProtect: (() => void) | undefined;
+let pinProtectDeferred = false;
 const coreOps: string[] = [];
 const noop = async () => undefined;
 (globalThis as { chrome?: unknown }).chrome = {
@@ -39,8 +41,16 @@ const noop = async () => undefined;
     sendMessage: async ({ req }: { req: { op: string } }) => {
       coreOps.push(req.op);
       if (req.op === "unlockPin" && wrongPin) return { ok: false, error: "wrong PIN" };
-      const value = req.op === "prepareKey" ? { handle: 1, authHash: "hash" } : req.op === "encryptText" ? (req as { values?: string[] }).values : null;
-      return { ok: true, value };
+      if (req.op === "pinProtect" && pinProtectDeferred) {
+        await new Promise<void>((r) => { holdPinProtect = r; });
+        return { ok: true, value: "2.armed-pin" };
+      }
+      const mockValue = (): unknown => {
+        if (req.op === "prepareKey") return { handle: 1, authHash: "hash" };
+        if (req.op === "encryptText" || req.op === "decryptText") return (req as { values?: string[] }).values;
+        return req.op === "pinProtect" ? "2.armed-pin" : null;
+      };
+      return { ok: true, value: mockValue() };
     },
   },
 };
@@ -336,4 +346,31 @@ test("PIN-only: wrong PINs are counted on disk, so a browser restart does not re
   await assert.rejects(unlockWithPin("00000000a"), /Too many wrong PINs/);
   assert.equal(local.account, undefined, "logged out at the fifth");
   wrongPin = false;
+});
+
+test("unlock does not wait for PIN Argon2id, and a lock drops stale background PIN arming without disturbing a later unlock", async () => {
+  local.account = { email: "bio@b.test", userId: "user-bio", kdf: { type: 0, iterations: 600_000, memory: 0, parallelism: 0 }, protectedUserKey: "2.k|k|k", protectedPin: "4826" };
+  local.biometric = { email: "bio@b.test", credentialId: "cred", prfSalt: "salt", protectedUserKey: "2.b|b|b", createdAt: 1 };
+  session.session = { unlocked: false };
+  coreOps.length = 0;
+  pinProtectDeferred = true;
+  holdPinProtect = undefined;
+  try {
+    await unlockWithBiometric("prf-output");
+    assert.equal((session.session as { unlocked?: boolean }).unlocked, true);
+    assert.equal((session.session as { pin?: unknown }).pin, undefined, "unlock returned before pinProtect finished");
+    for (let i = 0; i < 50 && !holdPinProtect; i++) await new Promise((r) => setTimeout(r, 2));
+    assert.ok(holdPinProtect, "background pinProtect started");
+    // Lock and unlock again while the first pinProtect is still in flight.
+    await lockNow();
+    pinProtectDeferred = false;
+    await unlockWithBiometric("prf-output");
+    holdPinProtect(); // release the stale first pinProtect
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal((session.session as { unlocked?: boolean }).unlocked, true, "stale pinProtect did not lock the new session");
+    assert.equal((session.session as { pin?: { key?: string } }).pin?.key, "2.armed-pin", "new session armed its own PIN");
+  } finally {
+    pinProtectDeferred = false;
+    holdPinProtect?.();
+  }
 });

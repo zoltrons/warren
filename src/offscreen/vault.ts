@@ -61,7 +61,7 @@ export function loadVault(input: {
   store.trash = new Map();
   store.archive = new Map();
   invalidateCaches();
-  for (const c of jsonList(r.ciphers)) putCipher(c);
+  for (const c of jsonList(r.ciphers)) putCipher(c, false);
   const enc = new Map(jsonList(encCiphers).map((c) => [s(ci(c, "id")), c]));
   for (const f of jsonList(r.failed)) {
     const id = s(f.id);

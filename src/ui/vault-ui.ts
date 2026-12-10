@@ -3,7 +3,7 @@ import { clipboardDigest } from "../shared/digest.ts";
 import { website } from "../shared/url.ts";
 import { cardMark } from "./card-mark.ts";
 import { type Child, h, type Props, send, t, targetEl, UI_LOCALE, whenNear } from "./dom.ts";
-import { cachedFavicon, type Favicon, loadFavicon } from "./favicon.ts";
+import { cachedFavicon, type Favicon, isPublicIconHost, loadFavicon } from "./favicon.ts";
 import { icon, type IconName } from "./icons.ts";
 import { type Ctx, settingsOf, st } from "./vault-shared.ts";
 
@@ -23,7 +23,9 @@ export const setIconBase = (base: string | undefined) => (iconBase = base);
 export function iconUrl(uris: string[]): string | undefined {
   for (const u of iconBase ? uris : []) {
     const url = webUrl(u);
-    if (url) return `${iconBase}/${new URL(url).hostname}/icon.png`;
+    if (!url) continue;
+    const host = new URL(url).hostname;
+    if (isPublicIconHost(host)) return `${iconBase}/${host}/icon.png`;
   }
   return undefined;
 }
@@ -38,6 +40,45 @@ export const firstGrapheme = (name: string): string => {
   return first.toLocaleUpperCase(UI_LOCALE);
 };
 
+/** Batches asynchronous favicon tile swaps into one animation frame so fast scrolling avoids per-icon reflows. */
+const pendingTiles: (() => void)[] = [];
+let tileFrame = 0;
+
+function queueTileUpdate(fn: () => void): void {
+  pendingTiles.push(fn);
+  if (tileFrame) return;
+  tileFrame = requestAnimationFrame(() => {
+    tileFrame = 0;
+    for (const run of pendingTiles.splice(0)) run();
+  });
+}
+
+function applyFavicon(el: HTMLElement, f: Favicon, letter: string, fallback: IconName): void {
+  el.replaceChildren(
+    h("img", {
+      src: f.url,
+      alt: "",
+      decoding: "async",
+      onerror: () => (el.classList.remove(f.tone || "_"), el.replaceChildren(letter || icon(fallback))),
+    }),
+  );
+  if (f.tone) el.classList.add(f.tone);
+}
+
+function attachFavicon(el: HTMLElement, src: string, letter: string, fallback: IconName): void {
+  const known = cachedFavicon(src);
+  if (known !== undefined) {
+    if (known) applyFavicon(el, known, letter, fallback);
+    return;
+  }
+  whenNear(el, () => {
+    if (!el.isConnected) return;
+    void loadFavicon(src).then((f) => {
+      if (f && el.isConnected) queueTileUpdate(() => { if (el.isConnected) applyFavicon(el, f, letter, fallback); });
+    });
+  });
+}
+
 /** A tinted letter tile; logins with a website get the server's favicon, cards their network's mark. */
 export function tile(name: string, type: number, uris: string[] = [], brand = ""): HTMLElement {
   const letter = firstGrapheme(name);
@@ -51,15 +92,7 @@ export function tile(name: string, type: number, uris: string[] = [], brand = ""
     return el;
   }
   const src = type === 1 ? iconUrl(uris) : undefined;
-  if (!src) return el;
-  const show = (f: Favicon | null) => {
-    if (!f) return;
-    el.replaceChildren(h("img", { src: f.url, alt: "", onerror: () => (el.classList.remove(f.tone || "_"), el.replaceChildren(letter || icon(fallback))) }));
-    if (f.tone) el.classList.add(f.tone);
-  };
-  const known = cachedFavicon(src);
-  if (known !== undefined) show(known);
-  else whenNear(el, () => void loadFavicon(src).then(show));
+  if (src) attachFavicon(el, src, letter, fallback);
   return el;
 }
 

@@ -31,6 +31,27 @@ panic = "abort"
 strip = true
 debug = false
 
+# Hot crypto and JSON codecs: opt-level = 3 enables loop unrolling and wasm simd128 auto-vectorization
+# for Argon2id, PBKDF2, AES-CBC/HMAC and bulk cipher decryption while keeping the rest size-optimized.
+[profile.release.package.argon2]
+opt-level = 3
+[profile.release.package.blake2]
+opt-level = 3
+[profile.release.package.aes]
+opt-level = 3
+[profile.release.package.cbc]
+opt-level = 3
+[profile.release.package.sha2]
+opt-level = 3
+[profile.release.package.hmac]
+opt-level = 3
+[profile.release.package.pbkdf2]
+opt-level = 3
+[profile.release.package.base64]
+opt-level = 3
+[profile.release.package.serde_json]
+opt-level = 3
+
 # Native test builds: KDFs (PBKDF2 600k, Argon2id 64 MiB) are unusably slow unoptimized.
 [profile.test]
 opt-level = 3

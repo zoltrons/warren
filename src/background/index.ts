@@ -12,7 +12,7 @@ import {
   answerLoginRequest, cancelTwoFactor, checkDeviceLogin, confirmReprompt,
   duoTabUpdated, finishSso, login, loginPasskeyAdd, loginPasskeyCreateStart, loginPasskeyList,
   loginPasskeyRemove, loginRequests, logout, passkeyLogin, passkeyLoginStart, PENDING_ALARM,
-  relocateRefreshToken, removeBiometric, sendTwoFactorEmail, setBiometric, setPin, startDeviceLogin,
+  relocateRefreshToken, removeBiometric, sendTwoFactorEmail, setAfterUnlockWait, setBiometric, setPin, startDeviceLogin,
   startDuo, startSso, submitTwoFactor, unlock, unlockWithBiometric, unlockWithPin, UserError,
 } from "./account.ts";
 import { msg } from "./errors.ts";
@@ -41,7 +41,7 @@ import { AUTOFILL_COMMAND, autofillFromGesture, copyNewPassword, fillShownTab, o
 import { generateAlias, getAliasSettings, saveAliasSettings } from "./alias.ts";
 import {
   addAttachment, addGeneratorHistory, archive, breachEmails, clearClipboard, clearGeneratorHistory,
-  CLIPBOARD_ALARM, deleteAttachment, deleteFolder, deleteSend, downloadAttachment, exportVault,
+  CLIPBOARD_ALARM, deleteAttachment, deleteFolder, deleteSend, downloadAttachment, ensureLoaded, exportVault,
   generatorHistory, getSend, importVault, list as vaultList, moveToOrg, purge,
   requireUnlocked, restore, save, saveFolder, saveSend, scheduleClipboardClear, sendList,
   setCollections, sync, trash,
@@ -399,6 +399,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 
 setPushQueue((fn) => { queue = queue.then(fn).catch((e: unknown) => console.error(e)); });
+setAfterUnlockWait(async () => { if (await getLocal("vault")) await ensureLoaded(); });
 
 chrome.notifications.onClicked.addListener((id) => { if (id === LOGIN_REQUEST_NOTE || id.startsWith(NOTICE_PREFIX)) void openPopup(id); });
 chrome.runtime.onConnect.addListener((port) => { if (port.name === PASSKEY_PORT) onPasskeyPort(port); });

@@ -57,7 +57,7 @@ export function normalizeObj(raw: unknown): Json {
   return asObject(normalizeKeys(raw)) ?? {};
 }
 
-export function putCipher(raw: Json): void {
+export function putCipher(raw: Json, invalidate = true): void {
   if (!store.ciphers) throw new Error("vault not loaded");
   const c = normalizeObj(raw);
   const id = asString(c.id);
@@ -68,7 +68,7 @@ export function putCipher(raw: Json): void {
   if (c.deletedDate) target = store.trash;
   else if (c.archivedDate) target = store.archive;
   target.set(id, c);
-  invalidateCaches();
+  if (invalidate) invalidateCaches();
 }
 
 export function getAnyCipher(id: string): Json {
