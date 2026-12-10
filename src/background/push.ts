@@ -99,8 +99,8 @@ export async function clearLoginNote(): Promise<void> {
 }
 
 async function notifyLoginRequest(id: string): Promise<void> {
-  const { loginRequests: ids = [] } = await getSession();
-  if (!ids.includes(id)) await updateSession({ loginRequests: [...ids, id].slice(-MAX_LOGIN_REQUESTS) });
+  // Read inside the write: two pushes in one hub frame must not drop each other's id.
+  await updateSession(({ loginRequests: ids = [] }) => (ids.includes(id) ? {} : { loginRequests: [...ids, id].slice(-MAX_LOGIN_REQUESTS) }));
   const account = await getLocal("account");
   await chrome.notifications.create(LOGIN_REQUEST_NOTE, {
     type: "basic", iconUrl: "icons/warren-128.png", title: chrome.i18n.getMessage("loginRequestTitle"),

@@ -393,14 +393,17 @@ export async function generatorHistory(): Promise<HistoryEntry[]> {
   return h.map((e, i) => ({ date: e.date, value: values[i] ?? "" }));
 }
 
+/** One at a time: the new-password shortcut and a password change run outside the router's queue. */
+let historyWrites: Promise<unknown> = Promise.resolve();
+const historyWrite = (write: () => Promise<void>): Promise<null> => (historyWrites = historyWrites.catch(() => undefined).then(write)).then(() => null);
+
 export async function addGeneratorHistory(value: string): Promise<null> {
   const [enc] = await seal([value], BLOCK.secret);
   if (!enc) throw new Error("generator history could not be encrypted");
-  await setLocal("genHistory", [{ date: Date.now(), value: enc }, ...((await getLocal("genHistory")) ?? [])].slice(0, HISTORY_MAX));
-  return null;
+  return historyWrite(async () => setLocal("genHistory", [{ date: Date.now(), value: enc }, ...((await getLocal("genHistory")) ?? [])].slice(0, HISTORY_MAX)));
 }
 
-export const clearGeneratorHistory = () => removeLocal("genHistory").then(() => null);
+export const clearGeneratorHistory = () => historyWrite(() => removeLocal("genHistory"));
 
 // ---------- Send ----------
 

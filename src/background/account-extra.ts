@@ -149,8 +149,7 @@ export async function answerLoginRequest(id: string, approve: boolean, fingerpri
 }
 
 export async function dropLoginRequest(id: string): Promise<void> {
-  const { loginRequests: ids = [] } = await getSession();
-  await updateSession({ loginRequests: ids.filter((x) => x !== id) });
+  await updateSession((s) => ({ loginRequests: (s.loginRequests ?? []).filter((x) => x !== id) }));
 }
 
 // ---------- Biometrics (WebAuthn PRF) ----------

@@ -100,7 +100,8 @@ local.server = { url: "https://vault.test" };
 local.account = { email: "a@b.test", userId: "user-a", kdf: { type: 0, iterations: 600_000, memory: 0, parallelism: 0 }, protectedUserKey: "2.k|k|k" };
 session.session = { unlocked: true, accessToken: "token", accessExpiresAt: Date.now() + 3_600_000 };
 
-const { breachEmails, clearClipboard, ensureLoaded, longNotesError, putCipher, sync } = await import("./vault.ts");
+const { addGeneratorHistory, breachEmails, clearClipboard, ensureLoaded, longNotesError, putCipher, sync } = await import("./vault.ts");
+const { dropLoginRequest } = await import("./account.ts");
 const { coreAlive, coreCall } = await import("./core.ts");
 const { lockNow } = await import("./lock.ts");
 const { ApiError } = await import("../transport/http.ts");
@@ -551,6 +552,26 @@ test("a passkey made in the approval window is P-384 when the site accepts ES384
   void passkeyDecision(id, "use").catch(() => undefined); // its save is left unanswered: only the worker's input matters
   for (let i = 0; i < 200 && !lastReq.passkeyCreate; i++) await new Promise((r) => setTimeout(r, 5));
   assert.equal(lastReq.passkeyCreate?.input?.p384, true);
+});
+
+test("two generator history adds at once keep both values", async () => {
+  offscreen = true;
+  session.session = { unlocked: true, accessToken: "token", accessExpiresAt: Date.now() + 3_600_000 };
+  delete local.genHistory;
+  reply.encryptText = ["2.enc|enc|enc"];
+  try {
+    // The new-password shortcut pressed twice: neither call is in the router's queue.
+    await Promise.all([addGeneratorHistory("first"), addGeneratorHistory("second")]);
+  } finally {
+    delete reply.encryptText;
+  }
+  assert.equal((local.genHistory as unknown[]).length, 2);
+});
+
+test("login requests dropped at once are all gone", async () => {
+  session.session = { unlocked: true, accessToken: "token", accessExpiresAt: Date.now() + 3_600_000, loginRequests: ["a", "b"] };
+  await Promise.all([dropLoginRequest("a"), dropLoginRequest("b")]);
+  assert.deepEqual((session.session as { loginRequests?: string[] }).loginRequests, []);
 });
 
 // Last: it logs the account out.
