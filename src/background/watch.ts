@@ -31,7 +31,10 @@ export function emergencyNews(trusted: readonly Grant[], seen: readonly string[]
 }
 
 /** Exposed item ids that were not exposed at the last check. */
-export const leakNews = (before: readonly string[], now: readonly string[]): string[] => now.filter((id) => !before.includes(id));
+export function leakNews(before: readonly string[], now: readonly string[]): string[] {
+  const seen = new Set(before); // up to MAX_EXPOSED ids each: includes() per id would be quadratic
+  return now.filter((id) => !seen.has(id));
+}
 
 async function checkEmergency(epoch: number): Promise<void> {
   const { trusted } = await emergencyList().catch(async (e: unknown) => {
