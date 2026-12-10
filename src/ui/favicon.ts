@@ -74,7 +74,8 @@ async function fetchFavicon(src: string, gen: number): Promise<Favicon | null> {
   try {
     if (gen !== generation) return null;
     // Redirects followed: the server admin's ICON_SERVICE choice (google, duckduckgo…) is applied as configured.
-    const r = await fetch(src, { credentials: "omit", referrerPolicy: "no-referrer" });
+    // A hung request would hold one of the MAX_CONCURRENT slots and starve every icon behind it.
+    const r = await fetch(src, { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(10_000) });
     if (!r.ok || !r.headers.get("content-type")?.startsWith("image/")) return null;
     const blob = await r.blob();
     if (gen !== generation) return null;
