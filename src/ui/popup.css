@@ -551,7 +551,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 .field .select { flex: 1; align-self: stretch; justify-content: space-between; width: auto; max-width: 100%; padding: 0; }
 .field .select-value { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-body-medium); font-weight: 400; color: var(--on-surface); }
 /* Center the chevron vertically on the whole field (label + value) and align horizontally with trailing 32 px icon buttons. */
-.field .select > svg.i { color: var(--on-surface-variant); transform: translateY(-8px); margin-inline-end: 8px; }
+.field .select > svg.i { color: var(--on-surface-variant); transform: translateY(-9px); margin-inline-end: 8px; }
 .row .select, .top .select { flex: none; max-width: 60%; min-height: 32px; padding: 4px 8px 4px 12px; border: 1px solid var(--outline); border-radius: var(--corner-small); }
 .field-card .select { flex: none; padding: 4px 8px; border: 1px solid var(--outline); border-radius: var(--corner-small); }
 .field-card .select-value { font-size: var(--fs-body-small); font-weight: 400; color: var(--on-surface-variant); }
@@ -750,9 +750,12 @@ a.row { text-decoration: none; color: var(--on-surface); }
   background: transparent; padding: 6px 8px;
 }
 .row.field-row { padding-block: 8px; align-items: flex-start; }
-/* Centers the 18 px glyph on the label + value pair (~36 px), level with the actions, on every field row including TOTP. */
+/* Centers the 18 px glyph on the label + value pair (~36 px), level with the actions, on every field row. */
 .row.field-row > svg.i:first-child { margin-top: 9px; }
 .row.field-row > .field-actions { margin-top: 2px; }
+/* Mono secrets (password, TOTP) have a taller line box: shift icons +2 px so they stay centered on label + value. */
+.row.field-row:has(.value.mono) > svg.i:first-child { margin-top: 11px; }
+.row.field-row:has(.value.mono) > .field-actions { margin-top: 4px; }
 /* Trailing value actions stay a tight pair instead of inheriting the row gap. */
 .field-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 /* Too narrow for text and controls side by side (large text, a narrow panel): the controls drop under the text
@@ -917,7 +920,7 @@ a.row { text-decoration: none; color: var(--on-surface); }
   background: var(--surface-container); color: var(--on-surface-variant);
 }
 .notice.banner strong { color: var(--on-surface); font-weight: 500; }
-.notice.banner > svg.i { margin-top: 1px; margin-inline: 7px; }
+.notice.banner > svg.i { margin-top: 0; margin-inline: 7px; }
 .notice.banner > div { flex: 1; min-width: 0; }
 .notice.banner .caption { margin: 2px 0 8px; }
 .notice.banner .row-actions { justify-content: flex-start; flex-wrap: wrap; }
@@ -1165,7 +1168,11 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 /* Captioned boxes (custom fields) hold inputs with their own field edge, so the box only groups them. */
 .field-card:has(.field-card-col) { gap: 4px; border-color: var(--outline-variant); }
 .field-card-top:has(.field-card-col) { align-items: flex-end; padding-bottom: 0; border-bottom: 0; }
-.field-card-top:has(.field-card-col) > .icon-btn { margin-bottom: -2px; }
+.field-card-top:has(.field-card-col) > .icon-btn { margin-bottom: 1px; }
+.field-card-bottom:has(.field-card-col) { align-items: stretch; }
+.field-card-col > input,
+.field-card-col > .input-wrap,
+.field-card-col > .select { min-height: 34px; }
 .field-card-col .select-value { font-size: var(--fs-body-small); color: var(--on-surface); }
 .field-card-col.grow .select { display: flex; justify-content: space-between; }
 .field-card input::placeholder { color: var(--on-surface-variant); }
