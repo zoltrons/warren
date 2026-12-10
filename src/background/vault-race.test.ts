@@ -611,6 +611,41 @@ test("a history add whose account logged out meanwhile writes nothing", async ()
   assert.equal(local.genHistory, undefined);
 });
 
+test("re-padding whose account logged out between its read and its write puts nothing back", async () => {
+  session.session = { unlocked: true, accessToken: "token", accessExpiresAt: Date.now() + 3_600_000 };
+  local.genHistory = [{ date: 1, value: "2.old|old|old" }];
+  reply.decryptText = ["old plain value"];
+  reply.encryptText = ["2.enc|enc|enc"];
+  // Like chrome.storage: a read answers with the value at the time it was asked, a moment later.
+  const storage = (globalThis as unknown as { chrome: { storage: { local: { get: (k: string | null) => Promise<unknown> } } } }).chrome.storage.local;
+  const get = storage.get;
+  let reads = 0;
+  try {
+    let release = () => undefined as void;
+    hold.encryptText = new Promise<void>((r) => (release = r));
+    const seen = ops.length;
+    const resealing = resealLegacy();
+    for (let i = 0; i < 200 && !ops.slice(seen).includes("encryptText"); i++) await new Promise((r) => setTimeout(r, 5));
+    storage.get = async (k) => {
+      const v = await get(k);
+      if (k === "genHistory") reads++;
+      await new Promise((r) => setTimeout(r, 10));
+      return v;
+    };
+    release();
+    for (let i = 0; i < 200 && !reads; i++) await new Promise((r) => setTimeout(r, 1));
+    newOwner(); // logout, between the re-padding's read and its write
+    delete local.genHistory;
+    await resealing.catch(() => undefined);
+  } finally {
+    storage.get = get;
+    delete hold.encryptText;
+    delete reply.decryptText;
+    delete reply.encryptText;
+  }
+  assert.equal(local.genHistory, undefined);
+});
+
 test("login requests dropped at once are all gone", async () => {
   session.session = { unlocked: true, accessToken: "token", accessExpiresAt: Date.now() + 3_600_000, loginRequests: ["a", "b"] };
   await Promise.all([dropLoginRequest("a"), dropLoginRequest("b")]);

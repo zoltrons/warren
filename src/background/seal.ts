@@ -66,6 +66,7 @@ export async function addGeneratorHistory(value: string): Promise<null> {
 export const clearGeneratorHistory = () => historyWrite(() => removeLocal("genHistory"));
 
 async function resealHistory(): Promise<void> {
+  const owner = ownerEpoch(); // as in addGeneratorHistory: never back after a logout removed it
   const history = (await getLocal("genHistory")) ?? [];
   if (!history.length) return;
   const raw = await coreCall<string[]>({ op: "decryptText", values: history.map((e) => e.value) });
@@ -78,6 +79,7 @@ async function resealHistory(): Promise<void> {
   const swap = new Map(old.flatMap((o, i) => (fresh[i] ? [[o.cipher, fresh[i]]] : [])));
   await historyWrite(async () => {
     const now = (await getLocal("genHistory")) ?? [];
+    assertOwner(owner);
     await setLocal("genHistory", now.map((e) => ({ ...e, value: swap.get(e.value) ?? e.value })));
   });
 }
