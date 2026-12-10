@@ -48,6 +48,10 @@ All notable changes to Warren. Versions match the `v*` release tags.
 
 ### Fixed
 
+- Two login requests from other devices arriving at the same moment both show in the count and the heads-up card;
+  one of them could drop out until the popup asked the server again.
+- Generating two passwords in quick succession (the "new password" shortcut pressed twice, or during a guided password
+  change) keeps both in the generator history; the first one could go missing.
 - After the KDF settings changed on another device while Warren was not listening for server updates, Warren stayed
   logged in and actions that check the master password with the server failed as "wrong password". The next sync
   now notices the change and asks you to log in again.
