@@ -164,7 +164,7 @@ function customValueControl(f: EditDraft["fields"][number], valueId: string, lin
     return cardCol(valueId, t("fieldChecked"), editSelect(() => (f.value === "true" ? "true" : "false"), (v) => ((f.value = v), syncHint()), [["false", t("no")], ["true", t("yes")]], valueId));
   }
   const input = h("input", { id: valueId, value: f.value, type: f.type === 1 ? "password" : "text", oninput: (e: Event) => (f.value = inputVal(e)) });
-  return cardCol(valueId, t("fieldValue"), f.type === 1 ? withReveal(input, f.name || t("fieldValue")) : input);
+  return cardCol(valueId, t("fieldValue"), f.type === 1 ? withReveal(input) : input);
 }
 
 function customFieldRow(ctx: Ctx, d: EditDraft, f: EditDraft["fields"][number], i: number): HTMLElement {

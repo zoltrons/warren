@@ -91,7 +91,7 @@ async function addLoginPasskey(name: string, password: string): Promise<void> {
 }
 
 const pkPasswordInput = () =>
-  withReveal(h("input", { name: "password", type: "password", autocomplete: "current-password", required: true, "aria-label": t("masterPassword"), placeholder: t("masterPassword") }), t("masterPassword"));
+  withReveal(h("input", { name: "password", type: "password", autocomplete: "current-password", required: true, "aria-label": t("masterPassword"), placeholder: t("masterPassword") }));
 
 const formValue = (f: HTMLFormElement, name: string): string => {
   const item = f.elements.namedItem(name);
@@ -337,9 +337,9 @@ function exportFormRows(): Child[] {
         },
       },
       ui.exportFormat === "encrypted"
-        ? withReveal(h("input", { type: "password", autocomplete: "new-password", required: true, minlength: 8, "aria-label": t("filePassword"), placeholder: t("filePassword"), value: draft.filePassword, oninput: (e: Event) => (draft.filePassword = inputVal(e)) }), t("filePassword"))
+        ? withReveal(h("input", { type: "password", autocomplete: "new-password", required: true, minlength: 8, "aria-label": t("filePassword"), placeholder: t("filePassword"), value: draft.filePassword, oninput: (e: Event) => (draft.filePassword = inputVal(e)) }))
         : null,
-      withReveal(h("input", { type: "password", autocomplete: "current-password", required: true, "aria-label": t("masterPassword"), placeholder: t("masterPassword"), value: draft.password, oninput: (e: Event) => (draft.password = inputVal(e)) }), t("masterPassword")),
+      withReveal(h("input", { type: "password", autocomplete: "current-password", required: true, "aria-label": t("masterPassword"), placeholder: t("masterPassword"), value: draft.password, oninput: (e: Event) => (draft.password = inputVal(e)) })),
       h("button", { type: "submit", class: "btn tonal small", disabled: ui.busy }, t("exportConfirm")),
     ),
   ];
@@ -369,7 +369,7 @@ export function exportImportRows(): Child[] {
               void sendImport(importing, password);
             },
           },
-          withReveal(h("input", { type: "password", autocomplete: "off", required: true, "data-autofocus": "1", "aria-label": t("filePassword"), placeholder: t("filePassword"), value: draft.filePassword, oninput: (e: Event) => (draft.filePassword = inputVal(e)) }), t("filePassword")),
+          withReveal(h("input", { type: "password", autocomplete: "off", required: true, "data-autofocus": "1", "aria-label": t("filePassword"), placeholder: t("filePassword"), value: draft.filePassword, oninput: (e: Event) => (draft.filePassword = inputVal(e)) })),
           h("button", { type: "submit", class: "btn tonal small", disabled: ui.busy }, t("importConfirm")),
         )
       : null,

@@ -50,20 +50,24 @@ async function decide(ctx: Ctx, action: "use" | "fallback", itemId?: string, cre
 const list = (ctx: Ctx, candidates: PasskeyCandidate[]) =>
   h(
     "div",
-    { class: "group" },
+    { class: "group", role: "list" },
     ...candidates.map((c) =>
       h(
-        "button",
-        {
-          type: "button",
-          class: "row",
-          disabled: pk.busy,
-          // A login that holds a passkey is only replaced after the user confirms it.
-          onclick: () => (c.replaces ? ((pk.confirm = c), ctx.rerender()) : void decide(ctx, "use", c.itemId, c.credentialId)),
-        },
-        tile(c.name, 1),
-        h("div", { class: "body" }, h("span", { class: "title" }, c.name), h("span", { class: "sub" }, c.replaces ? t("passkeyHasOne", c.userName) : c.userName)),
-        icon("chevron"),
+        "div",
+        { role: "listitem" },
+        h(
+          "button",
+          {
+            type: "button",
+            class: "row",
+            disabled: pk.busy,
+            // A login that holds a passkey is only replaced after the user confirms it.
+            onclick: () => (c.replaces ? ((pk.confirm = c), ctx.rerender()) : void decide(ctx, "use", c.itemId, c.credentialId)),
+          },
+          tile(c.name, 1),
+          h("div", { class: "body" }, h("span", { class: "title" }, c.name), h("span", { class: "sub" }, c.replaces ? t("passkeyHasOne", c.userName) : c.userName)),
+          icon("chevron"),
+        ),
       ),
     ),
   );

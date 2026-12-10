@@ -227,12 +227,13 @@ export function withChevron(control: HTMLSelectElement): HTMLElement {
 }
 
 /** A password input's show/hide toggle: flips `type` in place so focus and caret stay put. */
-export function revealToggle(input: HTMLInputElement, label?: string): HTMLButtonElement {
+export function revealToggle(input: HTMLInputElement): HTMLButtonElement {
   // Never let browser spellcheck or autocapitalize inspect or transmit revealed secrets.
   input.spellcheck = false;
   input.autocapitalize = "off";
-  const show = label ? t("showField", label) : t("showPassword");
-  const hide = label ? t("hideField", label) : t("hidePassword");
+  // Uses "Show/Hide password" rather than echoing the input's label so label-based selectors keep resolving to the input.
+  const show = t("showPassword");
+  const hide = t("hidePassword");
   const btn = h(
     "button",
     {
@@ -258,8 +259,8 @@ export function revealToggle(input: HTMLInputElement, label?: string): HTMLButto
 }
 
 /** Wraps a standalone password input (inside a row or field card) with an inline show/hide button. */
-export const withReveal = (input: HTMLInputElement, label?: string): HTMLElement =>
-  h("span", { class: "input-wrap" }, input, revealToggle(input, label));
+export const withReveal = (input: HTMLInputElement): HTMLElement =>
+  h("span", { class: "input-wrap" }, input, revealToggle(input));
 
 /** Moves on with every lock or account change the screen goes through (popup.ts setState). */
 let session = 0;

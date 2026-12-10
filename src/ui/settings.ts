@@ -235,7 +235,7 @@ function pinSetupRows(s: Unlocked): Child[] {
           });
         },
       },
-      withReveal(h("input", { type: "password", autocomplete: "off", required: true, "data-autofocus": "1", "aria-label": t("pin"), placeholder: t("pin"), value: draft.pin, oninput: (e: Event) => (draft.pin = inputVal(e)) }), t("pin")),
+      withReveal(h("input", { type: "password", autocomplete: "off", required: true, "data-autofocus": "1", "aria-label": t("pin"), placeholder: t("pin"), value: draft.pin, oninput: (e: Event) => (draft.pin = inputVal(e)) })),
       h("button", { type: "submit", class: "btn tonal small", disabled: ui.busy }, t("setPin")),
     ),
   ];

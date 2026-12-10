@@ -394,7 +394,7 @@ function takeoverView(ctx: Ctx, s: State, o: NonNullable<State["takeover"]>): HT
             },
           },
           h("p", {}, t("emTakeoverHint", o.email)),
-          h("div", { class: "field" }, h("label", { for: "em-new-password" }, h("span", {}, t("emNewPassword")), pwInput), revealToggle(pwInput, t("emNewPassword"))),
+          h("div", { class: "field" }, h("label", { for: "em-new-password" }, h("span", {}, t("emNewPassword")), pwInput), revealToggle(pwInput)),
           h("button", { type: "submit", class: "btn filled wide", disabled: s.busy }, t("emTakeover")),
         ),
   );

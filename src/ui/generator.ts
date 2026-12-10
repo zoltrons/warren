@@ -209,7 +209,7 @@ function aliasOptions(ctx: Ctx, set: SetOpt, vendor: AliasVendor): HTMLElement {
       "div",
       { class: "row stack" },
       h("div", { class: "body" }, h("span", { class: "title" }, label), h("span", { class: "sub wrap" }, hint)),
-      props.type === "password" ? withReveal(el, label) : el,
+      props.type === "password" ? withReveal(el) : el,
     );
   };
   const switchAlias = (v: string) => {

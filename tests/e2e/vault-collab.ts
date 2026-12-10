@@ -261,6 +261,8 @@ await step("emergency access: as grantor, a contact is invited, confirmed by phr
   await page.getByRole("button", { name: /^Emergency access/ }).click();
   await page.getByText("Access requested").waitFor();
   await page.getByRole("button", { name: "Approve" }).click();
+  await page.getByText("Tap again to confirm").waitFor();
+  await page.getByRole("button", { name: "Approve" }).click();
   await page.getByText("Access granted").waitFor();
   // The grantee opens the vault with the key Warren wrapped for it.
   const v = (await call(BASE, "POST", `/api/emergency-access/${grant.id}/view`, { token: gs.token })) as { keyEncrypted: string; ciphers: unknown[] };

@@ -322,7 +322,7 @@ function createView(ctx: Ctx, d: Draft): HTMLElement {
       t("deleteAfter"),
       withChevron(h("select", { onchange: (e: Event) => (d.days = Number(inputVal(e))) }, ...dayChoices.map((n) => h("option", { value: String(n), selected: n === d.days }, dayLabel(n))))),
     ),
-    sendField("send-password", t(pwLabel), pwInput, revealToggle(pwInput, t(pwLabel))),
+    sendField("send-password", t(pwLabel), pwInput, revealToggle(pwInput)),
     sendField("send-max", t("maxAccessOptional"), input("maxAccess", { type: "number", min: 1, inputMode: "numeric" })),
     removePasswordRow(ctx, d),
     isNew ? toggleRow("eyeOff", t("hideEmail"), d.hideEmail, (on) => (d.hideEmail = on)) : toggleRow("lock", t("disableSend"), d.disabled, (on) => (d.disabled = on)),

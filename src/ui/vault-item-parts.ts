@@ -60,7 +60,7 @@ export function repromptView(ctx: Ctx, id: string): HTMLElement {
       ),
     ),
     h("div", { class: "brand" }, h("div", { class: "logo" }, icon("lock")), h("h1", {}, t("repromptTitle")), h("p", {}, t("repromptHint"))),
-    h("div", { class: "field" }, h("label", { for: "reprompt-password" }, h("span", {}, t("masterPassword")), input), revealToggle(input, t("masterPassword"))),
+    h("div", { class: "field" }, h("label", { for: "reprompt-password" }, h("span", {}, t("masterPassword")), input), revealToggle(input)),
     errorBox(),
     st.busy ? progress() : null,
     h("div", { class: "actions" }, h("button", { type: "submit", class: "btn filled wide", disabled: st.busy }, t("repromptConfirm"))),
