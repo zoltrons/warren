@@ -15,6 +15,7 @@ export {
   copyButton,
   copyOnClick,
   errorBox,
+  firstGrapheme,
   hue,
   iconBase,
   iconButton,

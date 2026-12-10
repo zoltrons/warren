@@ -1164,6 +1164,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .field-card-col > label { padding: 2px 9px 0; font-size: var(--fs-body-small); color: var(--on-surface-variant); } /* 9: lines up with the text inside the box's 1 px border */
 .field-card-col input { flex: none; width: 100%; border-color: var(--outline); }
 .field-card-hint { margin: 0; padding: 4px 9px; font-size: var(--fs-body-small); color: var(--on-surface-variant); }
+.field-card-hint.warn { color: var(--error); }
 /* Captioned boxes: the boxes already separate the rows, and the row's buttons sit level with the box, not its caption. */
 /* Captioned boxes (custom fields) hold inputs with their own field edge, so the box only groups them. */
 .field-card:has(.field-card-col) { gap: 4px; border-color: var(--outline-variant); }

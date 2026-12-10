@@ -363,14 +363,8 @@ function aboutSection(s: Unlocked): HTMLElement {
 }
 
 function settingsFeedback(): Child {
-  if (!ui.busy && !ui.info && !ui.error) return null;
-  return h(
-    "div",
-    { class: "settings-feedback" },
-    busyBar(),
-    ui.info ? h("div", { class: "notice info", role: "status" }, icon("check"), h("div", {}, ui.info)) : null,
-    errorBox(),
-  );
+  if (!ui.busy && !ui.error) return null;
+  return h("div", { class: "settings-feedback" }, busyBar(), errorBox());
 }
 
 export function settingsTab(s: Unlocked): HTMLElement {
@@ -380,6 +374,7 @@ export function settingsTab(s: Unlocked): HTMLElement {
     h("div", { class: "top" }, h("h1", {}, t("settings"))),
     settingsSearch(),
     settingsFeedback(),
+    ui.info ? h("div", { class: "notice info", role: "status" }, icon("check"), h("div", {}, ui.info)) : null,
     h("p", { class: "empty settings-none", role: "status", hidden: true }, t("noMatchingSettings")),
     autofillSection(s),
     pageLoadSection(s.settings),

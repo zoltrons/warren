@@ -4,12 +4,13 @@ import type { VaultItem } from "../shared/messages.ts";
 import type { Grant } from "../transport/emergency.ts";
 import { type Child, day, errMsg, h, inputVal, isRecord, plural, revealToggle, send, t, withChevron, wordsStartWith } from "./dom.ts";
 import { icon } from "./icons.ts";
+import { SCHEMA } from "./vault-schema.ts";
 import { colorize, copyButton, copyOnClick, type Ctx, iconButton, progress, section, spacer, str, topBar, webUrl } from "./vault-shared.ts";
 
 type Json = Record<string, unknown>;
 const WAIT_DAYS = [1, 2, 3, 4, 5, 6, 7, 14, 30, 90];
 const ITEM_SECTIONS = ["login", "card", "identity", "sshKey", "bankAccount", "driversLicense", "passport"];
-const SECRET_KEYS = new Set(["password", "code", "number", "totp", "privateKey", "ssn", "licenseNumber", "passportNumber", "accountNumber", "routingNumber"]);
+const SECRET_KEYS = new Set(Object.values(SCHEMA).flatMap((s) => s.fields.filter((f) => f.secret).map((f) => f.key)));
 
 interface State {
   list?: { trusted: Grant[]; granted: Grant[] };
@@ -320,14 +321,13 @@ function renderVaultList(ctx: Ctx, box: HTMLElement, v: NonNullable<State["view"
   box.replaceChildren(
     h(
       "div",
-      { class: "group", role: "list" },
+      { class: "group" },
       ...shown.map((i) =>
         h(
           "button",
           {
             type: "button",
             class: "row",
-            role: "listitem",
             onclick: () => void run(ctx, async () => { v.reveal.clear(); v.item = await call<Json>({ type: "emergencyItem", id: v.id, itemId: i.id }); }),
           },
           h("div", { class: "body" }, h("span", { class: "title ellipsis" }, i.name || t("untitled")), i.sub ? h("span", { class: "sub" }, i.sub) : null),

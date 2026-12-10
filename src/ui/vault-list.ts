@@ -1,13 +1,13 @@
 // Vault list screen: search bar, filter chips, sort menu, banners, grouped sections and keyboard navigation.
 import { byRelevance, parseQuery } from "../shared/search.ts";
 import type { PageMatches, VaultItem } from "../shared/messages.ts";
-import { type Child, chipRow, h, inputVal, plural, setUiPref, t, UI_LOCALE, uiPref } from "./dom.ts";
+import { type Child, chipRow, h, inputVal, plural, setUiPref, t, uiPref } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
 import { newItem } from "./vault-edit.ts";
 import { itemRow, matches, saveFromPage, searchable, sortItems, suggestionRow } from "./vault-list-rows.ts";
 import { bellButton } from "./notices.ts";
 import { TYPE_LABEL } from "./vault-schema.ts";
-import { clearOpened, type Ctx, errorBox, iconButton, loadOpened, menu, open, recentShown, sectionTitle, SORT_KEY, SORTS, st, syncNow, topBar } from "./vault-shared.ts";
+import { clearOpened, type Ctx, errorBox, firstGrapheme, iconButton, loadOpened, menu, open, recentShown, sectionTitle, SORT_KEY, SORTS, st, syncNow, topBar } from "./vault-shared.ts";
 
 export { fill, itemRow, sortItems } from "./vault-list-rows.ts";
 export { TYPE_LABEL } from "./vault-schema.ts";
@@ -101,8 +101,8 @@ function letterGroups(ctx: Ctx, rest: VaultItem[]): Child[] {
     bucket = [];
   };
   for (const i of rest) {
-    const first = Array.from(i.name.trim())[0] ?? "";
-    const l = /[\p{L}\p{N}]/u.test(first) ? first.toLocaleUpperCase(UI_LOCALE) : "#";
+    const first = firstGrapheme(i.name);
+    const l = /[\p{L}\p{N}]/u.test(first) ? first : "#";
     if (l !== letter) {
       flush();
       letter = l;

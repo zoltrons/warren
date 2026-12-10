@@ -168,7 +168,7 @@ export function filterSettings(page: ParentNode, query: string): void {
   for (const sec of page.querySelectorAll<HTMLElement>(".settings-section")) {
     const whole = !q || wordsStartWith(elementText(sec.querySelector(".section-title") ?? sec), q);
     let any = whole;
-    for (const el of sec.querySelectorAll<HTMLElement>(".group > *, .caption, .note")) {
+    for (const el of sec.querySelectorAll<HTMLElement>(".group > *, .caption, .note, .notice")) {
       const labels = [...el.querySelectorAll("[aria-label]")].map((x) => x.getAttribute("aria-label")).join(" ");
       const hit = whole || wordsStartWith(`${elementText(el)} ${labels}`, q);
       el.hidden = !hit;

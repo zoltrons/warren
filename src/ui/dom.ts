@@ -172,7 +172,7 @@ export function switchOf(input: HTMLInputElement): HTMLElement {
 }
 
 // Attributes, not properties: `el.tabindex` (the property is tabIndex) would silently set nothing.
-const ATTRS = new Set(["class", "style", "for", "role", "tabindex", "novalidate"]);
+const ATTRS = new Set(["class", "style", "for", "role", "tabindex", "novalidate", "minlength"]);
 const isAttr = (k: string) => ATTRS.has(k) || k.startsWith("aria-") || k.startsWith("data-");
 const attrStr = (v: unknown) => (typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : "");
 
@@ -228,6 +228,9 @@ export function withChevron(control: HTMLSelectElement): HTMLElement {
 
 /** A password input's show/hide toggle: flips `type` in place so focus and caret stay put. */
 export function revealToggle(input: HTMLInputElement, label?: string): HTMLButtonElement {
+  // Never let browser spellcheck or autocapitalize inspect or transmit revealed secrets.
+  input.spellcheck = false;
+  input.autocapitalize = "off";
   const show = label ? t("showField", label) : t("showPassword");
   const hide = label ? t("hideField", label) : t("hidePassword");
   const btn = h(

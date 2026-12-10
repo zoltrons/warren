@@ -143,16 +143,24 @@ function anchorBox(a: HTMLElement): Box {
   return { left: clamp(x + remote.x, r.left, r.right), top, bottom: clamp(y + remote.y + remote.h, top, r.bottom), width: Math.min(remote.w, r.width) };
 }
 
+function viewportSize(): [number, number] {
+  // Quirks-mode pages report the full document height on documentElement, not the viewport.
+  const root = document.compatMode === "BackCompat" ? document.body : document.documentElement;
+  return [visualViewport?.width ?? (root.clientWidth || innerWidth), visualViewport?.height ?? (root.clientHeight || innerHeight)];
+}
+
 function menuLayout(r: Box, f: HTMLIFrameElement | undefined) {
-  const vw = document.documentElement.clientWidth || innerWidth;
-  const vh = document.documentElement.clientHeight || innerHeight;
+  const [vw, vh] = viewportSize();
   const height = f ? parseFloat(f.style.height) || 0 : 0;
   const width = Math.min(clamp(r.width, 300, 420), Math.max(vw - 8, 200));
   // Under the field, like Chrome's dropdown; above it when it would clip below and fits better above.
-  const below = r.bottom + 4;
-  const preferAbove = below + height > vh && (r.top - 4 - height >= 0 || r.top > vh - r.bottom);
-  const y = preferAbove ? Math.max(4, r.top - 4 - height) : below;
-  return { top: `${y}px`, left: `${Math.max(4, Math.min(r.left, vw - width - 4))}px`, width: `${width}px` };
+  const availBelow = Math.max(44, vh - r.bottom - 8);
+  const availAbove = Math.max(44, r.top - 8);
+  const preferAbove = r.bottom + 4 + height > vh && (height <= availAbove || availAbove > availBelow);
+  const maxHeight = Math.floor(preferAbove ? availAbove : availBelow);
+  const shownH = Math.min(height, maxHeight);
+  const y = preferAbove ? Math.max(4, r.top - 4 - shownH) : r.bottom + 4;
+  return { top: `${y}px`, left: `${Math.max(4, Math.min(r.left, vw - width - 4))}px`, width: `${width}px`, maxHeight: `${maxHeight}px` };
 }
 
 const isBoxOffscreen = (r: Box) => !r.width || r.bottom < 0 || r.top > innerHeight;
@@ -165,13 +173,14 @@ function place() {
   if (!h.isConnected || !a.isConnected) return close();
   const r = anchorBox(a);
   if (isBoxOffscreen(r)) return close();
-  const { top, left, width } = menuLayout(r, frame);
+  const { top, left, width, maxHeight } = menuLayout(r, frame);
   // A page can move the menu under the cursor: the frame restarts its click guard (guardClicks) on every move.
   if (hostMoved(h, top, left)) frame?.contentWindow?.postMessage("moved", "*");
   // The host's `all:initial!important` outranks anything set here without !important.
   h.style.setProperty("top", top, "important");
   h.style.setProperty("left", left, "important");
   h.style.setProperty("width", width, "important");
+  if (frame) frame.style.maxHeight = maxHeight;
 }
 
 /** The field moves without a scroll (an error line above it, a banner): the menu follows. */

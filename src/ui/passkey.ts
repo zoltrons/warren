@@ -75,8 +75,8 @@ function promptBody(ctx: Ctx, p: PasskeyPrompt | undefined): HTMLElement | null 
       "div",
       { class: "actions", role: "alertdialog", "aria-label": t("passkeyReplaceTitle"), "aria-describedby": "passkey-replace-desc" },
       h("p", { id: "passkey-replace-desc", class: "note" }, t("passkeyReplaceConfirm", target.name)),
-      h("button", { type: "button", class: "btn filled wide", disabled: pk.busy, "data-autofocus": "1", onclick: () => void decide(ctx, "use", target.itemId, "", true) }, t("passkeyReplace")),
-      h("button", { type: "button", class: "btn text", disabled: pk.busy, "data-escape": "1", onclick: () => ((pk.confirm = undefined), ctx.rerender()) }, t("cancel")),
+      h("button", { type: "button", class: "btn filled wide", disabled: pk.busy, onclick: () => void decide(ctx, "use", target.itemId, "", true) }, t("passkeyReplace")),
+      h("button", { type: "button", class: "btn text", disabled: pk.busy, "data-autofocus": "1", "data-escape": "1", onclick: () => ((pk.confirm = undefined), ctx.rerender()) }, t("cancel")),
     );
   }
   if (!p) return pk.error ? null : h("div", { class: "progress", role: "status" });

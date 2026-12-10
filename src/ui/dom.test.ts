@@ -100,7 +100,7 @@ test("plural picks the _one message for a count of one only", () => {
   assert.equal(plural("days", 2), "days");
 });
 
-test("h() preserves spellcheck: false and sets novalidate as an attribute", () => {
+test("h() preserves spellcheck: false and sets novalidate and minlength as attributes", () => {
   const attrs: Record<string, string> = {};
   const fakeEl: Record<string, unknown> = {
     spellcheck: true,
@@ -108,10 +108,17 @@ test("h() preserves spellcheck: false and sets novalidate as an attribute", () =
     addEventListener: () => undefined,
     append: () => undefined,
   };
-  (document as unknown as { createElement: () => unknown }).createElement = () => fakeEl;
-  h("form", { novalidate: true, spellcheck: false, disabled: false });
+  const doc = document as unknown as { createElement: (...a: unknown[]) => unknown };
+  const orig = doc.createElement;
+  doc.createElement = () => fakeEl;
+  try {
+    h("form", { novalidate: true, spellcheck: false, minlength: 8, disabled: false });
+  } finally {
+    doc.createElement = orig;
+  }
   assert.equal(fakeEl.spellcheck, false);
   assert.equal(attrs.novalidate, "");
+  assert.equal(attrs.minlength, "8");
   assert.equal(fakeEl.disabled, undefined);
 });
 

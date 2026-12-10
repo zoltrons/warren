@@ -67,7 +67,7 @@ function serverChip() {
       type: "button",
       class: "btn text small server-link",
       disabled: ui.busy,
-      "aria-label": `${h0}, ${t("changeServer")}`,
+      "aria-label": h0 ? `${h0}, ${t("changeServer")}` : t("changeServer"),
       onclick: () => {
         draft.server = getState()?.serverUrl ?? "";
         ui.editServer = true;

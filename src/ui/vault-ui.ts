@@ -32,7 +32,11 @@ export function iconUrl(uris: string[]): string | undefined {
 const INKS = ["red", "green", "blue", "violet", "aqua", "yellow"] as const;
 const TYPE_ICON: Record<number, IconName> = { 2: "note", 3: "card", 4: "user", 5: "key", 6: "landmark", 7: "card", 8: "globe" };
 
-const firstGrapheme = (name: string) => (Array.from(name.trim())[0] ?? "").toLocaleUpperCase(UI_LOCALE);
+const graphemeSeg = new Intl.Segmenter(UI_LOCALE, { granularity: "grapheme" });
+export const firstGrapheme = (name: string): string => {
+  const first = graphemeSeg.segment(name.trim())[Symbol.iterator]().next().value?.segment ?? "";
+  return first.toLocaleUpperCase(UI_LOCALE);
+};
 
 /** A tinted letter tile; logins with a website get the server's favicon, cards their network's mark. */
 export function tile(name: string, type: number, uris: string[] = [], brand = ""): HTMLElement {
