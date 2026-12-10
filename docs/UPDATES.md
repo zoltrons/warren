@@ -1,7 +1,7 @@
 # Updates from GitHub releases
 
 Every `v*` tag builds a signed `.crx`, a `.zip`, a CycloneDX SBOM (`.sbom.json`) and an **`updates.xml`** (`.github/workflows/release.yml`).
-The tag must be annotated: its message, the version's `CHANGELOG.md` section, becomes the release notes
+The tag must be annotated: its message, the version's `CHANGELOG.md` section, becomes the release notes, titled `Warren X.Y.Z`
 (`git tag -s vX.Y.Z --cleanup=verbatim -F notes.md`; without `verbatim` git drops the `###` headings). It must also
 be **signed** with a key listed in `.github/allowed_signers` (SSH, principal `warren-release`): the `tag-signed` job
 refuses any other tag before anything is built, so write access to the repository alone cannot ship a release. The
