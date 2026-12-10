@@ -31,16 +31,18 @@ export type GeneratorPrefs = { options: Record<string, string | number | boolean
 
 const MAX_NEVER_SAVE = 500;
 const MAX_IDS = 500;
+/** Exposed item ids: past the cap, the cut ones would come back as "new" leaks every week (watch.ts leakNews). */
+const MAX_EXPOSED = 20_000;
 
 const emptyWatch = (): WatchState => ({ leakAt: 0, exposed: [], emergencyAt: 0, seen: [] });
 const empty = (): PrivateData => ({ neverSave: [], blocked: [], lastUsed: {}, opened: {}, generator: { options: {}, email: "", domain: "", wordlist: 0 }, watch: emptyWatch() });
 
 const stamp = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
-const ids = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x: unknown): x is string => typeof x === "string").slice(0, MAX_IDS) : []);
+const ids = (v: unknown, max = MAX_IDS): string[] => (Array.isArray(v) ? v.filter((x: unknown): x is string => typeof x === "string").slice(0, max) : []);
 
 function sanitizeWatch(v: unknown): WatchState {
   const rec = asObject(v);
-  return rec ? { leakAt: stamp(rec.leakAt), exposed: ids(rec.exposed), emergencyAt: stamp(rec.emergencyAt), seen: ids(rec.seen) } : emptyWatch();
+  return rec ? { leakAt: stamp(rec.leakAt), exposed: ids(rec.exposed, MAX_EXPOSED), emergencyAt: stamp(rec.emergencyAt), seen: ids(rec.seen) } : emptyWatch();
 }
 
 /** Generator options are flat: short names, short values, a bounded count. */

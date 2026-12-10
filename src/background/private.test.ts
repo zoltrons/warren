@@ -59,6 +59,11 @@ test("damaged entries are dropped", () => {
   assert.deepEqual(d, { neverSave: ["x"], blocked: [], lastUsed: { a: 1 }, opened: { a: { n: 1, at: 2 } }, generator: { options: { length: 20, type: "passphrase" }, email: "", domain: "", wordlist: 0 }, watch: { leakAt: 0, exposed: ["a"], emergencyAt: 5, seen: [] } });
 });
 
+test("every exposed item is kept, so a large leak is not announced again each week", () => {
+  const exposed = Array.from({ length: 600 }, (_, i) => `id-${i}`);
+  assert.equal(sanitize({ watch: { exposed } }).watch.exposed.length, 600);
+});
+
 test("never-save hosts have one form, whatever the port: settings, save bar and older builds' entries", async () => {
   const { hostOf } = await import("./private.ts");
   const page = "https://nas.example:5001/login";
