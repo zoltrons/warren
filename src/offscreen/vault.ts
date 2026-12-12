@@ -51,6 +51,7 @@ export function loadVault(input: {
   orgKeys: Record<string, string>;
   collections: unknown[];
   orgs: Folder[];
+  sendControls?: typeof store.sendControls;
 }): void {
   const { ciphers: encCiphers, folders: encFolders, sends: encSends, orgKeys, collections: encCollections, orgs } = input;
   if (Object.keys(orgKeys).length) {
@@ -76,6 +77,7 @@ export function loadVault(input: {
   store.sends = new Map(sendEntries.map((x) => [s(x.id), x]));
   store.collections = loadCollections(encCollections);
   store.organizations = orgs;
+  store.sendControls = input.sendControls;
   invalidateCaches();
 }
 

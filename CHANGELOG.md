@@ -19,6 +19,9 @@ All notable changes to Warren. Versions match the `v*` release tags.
 ### Fixed
 
 - A settings refresh keeps the website being typed in Block and Never save until submission or lock.
+- Send edits stop when recipients or password protection changed elsewhere. Creating a Send copies its own
+  link even if another window created a Send at the same time.
+- Files of exactly 25 MiB now fit the upload limit for Sends and attachments.
 - Organization items follow separate delete and restore permissions. If changing collections removes access,
   Warren returns to the vault list and removes the item from the cache.
 

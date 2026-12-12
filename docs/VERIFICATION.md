@@ -6,7 +6,9 @@
   `background/vault-race.test.ts` checks that a revoked cipher leaves storage and the worker even if sync fails.
 - `shared/send-access.test.ts` checks recipient validation, role exemptions, domain boundaries and overlapping
   organization policies. The Send E2E group checks rejection with mail disabled. Its successful email-restricted
-  create, recipient edit and concurrent change use mocked Send endpoints. Delivery of codes is outside this test.
+  create, recipient edit and concurrent change use mocked Send endpoints. A text-only edit also stops after a
+  recipient change. The file Send step creates a second Send outside the popup and checks the copied link
+  by decrypting its file. Delivery of codes is outside this test.
 
 ## 2026-12-12 targeted regression pass
 

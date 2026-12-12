@@ -1,7 +1,27 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseRequest } from "./messages.ts";
-import { allowedRecipients, recipients, sendControls, validRecipients } from "./send-access.ts";
+import { allowedRecipients, recipients, sendAccessChanged, sendControls, validRecipients } from "./send-access.ts";
+import { MAX_UPLOAD_BYTES } from "./constants.ts";
+
+test("a text-only edit must not go to a different audience", () => {
+  const opened = { previousEmails: "a@example.org", hadPassword: false };
+  assert.equal(sendAccessChanged({ AuthType: 0, Emails: opened.previousEmails }, opened), false);
+  assert.ok(sendAccessChanged({ authType: 0, emails: "other@example.org" }, opened));
+  assert.ok(sendAccessChanged({ authType: 2 }, opened));
+  assert.ok(sendAccessChanged({ authType: 2 }, { hadPassword: true }));
+  assert.ok(sendAccessChanged({ authType: 1, password: "hash" }, { hadPassword: false }));
+});
+
+test("Send and attachment uploads count decoded bytes at the shared limit", () => {
+  const prefix = "A".repeat(4 * Math.floor(MAX_UPLOAD_BYTES / 3));
+  for (const request of [{ type: "saveSend", send: { name: "file" } }, { type: "addAttachment", cipherId: "c" }]) {
+    const upload = (data: string) => parseRequest({ ...request, file: { name: "test", data } });
+    upload(prefix);
+    upload(prefix + "AA==");
+    assert.throws(() => upload(prefix + "AAA="), /too large/);
+  }
+});
 
 test("email codes require a bounded list and cannot be combined with password changes", () => {
   const emails = recipients(" One@Example.org , two@example.org,one@example.org ");

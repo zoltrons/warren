@@ -2714,9 +2714,6 @@
   "errNothingToImport": {
     "message": "İçe aktarılacak bir şey yok"
   },
-  "errTheFileIsTooLarge": {
-    "message": "Dosya çok büyük (en çok 25 MB)"
-  },
   "errKdfTooWeak": {
     "message": "Bu hesabın anahtar türetmesi ($p1$) çok zayıf: Warren, PBKDF2 $p2$ yinelemeden ya da Argon2id $p3$ MiB x $p4$ değerinden zayıf yapılmış bir ana parola özetini göndermez. Web kasasında yükselt (Ayarlar → Güvenlik → Anahtarlar, Argon2id önerilir) ve yeniden giriş yap.",
     "placeholders": {

@@ -1,3 +1,6 @@
+// shortcut: file content travels base64 through two message hops. Stream it if bigger files are needed.
+export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
 // Values sent to the server. Vaultwarden gates some behaviour on these, so they track the official
 // browser extension release pinned in upstream.lock ([clients].release), not our own version.
 export const CLIENT_NAME = "browser";

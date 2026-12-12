@@ -2714,9 +2714,6 @@
   "errNothingToImport": {
     "message": "Nothing to import"
   },
-  "errTheFileIsTooLarge": {
-    "message": "The file is too large (max 25 MB)"
-  },
   "errKdfTooWeak": {
     "message": "This account's key derivation ($p1$) is too weak: Warren does not send a hash of your master password made with less than PBKDF2 $p2$ iterations or Argon2id $p3$ MiB x $p4$. Raise it in the web vault (Settings → Security → Keys, Argon2id recommended) and log in again.",
     "placeholders": {

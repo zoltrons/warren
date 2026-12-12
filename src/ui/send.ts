@@ -1,5 +1,5 @@
 // Send screen: the user's sends, create a text or file send, edit or disable one, copy its link, delete it.
-// Talks to the service worker only; the link (with its key fragment) is built there.
+import { MAX_UPLOAD_BYTES } from "../shared/constants.ts";
 import type { SendItem } from "../shared/messages.ts";
 import { ci } from "../shared/validate.ts";
 import { allowedRecipients, recipients, type SendControls, type SendList, validRecipients } from "../shared/send-access.ts";
@@ -11,7 +11,6 @@ import { copy, type Ctx, iconButton, progress, st, str, toast } from "./vault-sh
 export const sendSubScreen = (): boolean => Boolean(sd.draft);
 
 const DELETION_DAYS = [1, 2, 3, 7, 14, 30] as const;
-const MAX_FILE_BYTES = 25 * 1024 * 1024; // keep in sync with MAX_SEND_FILE_BYTES in background/vault.ts
 
 interface Draft {
   /** Set when editing an existing send. */
@@ -129,6 +128,7 @@ async function editSend(ctx: Ctx, item: SendItem) {
   const text = ci(r.data, "text");
   d.text = str(ci(text, "text"));
   d.hidden = ci(text, "hidden") === true;
+  d.originalHasPassword = Boolean(ci(r.data, "password"));
   d.specific = ci(r.data, "authType") === 0;
   if (d.specific) {
     d.emails = str(ci(r.data, "emails"));
@@ -249,7 +249,7 @@ function recipientError(d: Draft, policy?: SendControls): string | undefined {
 function validateDraft(d: Draft): string | undefined {
   if (!d.name.trim()) return t("nameRequired");
   if (!d.id && d.kind === "file" && !d.file) return t("chooseFile");
-  if (d.file && d.kind === "file" && d.file.size > MAX_FILE_BYTES) return t("fileTooLarge");
+  if (d.file && d.kind === "file" && d.file.size > MAX_UPLOAD_BYTES) return t("fileTooLarge");
   return undefined;
 }
 
@@ -263,21 +263,21 @@ async function create(ctx: Ctx, d: Draft) {
   sd.error = undefined;
   ctx.rerender();
   const asked = sessionNow();
+  const request = { send: buildSendBody(d), previousEmails: d.previousEmails, hadPassword: d.originalHasPassword, removePassword: d.removePassword };
   const file = !d.id && d.kind === "file" && d.file ? { name: d.file.name, data: new Uint8Array(await d.file.arrayBuffer()).toBase64() } : undefined;
   // A lock or another account while the file was read: this send was meant for the session before.
   if (asked !== sessionNow()) {
     sd.busy = false;
     return ctx.rerender();
   }
-  const before = new Set((sd.list ?? []).map((s) => s.id));
-  const r = await send<SendList>({ type: "saveSend", send: buildSendBody(d), previousEmails: d.previousEmails, hadPassword: d.originalHasPassword, file, removePassword: d.removePassword });
+  const r = await send<SendList>({ type: "saveSend", ...request, file });
   sd.busy = false;
   if (!r.ok) {
     sd.error = r.error;
     return ctx.rerender();
   }
   Object.assign(sd, { list: r.data.items, controls: r.data.controls, draft: undefined });
-  const created = r.data.items.find((s) => !before.has(s.id));
+  const created = r.data.items.find((s) => s.id === r.data.createdId);
   if (created) await copy(ctx, created.link).catch(() => toast(ctx, t("saved")));
   else toast(ctx, t("saved"));
   ctx.rerender();

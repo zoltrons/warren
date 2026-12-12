@@ -3,7 +3,7 @@
 import { CLEAR_CLIPBOARD_MS, PIN_KDF } from "../shared/constants.ts";
 import { clipboardDigest } from "../shared/digest.ts";
 import { sendAccessChanged, type PreviousAccess, type SendList } from "../shared/send-access.ts";
-import type { BreachResults, CoreRequest, ExportFormat, SendItem, VaultItem, VaultList } from "../shared/messages.ts";
+import type { BreachResults, CoreRequest, ExportFormat, VaultItem, VaultList } from "../shared/messages.ts";
 import { safeKdf } from "./kdf.ts";
 import { revisionDate } from "../transport/auth.ts";
 import {
@@ -51,7 +51,7 @@ export async function requireUnlocked(): Promise<void> {
 /** Into the worker, only while `epoch` holds: after a lock it would land in a new, keyless worker as undecryptable items. */
 const load = (c: VaultCache, epoch: number) =>
   coreCall(
-    { op: "loadVault", ciphers: c.ciphers, folders: c.folders, sends: c.sends ?? [], orgKeys: c.orgKeys, collections: c.collections ?? [], orgs: c.orgs ?? [] },
+    { op: "loadVault", ciphers: c.ciphers, folders: c.folders, sends: c.sends ?? [], orgKeys: c.orgKeys, collections: c.collections ?? [], orgs: c.orgs ?? [], sendControls: c.sendControls },
     () => assertEpoch(epoch),
   );
 
@@ -385,7 +385,6 @@ export async function downloadAttachment(cipherId: string, attachmentId: string)
 }
 
 export async function addAttachment(cipherId: string, file: { name: string; data: string }): Promise<VaultList> {
-  if ((file.data.length * 3) / 4 > MAX_SEND_FILE_BYTES) throw new UserError("invalid", msg("errTheFileIsTooLarge"));
   const epoch = lockEpoch();
   await requireReprompt(cipherId);
   const enc = await coreCall<{ key: string; fileName: string; data: string }>(
@@ -404,14 +403,11 @@ export async function deleteAttachment(cipherId: string, attachmentId: string): 
 // ---------- Send ----------
 
 type Json = Record<string, unknown>;
-// shortcut: file content travels base64 through two message hops (64 MiB limit); stream it if bigger files are needed.
-export const MAX_SEND_FILE_BYTES = 25 * 1024 * 1024;
+
 
 export async function sendList(): Promise<SendList> {
   await ensureLoaded(); // the vault and its sends
-  const base = await requireServer();
-  const entries = await coreCall<(Omit<SendItem, "link"> & { accessId: string; urlKey: string })[]>({ op: "listSends" });
-  return { items: entries.map(({ accessId, urlKey, ...e }) => ({ ...e, link: `${base}/#/send/${accessId}/${urlKey}` })), controls: (await getLocal("vault"))?.sendControls };
+  return coreCall<SendList>({ op: "listSends", base: await requireServer() });
 }
 
 /** After the server took a send change: the cache and the worker follow, best effort (see refreshAfter). */
@@ -429,7 +425,10 @@ async function editSend(conn: { base: string; token: string }, id: string, send:
   const { removePassword } = previous;
   // Its access (password, emails) as the server has it now: a stale cache would send another authType and clear it.
   const current = await apiGetSend(conn.base, conn.token, id);
-  if (sendAccessChanged(current, send, previous)) throw new UserError("invalid", msg("errSendAccessChanged"));
+  if (sendAccessChanged(current, previous)) {
+    if (ci(current, "id") === id) await coreCall({ op: "upsertSend", send: current }, () => assertEpoch(epoch));
+    throw new UserError("invalid", msg("errSendAccessChanged"));
+  }
   assertEpoch(epoch);
   // One worker op takes it and merges the edit: a sync landing in between can't put an older copy back.
   const enc = await coreCall<Json>({ op: "prepareSend", send, current, ...(removePassword ? { open: true } : {}) });
@@ -448,10 +447,9 @@ async function editSend(conn: { base: string; token: string }, id: string, send:
   await cache(saved);
 }
 
-async function createNewSend(conn: { base: string; token: string }, send: Json, file: { name: string; data: string } | undefined, epoch: number): Promise<void> {
+async function createNewSend(conn: { base: string; token: string }, send: Json, file: { name: string; data: string } | undefined, epoch: number): Promise<string> {
   let saved: Json;
   if (file) {
-    if ((file.data.length * 3) / 4 > MAX_SEND_FILE_BYTES) throw new UserError("invalid", msg("errTheFileIsTooLarge"));
     const enc = await coreCall<Json>({ op: "prepareSend", send: { ...send, type: 1, text: undefined, file: { fileName: file.name } } });
     const body = Uint8Array.fromBase64(await coreCall<string>({ op: "encryptSendFile", key: asString(enc.key), data: file.data }));
     assertEpoch(epoch);
@@ -469,6 +467,7 @@ async function createNewSend(conn: { base: string; token: string }, send: Json, 
     saved = await createSend(conn.base, conn.token, enc);
   }
   await cacheSends(epoch, (s) => [...s, saved], { op: "upsertSend", send: saved });
+  return asString(ci(saved, "id"));
 }
 
 /**
@@ -480,9 +479,10 @@ async function createNewSend(conn: { base: string; token: string }, send: Json, 
 export async function saveSend(send: Json, file?: { name: string; data: string }, previous: PreviousAccess = {}): Promise<SendList> {
   const epoch = lockEpoch();
   const conn = await auth();
+  let createdId: string | undefined;
   if (typeof send.id === "string") await editSend(conn, send.id, send, epoch, previous);
-  else await createNewSend(conn, send, file, epoch);
-  return sendList();
+  else createdId = await createNewSend(conn, send, file, epoch);
+  return { ...await sendList(), createdId };
 }
 
 export async function deleteSend(id: string): Promise<SendList> {

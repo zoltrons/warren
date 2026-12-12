@@ -1,14 +1,13 @@
 import type { SendItem } from "./types.ts";
 import { asString, ci } from "./validate.ts";
 
-export type SendList = { items: SendItem[]; controls?: SendControls };
+export type SendList = { items: SendItem[]; controls?: SendControls; createdId?: string };
 export type PreviousAccess = { previousEmails?: string; hadPassword?: boolean; removePassword?: boolean };
 
-// Compare against the fresh GET before replacing a recipient list or removing protection.
-export function sendAccessChanged(current: unknown, edit: Record<string, unknown>, previous: PreviousAccess): boolean {
+// Even a text-only change can expose new content to a different audience.
+export function sendAccessChanged(current: unknown, previous: PreviousAccess): boolean {
   const emails = ci(current, "authType") === 0 ? asString(ci(current, "emails")) : undefined;
-  if (edit.emails) return previous.previousEmails !== emails || previous.hadPassword !== Boolean(ci(current, "password"));
-  return emails !== undefined && Boolean(previous.removePassword || edit.password);
+  return previous.previousEmails !== emails || previous.hadPassword !== Boolean(ci(current, "password"));
 }
 
 export interface SendControls {

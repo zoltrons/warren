@@ -1,5 +1,6 @@
 // Shared in-memory decrypted vault state inside the offscreen crypto worker. Terminated on lock.
 import type { Collection, Folder, VaultList } from "../shared/messages.ts";
+import type { SendControls } from "../shared/send-access.ts";
 import { asObject, asString, normalizeKeys } from "../shared/validate.ts";
 import { loadPsl, type Psl } from "../autofill/match.ts";
 
@@ -20,6 +21,7 @@ export const store = {
   collections: [] as Collection[],
   organizations: [] as Folder[],
   sends: new Map<string, Json>(),
+  sendControls: undefined as SendControls | undefined,
   trash: new Map<string, Json>(),
   archive: new Map<string, Json>(),
   cachedList: undefined as { version: string; value: VaultList } | undefined,

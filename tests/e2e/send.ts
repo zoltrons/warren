@@ -67,6 +67,11 @@ export let reportLink = "";
 await step("Send: password-protected file send; server checks our password hash", async () => {
   await page.getByRole("button", { name: "New Send" }).click();
   await fill("Name", "Report");
+  // Another popup created an earlier-sorting Send after this popup loaded its list.
+  const parallel = await page.evaluate(() => chrome.runtime.sendMessage({
+    type: "saveSend", send: { name: "A parallel Send", text: { text: "other", hidden: false }, disabled: false, deletionDate: new Date(Date.now() + 86400000).toISOString() },
+  }));
+  assert.ok(parallel.ok && parallel.data.createdId);
   await page.getByRole("button", { name: "File", exact: true }).click();
   await page.getByLabel("File", { exact: true }).setInputFiles({ name: "report.txt", mimeType: "text/plain", buffer: Buffer.from("quarterly numbers\n") });
   await fill("Password (optional)", "s3nd-pw");
@@ -130,8 +135,14 @@ await step("Send: email recipients round-trip and a concurrent change stops the 
     await row.click();
     assert.equal(stored.emails, "three@example.org");
     assert.equal(stored.authType, 0);
-    await fill("Recipient emails", "four@example.org");
+    await page.getByLabel("Text", { exact: true }).fill("Only for three");
     stored.emails = "other@example.org";
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("alert").filter({ hasText: "access changed" }).waitFor();
+    assert.equal(writes, 2);
+    const latest = await page.evaluate((id) => chrome.runtime.sendMessage({ type: "getSend", id }), id);
+    assert.equal(latest.data.emails, "other@example.org");
+    await fill("Recipient emails", "four@example.org");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByRole("alert").filter({ hasText: "access changed" }).waitFor();
     assert.equal(writes, 2);

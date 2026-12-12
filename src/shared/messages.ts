@@ -2,7 +2,7 @@
 //   popup --Request--> service worker --CoreRequest--> offscreen document
 import { ALIAS_VENDORS } from "./alias.ts";
 import { validRecipients } from "./send-access.ts";
-import { AUTO_LOCK_CHOICES, CLEAR_CLIPBOARD_CHOICES, EXPORT_FORMATS, URI_MATCH_CHOICES } from "./constants.ts";
+import { AUTO_LOCK_CHOICES, CLEAR_CLIPBOARD_CHOICES, EXPORT_FORMATS, MAX_UPLOAD_BYTES, URI_MATCH_CHOICES } from "./constants.ts";
 import { MAX_BLOCK_PATH, MAX_BUTTONS, MAX_DATA_ATTRS, MAX_FIELDS, MAX_FORM_TEXT, MAX_FORMS, MAX_PAGE_STRING, MAX_USERNAME_CHOICES } from "./page-limits.ts";
 import {
   arr, bool, bounded, capped, type Infer, literal, num, obj, opt, record, refine, str, strRecord, taggedUnion, u32,
@@ -21,7 +21,11 @@ const pageString = opt(capped(MAX_PAGE_STRING));
 const b64u = capped(16 * 1024);
 const rpIdField = capped(253);
 const challengeField = capped(64 * 1024);
-const fileUpload = obj({ name: str, data: str });
+// Padded base64 takes two extra bytes at exactly 25 MiB.
+const fileUpload = refine(obj({ name: str, data: str }), ({ data }) => {
+  const length = data.length - (data.endsWith("=") ? 1 : 0) - (data.endsWith("==") ? 1 : 0);
+  if (Math.floor(length * 3 / 4) > MAX_UPLOAD_BYTES) throw new ValidationError("file.data: too large");
+});
 const aliasVendor = literal(...ALIAS_VENDORS);
 const exportFormat = literal(...EXPORT_FORMATS);
 
@@ -102,13 +106,19 @@ const saveItemSchema = refine(obj({ item: record, collectionIds: opt(collectionI
     throw new ValidationError("collectionIds: a new organization item needs a collection");
 });
 
-const saveSendSchema = refine(obj({ send: record, file: opt(fileUpload), removePassword: opt(bool), previousEmails: opt(str), hadPassword: opt(bool) }), (s) => {
-  if (s.send.emails !== undefined) {
-    if (typeof s.send.emails !== "string" || !validRecipients(s.send.emails)) throw new ValidationError("send.emails: invalid");
-    if (s.send.password !== undefined || s.removePassword) throw new ValidationError("send.emails: conflicting access");
-  }
+const sendFields = obj({ send: record, file: opt(fileUpload), removePassword: opt(bool), previousEmails: opt(str), hadPassword: opt(bool) });
+
+function validateSendAccess({ send, previousEmails, removePassword }: Infer<typeof sendFields>) {
+  if (send.emails !== undefined && (typeof send.emails !== "string" || !validRecipients(send.emails)))
+    throw new ValidationError("send.emails: invalid");
+  if ((previousEmails !== undefined || send.emails !== undefined) && (removePassword || send.password !== undefined))
+    throw new ValidationError("send.emails: conflicting access");
+}
+
+const saveSendSchema = refine(sendFields, (s) => {
+  validateSendAccess(s);
   if (typeof s.send.name !== "string" || !s.send.name.trim()) throw new ValidationError("send.name: required");
-  if (s.send.id !== undefined && (typeof s.send.id !== "string" || s.file !== undefined))
+  if (s.send.id !== undefined && (typeof s.send.id !== "string" || !s.send.id || s.file !== undefined || s.hadPassword === undefined))
     throw new ValidationError("send.id: invalid edit");
 });
 
@@ -253,7 +263,11 @@ const coreRequestSchema = taggedUnion(
     emergencyTakeover: { keyEncrypted: str, password: str, email: str, kdf: kdfParams },
     lock: {},
     vaultLoaded: {},
-    loadVault: { ciphers: arr(unknownValue), folders: arr(unknownValue), sends: arr(unknownValue), orgKeys: strRecord, collections: arr(unknownValue), orgs: arr(obj({ id: str, name: str })) },
+    loadVault: {
+      ciphers: arr(unknownValue), folders: arr(unknownValue), sends: arr(unknownValue), orgKeys: strRecord,
+      collections: arr(unknownValue), orgs: arr(obj({ id: str, name: str })),
+      sendControls: opt(obj({ access: u32, domains: arr(arr(str)), disabled: bool, noHide: bool })),
+    },
     upsertCipher: { cipher: record },
     listVault: {},
     getCipher: { id: str },
@@ -277,7 +291,7 @@ const coreRequestSchema = taggedUnion(
     exportVault: { format: exportFormat, password: opt(str), kdf: opt(kdfParams) },
     prepareImport: { text: str, password: opt(str) },
     encryptAttachment: { cipherId: str, fileName: str, data: str },
-    listSends: {},
+    listSends: { base: str },
     getSend: { id: str },
     prepareSend: { send: record, current: opt(record), open: opt(bool) },
     encryptSendFile: { key: str, data: str },

@@ -1,6 +1,7 @@
 // Import/export, attachments, password/username generator, and Bitwarden Send operations inside the offscreen doc.
 import * as core from "../../dist/wasm/core_wasm.js";
 import type { Folder, KdfParams, SendItem } from "../shared/messages.ts";
+import type { SendList } from "../shared/send-access.ts";
 import { csvToExport, itemsToCsv } from "../shared/csv.ts";
 import { emailAt } from "../shared/url.ts";
 import { asObject as o, asString as s, ci } from "../shared/validate.ts";
@@ -162,12 +163,10 @@ export function encryptAttachment(cipherId: string, fileName: string, data: stri
 
 // ---------- Send ----------
 
-type SendEntry = Omit<SendItem, "link"> & { accessId: string; urlKey: string };
-
-export function listSends(): SendEntry[] {
-  return [...store.sends.values()]
-    .map((x): SendEntry => ({
-      id: s(x.id), type: Number(x.type), name: s(x.name), accessId: s(x.accessId), urlKey: s(x.urlKey),
+export function listSends(base: string): SendList {
+  const items = [...store.sends.values()]
+    .map((x): SendItem => ({
+      id: s(x.id), type: Number(x.type), name: s(x.name), link: `${base}/#/send/${s(x.accessId)}/${s(x.urlKey)}`,
       deletionDate: s(x.deletionDate), hasPassword: Boolean(x.password), disabled: x.disabled === true,
       accessCount: Number(x.accessCount ?? 0),
       ...(x.authType === 0 ? { emailVerified: true } : {}),
@@ -175,6 +174,7 @@ export function listSends(): SendEntry[] {
       ...(x.failed ? { failed: true } : {}),
     }))
     .toSorted(byName);
+  return { items, controls: store.sendControls };
 }
 
 export function sendEdit(cur: Json, send: Json): Json {

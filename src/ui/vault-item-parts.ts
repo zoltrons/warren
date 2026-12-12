@@ -1,5 +1,6 @@
 // Item view building blocks: reprompt, field rows, Large Type, QR, TOTP, vault actions, attachments.
 import { MAX_QR_BYTES } from "../shared/qr.ts";
+import { MAX_UPLOAD_BYTES } from "../shared/constants.ts";
 import type { VaultItem, VaultList } from "../shared/messages.ts";
 import { type Child, h, plural, revealToggle, send, t, when } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
@@ -349,9 +350,6 @@ export function twoTap(ctx: Ctx, run: () => void, key = "item") {
   run();
 }
 
-// Same cap as Send files (MAX_SEND_FILE_BYTES in background/vault.ts).
-export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
-
 export async function download(ctx: Ctx, cipherId: string, attachmentId: string) {
   const r = await send<{ fileName: string; data: string }>({ type: "downloadAttachment", cipherId, attachmentId });
   if (!r.ok) return ((st.error = r.error), ctx.rerender());
@@ -371,7 +369,7 @@ export function safeFileName(name: string): string {
 
 export async function upload(ctx: Ctx, cipherId: string, file: File | undefined) {
   if (!file) return;
-  if (file.size > MAX_ATTACHMENT_BYTES) return ((st.error = t("fileTooLarge")), ctx.rerender());
+  if (file.size > MAX_UPLOAD_BYTES) return ((st.error = t("fileTooLarge")), ctx.rerender());
   const data = new Uint8Array(await file.arrayBuffer()).toBase64();
   await vaultAction(ctx, { type: "addAttachment", cipherId, file: { name: file.name, data } }, "saved", false);
 }

@@ -278,9 +278,9 @@ the e2e `vectors` group (registration, login, list, edit) on every server that c
   1 password, 2 none; a missing one is a 422) and apply it on every save: `2` drops a stored password, `1` without a
   stored or a new password is refused. Warren sends it (`withAuthType`, offscreen `io.ts`). Selecting email codes
   sends a comma-separated `emails` list with 0 and replaces a previous password. A typed password uses 1.
-  An edit preserves unchanged access and rejects recipient edits if the recipient list changed remotely. It
-  first reads the send (`GET /api/sends/<id>`), so access another client set since the last sync is kept; one set
-  between that read and the save is lost (the server has no revision check for sends). Older servers
+  An edit first reads the Send (`GET /api/sends/<id>`). A change to the recipient list or password presence
+  since the editor opened stops the save, even for a text-only edit. The server has no Send revision check,
+  so access can still change between the read and write. Older servers
   ignore the field. Vaultwarden 1.37.5 rejects `emails`, as does main with mail disabled. Warren surfaces
   the refusal and never retries as an open link.
 * My Items (#7776): a collection with `type: 1` is the user's own default collection of the organization. Warren lists it first under the label "My Items", like the official apps; the server refuses
