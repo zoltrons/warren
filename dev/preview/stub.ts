@@ -205,10 +205,10 @@ function respond(req: Request): Response<unknown> {
     case "sendList":
       return {
         ok: true,
-        data: [
+        data: { items: [
           { id: "s1", type: 0, name: "Wifi for guests", link: "https://vault.example.com/#/send/s1/key", deletionDate: "2026-11-05T12:00:00.000Z", hasPassword: true, disabled: false, accessCount: 2 },
           { id: "s2", type: 1, name: "Report Q3.pdf", link: "https://vault.example.com/#/send/s2/key", deletionDate: "2026-10-31T12:00:00.000Z", hasPassword: false, disabled: true, accessCount: 0 },
-        ],
+        ] },
       };
     case "passkeyPrompt":
       if (scene === "passkeyCreate")

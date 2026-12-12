@@ -86,7 +86,7 @@ function syncOrgDraft(id: string, item: Record<string, unknown> | undefined) {
     Object.assign(orgDraft, { id, orgId: current || (writableOrgs()[0]?.id ?? ""), ids: [...currentIds] });
   }
   const moving = !current;
-  // Collections the user cannot change stay as they are (the server keeps them only if sent).
+  // Older servers need the unchanged read-only collections in the request.
   const fixed = moving ? 0 : orgDraft.ids.filter((c) => !writableCollections(current).some((x) => x.id === c)).length;
   return { moving, currentIds, fixed };
 }

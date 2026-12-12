@@ -21,7 +21,7 @@ let offscreen = true;
 /** Worker ops as they arrive; ops the test holds back (until the promise settles) or answers differently. */
 const ops: string[] = [];
 /** The last request of each op, as the worker got it. */
-const lastReq: Record<string, { input?: Record<string, unknown> }> = {};
+const lastReq: Record<string, { input?: Record<string, unknown>; ciphers?: unknown[] }> = {};
 const hold: Record<string, Promise<unknown>> = {};
 const reply: Record<string, unknown> = {};
 /** Ops the worker refuses. */
@@ -221,6 +221,23 @@ async function opArrived(op: string) {
   for (let i = 0; i < 200 && !ops.includes(op); i++) await new Promise((r) => setTimeout(r, 5));
 }
 const cache = (revision: number) => ({ revision, ciphers: [], folders: [], sends: [], orgKeys: {}, collections: [], orgs: [] });
+
+test("collections_v2 revocation drops the cipher from disk and the worker even if the refresh fails", async () => {
+  const { setCollections } = await import("./vault.ts");
+  const keep = { id: "keep" };
+  local.vault = { ...cache(5), ciphers: [keep, { Id: "item-1" }] };
+  reply.listVault = { items: [], folders: [], archive: [], trash: [] };
+  try {
+    const result = setCollections("item-1", ["other"]);
+    await answer("/api/ciphers/item-1/collections_v2", { Unavailable: true, Cipher: null });
+    await answer("/api/accounts/revision-date", new Error("offline"));
+    assert.equal((await result).collectionUnavailable, true);
+    assert.deepEqual(local.vault, { ...cache(0), ciphers: [keep] });
+    assert.deepEqual(lastReq.loadVault?.ciphers, [keep]);
+  } finally {
+    delete reply.listVault;
+  }
+});
 
 test("a sync a lock overtook while the server answered writes no cache", async () => {
   local.vault = cache(5);

@@ -7,7 +7,9 @@ const syncResponse = obj({
   folders: arr(unknownValue),
   sends: opt(arr(unknownValue)),
   collections: opt(arr(unknownValue)),
-  profile: obj({ organizations: opt(arr(obj({ id: str, key: opt(str), name: opt(str) }))) }),
+  policies: opt(arr(unknownValue)),
+  policiesNew: opt(arr(unknownValue)),
+  profile: obj({ organizations: opt(arr(obj({ id: str, key: opt(str), name: opt(str), type: opt(u32) }))) }),
   // The account's current KDF (null without a master password); older servers leave it out.
   userDecryption: opt(obj({
     masterPasswordUnlock: opt(obj({ kdf: obj({ kdfType: literal(0, 1), iterations: u32, memory: opt(u32), parallelism: opt(u32) }) })),
@@ -37,8 +39,9 @@ export async function shareCipher(base: string, token: string, id: string, ciphe
   await call(base, "PUT", cipherPath(id, "/share"), { token, json: { cipher, collectionIds } });
 }
 
-export async function setCipherCollections(base: string, token: string, id: string, collectionIds: string[]): Promise<void> {
-  await call(base, "PUT", cipherPath(id, "/collections_v2"), { token, json: { collectionIds } });
+export async function setCipherCollections(base: string, token: string, id: string, collectionIds: string[]): Promise<boolean> {
+  const response = await call(base, "PUT", cipherPath(id, "/collections_v2"), { token, json: { collectionIds } });
+  return ci(response, "unavailable") === true;
 }
 
 export async function restoreCipher(base: string, token: string, id: string): Promise<void> {

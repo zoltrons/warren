@@ -2,6 +2,7 @@
 // Decryption happens in the offscreen worker; the SW only moves encrypted JSON around.
 import { CLEAR_CLIPBOARD_MS, PIN_KDF } from "../shared/constants.ts";
 import { clipboardDigest } from "../shared/digest.ts";
+import { sendAccessChanged, type PreviousAccess, type SendList } from "../shared/send-access.ts";
 import type { BreachResults, CoreRequest, ExportFormat, SendItem, VaultItem, VaultList } from "../shared/messages.ts";
 import { safeKdf } from "./kdf.ts";
 import { revisionDate } from "../transport/auth.ts";
@@ -37,7 +38,7 @@ import { coreAlive, coreCall, coreCalls, coreGeneration, coreInflight } from "./
 import { assertEpoch, lockEpoch, ownerEpoch } from "./lock.ts";
 import { readPrivate, updatePrivate } from "./private.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
-import { getLocal, getSession, getSettings, setLocal, updateSession, type VaultCache } from "./store.ts";
+import { getLocal, getSession, getSettings, setLocal, updateSession, vaultCache, type VaultCache } from "./store.ts";
 
 export const CLIPBOARD_ALARM = "clipboard";
 
@@ -102,10 +103,8 @@ export async function sync(force: boolean): Promise<boolean> {
   }
   const r = await fullSync(base, token);
   await endIfKdfChanged(owner, r.userDecryption?.masterPasswordUnlock?.kdf);
-  const orgKeys = Object.fromEntries((r.profile.organizations ?? []).flatMap((o) => (o.key ? [[o.id, o.key]] : [])));
   // shortcut: whole vault in one storage.local key (no quota: unlimitedStorage); move to IndexedDB if one set() of it gets slow.
-  const orgs = (r.profile.organizations ?? []).map((o) => ({ id: o.id, name: o.name ?? "" }));
-  const next: VaultCache = { revision, ciphers: r.ciphers, folders: r.folders, sends: r.sends ?? [], orgKeys, collections: r.collections ?? [], orgs };
+  const next = vaultCache(r, revision);
   const again = await commit(epoch, async () => {
     // A change of ours was answered while this was out, and this answer may predate it: ask again, never undo it.
     if (changes !== seen) return true;
@@ -163,10 +162,11 @@ export async function list(): Promise<VaultList> {
   return { ...l, syncedAt: await getLocal("syncedAt"), opened: await readPrivate().then((d) => d.opened, () => ({})) };
 }
 
-async function requireReprompt(id: string): Promise<void> {
+async function requireReprompt(id: string, permission?: "canDelete" | "canRestore"): Promise<void> {
   const epoch = lockEpoch();
   const item = await coreCall<VaultItem>({ op: "cipherSummary", id }, () => assertEpoch(epoch));
   assertEpoch(epoch);
+  if (permission && item[permission] === false) throw new UserError("invalid", msg("readOnlyItem"));
   if (repromptPending(item)) throw new UserError("reprompt", REPROMPT_MESSAGE);
 }
 
@@ -195,7 +195,19 @@ export async function moveToOrg(id: string, organizationId: string, collectionId
 export async function setCollections(id: string, collectionIds: string[]): Promise<VaultList> {
   const epoch = lockEpoch();
   await requireReprompt(id);
-  return thenSync((b, t) => setCipherCollections(b, t, id, collectionIds), epoch);
+  const { base, token } = await auth();
+  assertEpoch(epoch);
+  const unavailable = await setCipherCollections(base, token, id, collectionIds);
+  changes++;
+  // Drop revoked access even when the following sync cannot reach the server.
+  if (unavailable) await commit(epoch, async (cache) => {
+    if (!cache) return;
+    const next = { ...cache, revision: 0, ciphers: cache.ciphers.filter((c) => ci(c, "id") !== id) };
+    await setLocal("vault", next);
+    await load(next, epoch);
+  });
+  await refreshAfter(sync(true));
+  return unavailable ? { ...await list(), collectionUnavailable: true } : list();
 }
 
 /**
@@ -243,21 +255,18 @@ async function thenSync(change: (base: string, token: string) => Promise<void>, 
   return list();
 }
 
-export async function trash(id: string): Promise<VaultList> {
+async function changeTrash(id: string, change: typeof trashCipher, permission: "canDelete" | "canRestore") {
   const epoch = lockEpoch();
-  await requireReprompt(id);
-  return thenSync((b, t) => trashCipher(b, t, id), epoch);
+  await requireReprompt(id, permission);
+  return thenSync((b, t) => change(b, t, id), epoch);
 }
-export const restore = (id: string) => thenSync((b, t) => restoreCipher(b, t, id));
+export const trash = (id: string) => changeTrash(id, trashCipher, "canDelete");
+export const restore = (id: string) => changeTrash(id, restoreCipher, "canRestore");
+export const purge = (id: string) => changeTrash(id, purgeCipher, "canDelete");
 export async function archive(id: string, archived: boolean): Promise<VaultList> {
   const epoch = lockEpoch();
   await requireReprompt(id);
   return thenSync((b, t) => archiveCipher(b, t, id, archived), epoch);
-}
-export async function purge(id: string): Promise<VaultList> {
-  const epoch = lockEpoch();
-  await requireReprompt(id);
-  return thenSync((b, t) => purgeCipher(b, t, id), epoch);
 }
 export const deleteFolder = (id: string) => thenSync((b, t) => apiDeleteFolder(b, t, id));
 
@@ -398,11 +407,11 @@ type Json = Record<string, unknown>;
 // shortcut: file content travels base64 through two message hops (64 MiB limit); stream it if bigger files are needed.
 export const MAX_SEND_FILE_BYTES = 25 * 1024 * 1024;
 
-export async function sendList(): Promise<SendItem[]> {
+export async function sendList(): Promise<SendList> {
   await ensureLoaded(); // the vault and its sends
   const base = await requireServer();
   const entries = await coreCall<(Omit<SendItem, "link"> & { accessId: string; urlKey: string })[]>({ op: "listSends" });
-  return entries.map(({ accessId, urlKey, ...e }) => ({ ...e, link: `${base}/#/send/${accessId}/${urlKey}` }));
+  return { items: entries.map(({ accessId, urlKey, ...e }) => ({ ...e, link: `${base}/#/send/${accessId}/${urlKey}` })), controls: (await getLocal("vault"))?.sendControls };
 }
 
 /** After the server took a send change: the cache and the worker follow, best effort (see refreshAfter). */
@@ -416,12 +425,11 @@ function cacheSends(epoch: number, update: (sends: unknown[]) => unknown[], work
   );
 }
 
-async function editSend(conn: { base: string; token: string }, id: string, send: Json, removePassword: boolean, epoch: number): Promise<void> {
+async function editSend(conn: { base: string; token: string }, id: string, send: Json, epoch: number, previous: PreviousAccess): Promise<void> {
+  const { removePassword } = previous;
   // Its access (password, emails) as the server has it now: a stale cache would send another authType and clear it.
   const current = await apiGetSend(conn.base, conn.token, id);
-  // Another app switched it to email codes: a password (new or removed) would drop the recipient list.
-  if (ci(current, "authType") === 0 && (removePassword || asString(ci(send, "password"))))
-    throw new UserError("invalid", msg("errSendAccessChanged"));
+  if (sendAccessChanged(current, send, previous)) throw new UserError("invalid", msg("errSendAccessChanged"));
   assertEpoch(epoch);
   // One worker op takes it and merges the edit: a sync landing in between can't put an older copy back.
   const enc = await coreCall<Json>({ op: "prepareSend", send, current, ...(removePassword ? { open: true } : {}) });
@@ -469,15 +477,15 @@ async function createNewSend(conn: { base: string; token: string }, send: Json, 
  * Vaultwarden applies; an older one (1.37.5 also answers with authType but ignores it on a write) keeps the password,
  * so its remove-password route follows. The edit goes first: a send being disabled is never open in between.
  */
-export async function saveSend(send: Json, file?: { name: string; data: string }, removePassword = false): Promise<SendItem[]> {
+export async function saveSend(send: Json, file?: { name: string; data: string }, previous: PreviousAccess = {}): Promise<SendList> {
   const epoch = lockEpoch();
   const conn = await auth();
-  if (typeof send.id === "string") await editSend(conn, send.id, send, removePassword, epoch);
+  if (typeof send.id === "string") await editSend(conn, send.id, send, epoch, previous);
   else await createNewSend(conn, send, file, epoch);
   return sendList();
 }
 
-export async function deleteSend(id: string): Promise<SendItem[]> {
+export async function deleteSend(id: string): Promise<SendList> {
   const epoch = lockEpoch();
   const { base, token } = await auth();
   assertEpoch(epoch);

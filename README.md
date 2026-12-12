@@ -75,7 +75,7 @@ Rendered from the popup with a stubbed worker (`node dev/preview/build.mjs && no
 - TOTP codes with the next code shown, QR code and large type views, data-breach check, typing practice for a
   new password.
 - Password, passphrase, username and identity generators (identities by country), generator history, email
-  aliases, Send (text and files, with edit and disable).
+  aliases, Send (text and files, with edit, disable and email verification on servers that support it).
 
 **Sign-in and locking**
 - Master password, PIN or biometrics (WebAuthn PRF); auto-lock or log out on a timeout, on system lock and on

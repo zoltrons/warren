@@ -203,6 +203,53 @@ await step("organizations: create in a collection, move a personal item in, chan
   await back();
 });
 
+async function readOnlyNote(name: string, manage: boolean) {
+  const owner = await register(manage ? "manageowner" : "readonlyowner", [0, 600000, 0, 0]);
+  const o = await createOrg(owner, name, "Reference");
+  await addOrgMember(o, vaultUser, { readOnly: true, hidePasswords: false, manage });
+  const { id } = (await call(BASE, "POST", "/api/ciphers/create", {
+    token: o.token,
+    json: { cipher: { type: 2, name: o.enc(name), notes: null, secureNote: { type: 0 }, organizationId: o.orgId, encryptedFor: o.userId }, collectionIds: [o.collId] },
+  })) as { id: string };
+  await page.getByRole("button", { name: "Sync now" }).click();
+  await rows().filter({ hasText: name }).click();
+  await page.getByRole("heading", { name, exact: true }).waitFor();
+  return id;
+}
+
+await step("a read-only collection member cannot trash the organization's note", async () => {
+  const id = await readOnlyNote("Reference note", false);
+  await page.getByText("You only have view access to this item.").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Move to trash" }).count(), 0);
+  const denied = await page.evaluate((id) => chrome.runtime.sendMessage({ type: "deleteItem", id }), id);
+  assert.equal(denied.ok, false);
+  assert.equal(denied.code, "invalid");
+  await back();
+});
+
+await step("a collection manager can trash and restore a read-only note when the server grants it", async () => {
+  const id = await readOnlyNote("Managed note", true);
+  const got = await page.evaluate((id) => chrome.runtime.sendMessage({ type: "getItem", id }), id);
+  assert.ok(got.ok);
+  const trash = page.getByRole("button", { name: "Move to trash" });
+  if (!got.data.permissions?.delete) {
+    // Before #8075 a read-only manager cannot delete either.
+    assert.equal(await trash.count(), 0);
+    return back();
+  }
+  assert.equal(got.data.edit, false);
+  assert.equal(await page.getByRole("button", { name: "Edit", exact: true }).count(), 0);
+  await trash.click();
+  await page.getByRole("status").filter({ hasText: "Moved to trash" }).waitFor();
+  assert.equal(await rows().filter({ hasText: "Managed note" }).count(), 0);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.getByRole("status").filter({ hasText: "Restored" }).waitFor();
+  const session = await apiSession(vaultUser);
+  const restored = (await session.orgCiphers()).find((c) => c.id === id);
+  session.done();
+  assert.ok(restored && !restored.deletedDate);
+});
+
 await step("hide passwords: a member fills but never sees or changes a hidden password", async () => {
   const owner = await register("orgowner", [0, 600000, 0, 0]);
   const o = await createOrg(owner, "Team Beta", "Ops");

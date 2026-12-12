@@ -13,10 +13,14 @@ All notable changes to Warren. Versions match the `v*` release tags.
 ### Added
 
 - Settings → Security offers a manual fill preset with exact URL matching and automatic actions turned off.
+- On servers with Send email codes, you can choose recipients for text and file Sends and edit the list later.
+  Warren checks addresses against your organizations' allowed domains.
 
 ### Fixed
 
 - A settings refresh keeps the website being typed in Block and Never save until submission or lock.
+- Organization items follow separate delete and restore permissions. If changing collections removes access,
+  Warren returns to the vault list and removes the item from the cache.
 
 ## 0.1.4 — 2026-12-10
 

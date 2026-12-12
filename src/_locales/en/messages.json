@@ -381,6 +381,9 @@
   "edit": {
     "message": "Edit"
   },
+  "cannotEditItem": {
+    "message": "You can delete this item but cannot edit it."
+  },
   "readOnlyItem": {
     "message": "You only have view access to this item."
   },
@@ -2980,6 +2983,50 @@
   },
   "errPasskeyServerChanged": {
     "message": "The server changed while the passkey was asked: try again."
+  },
+  "collectionUnavailable": {
+    "message": "Collections saved. You no longer have access to this item."
+  },
+  "sendEmailProtected": {
+    "message": "Email verification"
+  },
+  "sendSpecific": {
+    "message": "Require email verification"
+  },
+  "sendRecipients": {
+    "message": "Recipient emails"
+  },
+  "sendRecipientHint": {
+    "message": "Separate addresses with commas. Only these recipients can get a verification code. Your server must support email codes."
+  },
+  "sendReplacePassword": {
+    "message": "Saving replaces the current password with email verification. Separate addresses with commas."
+  },
+  "sendAllowedDomains": {
+    "message": "Allowed domains: $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "sendDomainDenied": {
+    "message": "Each recipient must match every organization's allowed domains."
+  },
+  "sendInvalidRecipients": {
+    "message": "Enter valid email addresses separated by commas."
+  },
+  "sendRequireRecipients": {
+    "message": "Your organization requires email verification for specific recipients."
+  },
+  "sendRequirePassword": {
+    "message": "Your organization requires a Send password."
+  },
+  "sendDisabledPolicy": {
+    "message": "Your organization only allows deleting Sends."
+  },
+  "sendShowEmail": {
+    "message": "Your organization requires you to show your email address."
   },
   "errSendAccessChanged": {
     "message": "This send's access changed in another app: reopen it and try again."

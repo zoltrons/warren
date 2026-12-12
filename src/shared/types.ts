@@ -66,6 +66,7 @@ export type State =
 export interface VaultItem {
   id: string; type: number; name: string; sub: string; uris: string[]; folderId?: string;
   favorite: boolean; readOnly: boolean; hasTotp: boolean; noPassword?: boolean; hasPasskey?: boolean;
+  canDelete?: boolean; canRestore?: boolean;
   reused?: number; weak?: boolean; hidesPassword?: boolean; reprompt?: boolean;
   autofillOnPageLoad?: boolean; revisionDate?: number; creationDate?: number; brand?: string;
   /** When the login password last changed (unset: never since the item was created). */
@@ -90,12 +91,13 @@ export interface SecurityReport { reused: string[]; weak: string[]; insecure: st
 export interface VaultList {
   items: VaultItem[]; folders: Folder[]; trash: VaultItem[]; archive: VaultItem[];
   organizations?: Folder[]; collections?: Collection[]; syncedAt?: number;
+  collectionUnavailable?: true;
   opened?: Record<string, { n: number; at: number }>;
 }
 export interface HistoryEntry { date: number; value: string; }
 export interface PasskeyCandidate { itemId: string; name: string; userName: string; credentialId: string; replaces?: boolean; }
 export interface PasskeyPrompt { kind: "create" | "get"; origin: string; rpId: string; rpName?: string; userName?: string; candidates: PasskeyCandidate[]; others?: number; }
-export interface SendItem { id: string; type: number; name: string; link: string; deletionDate: string; hasPassword: boolean; disabled: boolean; accessCount: number; maxAccessCount?: number; failed?: boolean; }
+export interface SendItem { id: string; type: number; name: string; link: string; deletionDate: string; hasPassword: boolean; emailVerified?: true; disabled: boolean; accessCount: number; maxAccessCount?: number; failed?: boolean; }
 
 export type ErrorCode =
   | "invalid" | "network" | "alias" | "badServer" | "badCredentials" | "badTwoFactor" | "wrongPassword"

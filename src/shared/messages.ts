@@ -1,6 +1,7 @@
 // Schema-first typed message bus. Every message crossing a context boundary is defined once and validated on receipt.
 //   popup --Request--> service worker --CoreRequest--> offscreen document
 import { ALIAS_VENDORS } from "./alias.ts";
+import { validRecipients } from "./send-access.ts";
 import { AUTO_LOCK_CHOICES, CLEAR_CLIPBOARD_CHOICES, EXPORT_FORMATS, URI_MATCH_CHOICES } from "./constants.ts";
 import { MAX_BLOCK_PATH, MAX_BUTTONS, MAX_DATA_ATTRS, MAX_FIELDS, MAX_FORM_TEXT, MAX_FORMS, MAX_PAGE_STRING, MAX_USERNAME_CHOICES } from "./page-limits.ts";
 import {
@@ -101,7 +102,11 @@ const saveItemSchema = refine(obj({ item: record, collectionIds: opt(collectionI
     throw new ValidationError("collectionIds: a new organization item needs a collection");
 });
 
-const saveSendSchema = refine(obj({ send: record, file: opt(fileUpload), removePassword: opt(bool) }), (s) => {
+const saveSendSchema = refine(obj({ send: record, file: opt(fileUpload), removePassword: opt(bool), previousEmails: opt(str), hadPassword: opt(bool) }), (s) => {
+  if (s.send.emails !== undefined) {
+    if (typeof s.send.emails !== "string" || !validRecipients(s.send.emails)) throw new ValidationError("send.emails: invalid");
+    if (s.send.password !== undefined || s.removePassword) throw new ValidationError("send.emails: conflicting access");
+  }
   if (typeof s.send.name !== "string" || !s.send.name.trim()) throw new ValidationError("send.name: required");
   if (s.send.id !== undefined && (typeof s.send.id !== "string" || s.file !== undefined))
     throw new ValidationError("send.id: invalid edit");

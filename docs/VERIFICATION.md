@@ -1,5 +1,13 @@
 # Security verification
 
+## 2026-12-13 collection and Send access
+
+- `offscreen/vault.test.ts` covers independent delete and restore grants and the legacy fallback.
+  `background/vault-race.test.ts` checks that a revoked cipher leaves storage and the worker even if sync fails.
+- `shared/send-access.test.ts` checks recipient validation, role exemptions, domain boundaries and overlapping
+  organization policies. The Send E2E group checks rejection with mail disabled. Its successful email-restricted
+  create, recipient edit and concurrent change use mocked Send endpoints. Delivery of codes is outside this test.
+
 ## 2026-12-12 targeted regression pass
 
 Working tree based on `7c3cd08` (0.1.4), Node 24.24.0, Helium 159.0.8154.58,

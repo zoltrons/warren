@@ -22,6 +22,7 @@ import {
   repromptView,
   statusBanner,
   totpRow,
+  trashActions,
   twoTap,
   upload,
   vaultAction,
@@ -291,10 +292,9 @@ function orgActionRow(ctx: Ctx, id: string, item: Json, editable: boolean): Chil
   return null;
 }
 
-function itemFooterActions(ctx: Ctx, id: string, item: Json, flags: { inTrash: boolean; inArchive: boolean; editable: boolean; canArchive: boolean }): Child {
-  const { inTrash, inArchive, editable, canArchive } = flags;
-  const confirm = st.confirmDelete > 0 && st.armed === "item";
-  const rows: Child[] = [orgActionRow(ctx, id, item, editable && !inTrash)];
+function itemFooterActions(ctx: Ctx, id: string, item: Json, flags: ReturnType<typeof itemMeta>): Child {
+  const { inTrash, inArchive, editable, canArchive, summary } = flags;
+  const rows: Child[] = [orgActionRow(ctx, id, item, editable)];
   if (canArchive) {
     rows.push(
       inArchive
@@ -302,18 +302,12 @@ function itemFooterActions(ctx: Ctx, id: string, item: Json, flags: { inTrash: b
         : actionRow("archive", t("archive"), () => void vaultAction(ctx, { type: "archiveItem", id }, "archived", true, () => void vaultAction(ctx, { type: "unarchiveItem", id }, "unarchived", false))),
     );
   }
-  if (inTrash) {
-    rows.push(
-      actionRow("refresh", t("restore"), () => void vaultAction(ctx, { type: "restoreItem", id }, "restored")),
-      actionRow("trash", t(confirm ? "confirmPurge" : "deleteForever"), () => twoTap(ctx, () => void vaultAction(ctx, { type: "purgeItem", id }, "deleted")), true),
-    );
-  } else if (editable) {
+  if (editable) {
     rows.push(
       actionRow("copy", t("clone"), () => startEdit(ctx, { ...structuredClone(item), id: undefined, attachments: null, name: `${str(item.name)} ${t("copySuffix")}`, passwordHistory: null }, {}, true)),
-      // One click: the notice's Undo is the safety net (a second click on top of it was only friction).
-      actionRow("trash", t("moveToTrash"), () => void vaultAction(ctx, { type: "deleteItem", id }, "movedToTrash", true, () => void vaultAction(ctx, { type: "restoreItem", id }, "restored", false)), true),
     );
   }
+  rows.push(...trashActions(ctx, id, inTrash, summary));
   const present = rows.filter(Boolean);
   return present.length ? h("div", { class: "group" }, ...present) : null;
 }

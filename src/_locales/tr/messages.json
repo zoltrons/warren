@@ -381,6 +381,9 @@
   "edit": {
     "message": "Düzenle"
   },
+  "cannotEditItem": {
+    "message": "Bu öğeyi silebilirsin ancak düzenleyemezsin."
+  },
   "readOnlyItem": {
     "message": "Bu öğeyi yalnızca görüntüleyebilirsin."
   },
@@ -2979,6 +2982,50 @@
   },
   "errPasskeyServerChanged": {
     "message": "Passkey sorulurken sunucu değişti: yeniden deneyin."
+  },
+  "collectionUnavailable": {
+    "message": "Koleksiyonlar kaydedildi. Artık bu kayda erişiminiz yok."
+  },
+  "sendEmailProtected": {
+    "message": "E-posta doğrulaması"
+  },
+  "sendSpecific": {
+    "message": "E-posta doğrulaması iste"
+  },
+  "sendRecipients": {
+    "message": "Alıcı e-posta adresleri"
+  },
+  "sendRecipientHint": {
+    "message": "Adresleri virgülle ayırın. Yalnızca bu alıcılar doğrulama kodu alabilir. Sunucunuz e-posta kodlarını desteklemelidir."
+  },
+  "sendReplacePassword": {
+    "message": "Kaydettiğinizde mevcut parola yerine e-posta doğrulaması kullanılacak. Adresleri virgülle ayırın."
+  },
+  "sendAllowedDomains": {
+    "message": "İzin verilen alan adları: $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "sendDomainDenied": {
+    "message": "Her alıcının alan adına tüm kuruluşlar izin vermelidir."
+  },
+  "sendInvalidRecipients": {
+    "message": "Geçerli e-posta adreslerini virgülle ayırarak girin."
+  },
+  "sendRequireRecipients": {
+    "message": "Kuruluşunuz belirli alıcılar için e-posta doğrulaması istiyor."
+  },
+  "sendRequirePassword": {
+    "message": "Kuruluşunuz Send için parola istiyor."
+  },
+  "sendDisabledPolicy": {
+    "message": "Kuruluşunuz yalnızca Send silmenize izin veriyor."
+  },
+  "sendShowEmail": {
+    "message": "Kuruluşunuz e-posta adresinizi göstermenizi istiyor."
   },
   "errSendAccessChanged": {
     "message": "Bu Send'in erişimi başka bir uygulamada değişti: yeniden açıp tekrar deneyin."

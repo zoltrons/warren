@@ -5,6 +5,8 @@
 //   session (memory): unlock flag, access token, pending 2FA login, in-app notices. Cleared on browser restart.
 import { CLEAR_CLIPBOARD_MS } from "../shared/constants.ts";
 import { DEFAULT_SETTINGS } from "../shared/settings.ts";
+import { sendControls, type SendControls } from "../shared/send-access.ts";
+import type { fullSync } from "../transport/vault.ts";
 import type { HistoryEntry, KdfParams, Notice, Settings, TwoFactorChallenge } from "../shared/messages.ts";
 import type { InlineContext, PendingSave } from "./inline.ts";
 import type { PickedField } from "./picker.ts";
@@ -149,6 +151,17 @@ export interface VaultCache {
   /** Absent in caches written before collections were shown. */
   collections?: unknown[];
   orgs?: { id: string; name: string }[];
+  sendControls?: SendControls;
+}
+
+export function vaultCache(r: Awaited<ReturnType<typeof fullSync>>, revision: number): VaultCache {
+  const memberships = r.profile.organizations ?? [];
+  const orgKeys = Object.fromEntries(memberships.flatMap((o) => (o.key ? [[o.id, o.key]] : [])));
+  const orgs = memberships.map((o) => ({ id: o.id, name: o.name ?? "" }));
+  const next: VaultCache = { revision, ciphers: r.ciphers, folders: r.folders, sends: r.sends ?? [], orgKeys, collections: r.collections ?? [], orgs };
+  const policies = r.policiesNew ?? r.policies;
+  if (policies?.length) next.sendControls = sendControls(policies, memberships);
+  return next;
 }
 
 type StoredSettings = Partial<Omit<Settings, "neverSave" | "blocked" | "clearClipboardDelay">> & {

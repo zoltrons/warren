@@ -262,16 +262,27 @@ the e2e `vectors` group (registration, login, list, edit) on every server that c
   served without a token. Warren never reads it: it downloads through `GET /api/ciphers/<id>/attachment/<attId>`,
   which returns a signed URL.
 
-## Vaultwarden main after 1.37.5-baff1cab (reviewed up to 1139c2c3, 2026-12-09)
+## Vaultwarden main after 1.37.5-baff1cab (reviewed up to 37b3da1b, 2026-12-13)
+
+* Collection permissions (#8075). Warren reads `permissions.delete` for trash and permanent deletion and
+  `permissions.restore` for restoring, falling back independently to `edit` when absent. A read-only manager
+  can have both grants. The server resolves overlapping assignments and still supplies `viewPassword`.
+  A successful `PUT /api/ciphers/<id>/collections_v2` can return `unavailable: true` with a null cipher.
+  Warren removes the cached item before refreshing and returns to the list.
+* Send controls (#8043). Warren reads enabled policies from `policiesNew` or `policies` at sync, excluding owners
+  and admins. Policy 21 uses `whoCanAccess` 0 for any, 1 for password and 2 for specific people. The strongest
+  requirement wins. Each recipient must match a domain or subdomain in every applicable `allowedDomains` list.
+  The server enforces the current policies on save, including Send type and lifetime limits.
 
 * Sends (#7363): `POST /api/sends`, `/api/sends/file/v2` and `PUT /api/sends/<id>` require `authType` (0 email codes,
   1 password, 2 none; a missing one is a 422) and apply it on every save: `2` drops a stored password, `1` without a
-  stored or a new password is refused. Warren sends it (`withAuthType`, offscreen `vault.ts`): a typed password is 1,
-  an edit keeps a stored password (1) or an email-verified send's `emails` list (0), anything else is 2. An edit
+  stored or a new password is refused. Warren sends it (`withAuthType`, offscreen `io.ts`). Selecting email codes
+  sends a comma-separated `emails` list with 0 and replaces a previous password. A typed password uses 1.
+  An edit preserves unchanged access and rejects recipient edits if the recipient list changed remotely. It
   first reads the send (`GET /api/sends/<id>`), so access another client set since the last sync is kept; one set
   between that read and the save is lost (the server has no revision check for sends). Older servers
-  ignore the field. Warren doesn't create email-verified sends. The Send controls policy (21, #7519) replaces "Disable
-  Send" and "Send Options"; the server enforces it on every save and Warren shows its error.
+  ignore the field. Vaultwarden 1.37.5 rejects `emails`, as does main with mail disabled. Warren surfaces
+  the refusal and never retries as an open link.
 * My Items (#7776): a collection with `type: 1` is the user's own default collection of the organization. Warren lists it first under the label "My Items", like the official apps; the server refuses
   adding items to another member's. One that outlived its owner's membership turns shared (`type: 0`) and carries
   `defaultUserCollectionEmail`, which Warren shows as its name, like the official apps.
@@ -316,12 +327,14 @@ the e2e `vectors` group (registration, login, list, edit) on every server that c
 * Not used by Warren: the organization key id and the V2 upgrade token in account recovery details (#8068), the
   `ssh-ecdsa` feature flag (#8053), `lastActivityDate` on devices (#8030), the events continuation token (#8058).
 * Not used by Warren: the `shared-folders` cipher routes (#8025), which only rename the `collections` routes Warren
-  uses (and `latest` lacks them); turning on encryption for an existing passkey (`PUT /api/webauthn`); email-verified
-  Sends (#7363); the server-side KDF iteration upgrade (#7855); the sync-unlock flags.
+  uses (and `latest` lacks them); turning on encryption for an existing passkey (`PUT /api/webauthn`);
+  the server-side KDF iteration upgrade (#7855); the sync-unlock flags.
 
 ## Not yet verified
 
-* Organization items: edit/trash/restore follow the server's per-item `edit` flag (`PUT /api/ciphers/<id>`), covered by e2e for an org owner, and for a member of a "Hide passwords" collection (invited and confirmed through the API: the password, hidden fields and history stay in the worker and survive an edit); creating org items (`/api/ciphers/create` + `collectionIds`) by e2e "organizations"; other limited permissions (read-only collections, custom roles) are untested.
+* Organization custom roles and overlapping group assignments. The `vault-collab` group covers an owner,
+  a member with hidden passwords, a read-only member and a read-only collection manager.
+* Delivery and redemption of Send email codes. The local server has mail disabled.
 * Round-trip with the official `bw` CLI (contract test b): not done.
 
 ## Chromium 156 (verified in Playwright Chromium 156.0.8078.4)

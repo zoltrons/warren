@@ -22,6 +22,10 @@ test("a send edit replaces stored fields in any casing and never sends the store
 test("a send save carries the authType the server applies: typed password, else the server's own, else open", () => {
   const at = (send: Record<string, unknown>, cur?: Record<string, unknown>) => withAuthType(send, cur).authType;
   assert.equal(at({ name: "n" }), 2);
+  assert.equal(at({ name: "n", emails: "one@example.org,two@example.org" }), 0);
+  const protectedSend = { authType: 1, password: "hash" };
+  const changed = sendEdit(protectedSend, { emails: "a@b.test" });
+  assert.deepEqual(withAuthType(changed, protectedSend), { authType: 0, emails: "a@b.test" });
   assert.equal(at({ name: "n", password: "typed" }), 1);
   // A password added on edit to an open send: the stored authType 2 must not win.
   assert.equal(at(sendEdit({ authType: 2, key: "k" }, { password: "typed" }), { authType: 2 }), 1);
@@ -42,6 +46,19 @@ test("passkeys: the worker checks the RP ID against the origin before it signs o
   await assert.rejects(passkeyAssert({ itemId: "item", credentialId: "cred", rpId: "bank.test", origin: "https://evil.test", challenge: "Y2g", uv: false }), /SecurityError/);
   const user = { id: "dQ", name: "u", displayName: "u" };
   await assert.rejects(passkeyCreate({ origin: "https://evil.test", rpId: "bank.test", rpName: "b", challenge: "Y2g", user, discoverable: true, uv: false }), /SecurityError/);
+});
+
+test("delete and restore grants are independent of edit and fall back on older servers", () => {
+  const rights = (c: Record<string, unknown>) => {
+    const item = summary({ id: "x", type: 2, name: "note", ...c });
+    return [item.readOnly, item.canDelete, item.canRestore];
+  };
+  assert.deepEqual(rights({ edit: false, permissions: { delete: true, restore: true } }), [true, true, true]);
+  assert.deepEqual(rights({ edit: true, permissions: { delete: false, restore: true } }), [false, false, true]);
+  assert.deepEqual(rights({ edit: false, permissions: { Delete: true, Restore: false } }), [true, true, false]);
+  assert.deepEqual(rights({ edit: false }), [true, false, false]);
+  assert.deepEqual(rights({}), [false, true, true]);
+  assert.deepEqual(rights({ failed: true, permissions: { delete: true } }), [true, false, false]);
 });
 
 test("an undecryptable item is read-only, so its empty placeholder is never saved over the real item", () => {

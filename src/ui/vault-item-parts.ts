@@ -272,6 +272,19 @@ export async function refreshTotp(ctx: Ctx, id: string) {
 export const actionRow = (ic: IconName, title: string, onclick: () => void, danger = false) =>
   h("button", { type: "button", class: `row${danger ? " danger" : ""}`, disabled: st.busy, onclick }, icon(ic), h("div", { class: "body" }, h("span", { class: "title" }, title)));
 
+export function trashActions(ctx: Ctx, id: string, inTrash: boolean, summary?: VaultItem): Child[] {
+  if (!summary) return [];
+  const canDelete = summary.canDelete ?? !summary.readOnly;
+  const canRestore = summary.canRestore ?? !summary.readOnly;
+  const confirm = st.confirmDelete > 0 && st.armed === "item";
+  if (inTrash) return [
+    canRestore && actionRow("refresh", t("restore"), () => void vaultAction(ctx, { type: "restoreItem", id }, "restored")),
+    canDelete && actionRow("trash", t(confirm ? "confirmPurge" : "deleteForever"), () => twoTap(ctx, () => void vaultAction(ctx, { type: "purgeItem", id }, "deleted")), true),
+  ];
+  const undo = () => void vaultAction(ctx, { type: "restoreItem", id }, "restored", false);
+  return [canDelete && actionRow("trash", t("moveToTrash"), () => void vaultAction(ctx, { type: "deleteItem", id }, "movedToTrash", true, canRestore ? undo : undefined), true)];
+}
+
 function repromptTargetId(req: Parameters<typeof send>[0]): string {
   if ("id" in req && typeof req.id === "string") return req.id;
   if ("cipherId" in req && typeof req.cipherId === "string") return req.cipherId;
@@ -300,6 +313,11 @@ export async function vaultAction(ctx: Ctx, req: Parameters<typeof send>[0], don
   st.list = r.data;
   st.item = undefined;
   await refreshPageMatches(); // e.g. a restored login of this site is back under "On this site"
+  if (r.data.collectionUnavailable) {
+    open(ctx, { kind: "list" });
+    toast(ctx, t("collectionUnavailable"));
+    return true;
+  }
   if (back) open(ctx, { kind: "list" });
   else {
     // Refetch before rendering, so the item page shows the saved item instead of flashing its loading bar.
@@ -424,6 +442,6 @@ export const passkeyRow = (passkey: Json) =>
 export function statusBanner(inTrash: boolean, inArchive: boolean, summary: VaultItem | undefined): Child {
   if (inTrash) return h("div", { class: "notice warn" }, icon("trash"), h("div", {}, t("inTrash")));
   if (inArchive) return h("div", { class: "notice" }, icon("archive"), h("div", {}, t("inArchive")));
-  if (summary?.readOnly && !summary.failed) return h("div", { class: "notice" }, icon("lock"), h("div", {}, t("readOnlyItem")));
+  if (summary?.readOnly && !summary.failed) return h("div", { class: "notice" }, icon("lock"), h("div", {}, t(summary.canDelete ? "cannotEditItem" : "readOnlyItem")));
   return null;
 }

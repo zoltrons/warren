@@ -170,6 +170,7 @@ export function listSends(): SendEntry[] {
       id: s(x.id), type: Number(x.type), name: s(x.name), accessId: s(x.accessId), urlKey: s(x.urlKey),
       deletionDate: s(x.deletionDate), hasPassword: Boolean(x.password), disabled: x.disabled === true,
       accessCount: Number(x.accessCount ?? 0),
+      ...(x.authType === 0 ? { emailVerified: true } : {}),
       ...(typeof x.maxAccessCount === "number" ? { maxAccessCount: x.maxAccessCount } : {}),
       ...(x.failed ? { failed: true } : {}),
     }))
@@ -190,7 +191,8 @@ export function withAuthType(send: Json, cur?: Json, open = false): Json {
   if (open) stored = 2;
   else if (cur) stored = ci(cur, "authType");
   let authType: number;
-  if (s(ci(send, "password"))) authType = 1;
+  if (s(ci(send, "emails"))) authType = 0;
+  else if (s(ci(send, "password"))) authType = 1;
   else if (stored === 0 || stored === 1 || stored === 2) authType = stored;
   else authType = cur && s(ci(cur, "password")) ? 1 : 2;
   return { ...Object.fromEntries(Object.entries(send).filter(([k]) => k.toLowerCase() !== "authtype")), authType };

@@ -266,7 +266,8 @@ E2E: 94 of 95 steps pass against Vaultwarden 1.37.5 in Helium (the SSO step need
 
 ## Still missing after this round
 
-* **Email-verified sends**: Vaultwarden refuses `emails` ("Sends with email verification is not supported"): server-gated.
+* **Email-verified sends** were blocked on 1.37.5. Warren supports creating them and editing recipients on
+  Vaultwarden main with mail enabled as of 2026-12-13. See `COMPATIBILITY.md` for policy handling.
 * **Account switching / multiple accounts**: not started. Every store (account, vault cache, settings, private
   data, PIN, biometric key, session tokens) and the single key session in the crypto worker are one account's; it
   needs per-account storage keys, a worker session per account, and the lock/owner epochs per account.

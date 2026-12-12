@@ -2,6 +2,7 @@
 // Talks to the service worker only; the link (with its key fragment) is built there.
 import type { SendItem } from "../shared/messages.ts";
 import { ci } from "../shared/validate.ts";
+import { allowedRecipients, recipients, type SendControls, type SendList, validRecipients } from "../shared/send-access.ts";
 import { checkedOf, type Child, day, firstFile, h, inputVal, plural, type Props, revealToggle, send, sessionNow, switchOf, t, withChevron } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
 import { twoTap } from "./vault-item-parts.ts";
@@ -26,6 +27,9 @@ interface Draft {
   hideEmail: boolean;
   file?: File;
   password: string;
+  specific: boolean;
+  emails: string;
+  previousEmails?: string;
   days: number;
   maxAccess: string;
   /** Edit: the send currently has an access password. */
@@ -39,7 +43,7 @@ interface Draft {
   removePassword: boolean;
 }
 
-const newDraft = (): Draft => ({ kind: "text", name: "", text: "", hidden: false, hideEmail: false, password: "", days: 7, maxAccess: "", disabled: false, originalHasPassword: false, removePassword: false });
+const newDraft = (): Draft => ({ kind: "text", name: "", text: "", hidden: false, hideEmail: false, password: "", specific: false, emails: "", days: 7, maxAccess: "", disabled: false, originalHasPassword: false, removePassword: false });
 const editDraft = (s: SendItem): Draft => ({
   ...newDraft(),
   id: s.id,
@@ -53,6 +57,7 @@ const editDraft = (s: SendItem): Draft => ({
 });
 
 const sd = {
+  controls: undefined as SendControls | undefined,
   list: undefined as SendItem[] | undefined,
   loading: false,
   busy: false,
@@ -65,6 +70,7 @@ const sd = {
 const draftSnapshot = (d: Draft) => JSON.stringify({ ...d, file: d.file?.name ?? "" });
 
 function openDraft(d: Draft) {
+  if (!d.id && sd.controls?.access === 2) d.specific = true;
   Object.assign(sd, { draft: d, draftAtOpen: draftSnapshot(d), error: undefined });
 }
 
@@ -74,14 +80,14 @@ export function startTextSend(text: string): void {
 }
 
 export function resetSend(): void {
-  Object.assign(sd, { list: undefined, loading: false, busy: false, error: undefined, draft: undefined, draftAtOpen: "", confirmDelete: "" });
+  Object.assign(sd, { controls: undefined, list: undefined, loading: false, busy: false, error: undefined, draft: undefined, draftAtOpen: "", confirmDelete: "" });
 }
 
 async function load(ctx: Ctx) {
   sd.loading = true;
-  const r = await send<SendItem[]>({ type: "sendList" });
+  const r = await send<SendList>({ type: "sendList" });
   sd.loading = false;
-  if (r.ok) sd.list = r.data;
+  if (r.ok) Object.assign(sd, { list: r.data.items, controls: r.data.controls });
   else sd.error = r.error;
   ctx.rerender();
 }
@@ -102,33 +108,31 @@ async function remove(ctx: Ctx, id: string) {
     return ctx.rerender();
   }
   sd.confirmDelete = "";
-  const r = await send<SendItem[]>({ type: "deleteSend", id });
+  const r = await send<SendList>({ type: "deleteSend", id });
   if (r.ok) {
-    sd.list = r.data;
+    Object.assign(sd, { list: r.data.items, controls: r.data.controls });
     toast(ctx, t("sendDeleted"));
   } else sd.error = r.error;
   ctx.rerender();
 }
 
-/** Editing loads the decrypted text of a text send (the list only carries metadata). */
 async function editSend(ctx: Ctx, item: SendItem) {
   const d = editDraft(item);
-  if (d.kind === "text") {
-    sd.busy = true;
-    ctx.rerender();
-    const r = await send<Record<string, unknown>>({ type: "getSend", id: item.id });
-    if (r.ok) {
-      // The decrypted send keeps the server's key casing (`Text` from some Vaultwarden answers).
-      const text = ci(r.data, "text");
-      d.text = str(ci(text, "text"));
-      d.hidden = ci(text, "hidden") === true;
-    }
-    sd.busy = false;
-    // Never open an editor with an empty text: saving it would wipe the send. The list stays, with the error.
-    if (!r.ok) {
-      sd.error = r.error;
-      return ctx.rerender();
-    }
+  sd.busy = true;
+  ctx.rerender();
+  const r = await send<Record<string, unknown>>({ type: "getSend", id: item.id });
+  sd.busy = false;
+  if (!r.ok) {
+    sd.error = r.error;
+    return ctx.rerender();
+  }
+  const text = ci(r.data, "text");
+  d.text = str(ci(text, "text"));
+  d.hidden = ci(text, "hidden") === true;
+  d.specific = ci(r.data, "authType") === 0;
+  if (d.specific) {
+    d.emails = str(ci(r.data, "emails"));
+    d.previousEmails = d.emails;
   }
   d.orig = { maxAccess: d.maxAccess, disabled: d.disabled, text: d.text, hidden: d.hidden };
   openDraft(d);
@@ -139,7 +143,7 @@ const sendDate = (iso: string) => (iso ? day(iso) : "");
 
 function sendRow(ctx: Ctx, s: SendItem): HTMLElement {
   const armed = sd.confirmDelete === s.id;
-  const flags = [s.hasPassword ? t("sendPasswordProtected") : "", s.disabled ? t("sendDisabled") : ""].filter(Boolean).join(", ");
+  const flags = [s.hasPassword ? t("sendPasswordProtected") : "", s.emailVerified ? t("sendEmailProtected") : "", s.disabled ? t("sendDisabled") : ""].filter(Boolean).join(", ");
   return h(
     "div",
     { class: "row", role: "listitem" },
@@ -214,12 +218,32 @@ function buildSendBody(d: Draft): Record<string, unknown> {
   if (d.id) out.id = d.id;
   else out.hideEmail = d.hideEmail;
   if (d.password) out.password = d.password;
+  if (d.specific && d.emails !== d.previousEmails) out.emails = recipients(d.emails);
   if (d.days) out.deletionDate = new Date(Date.now() + d.days * 86_400_000).toISOString();
   if (d.orig?.maxAccess !== d.maxAccess) out.maxAccessCount = d.maxAccess ? Number(d.maxAccess) : null;
   if (d.orig?.disabled !== d.disabled) out.disabled = d.disabled;
   const text = textDelta(d);
   if (text) out.text = text;
   return out;
+}
+
+function validateAccess(d: Draft): string | undefined {
+  const policy = sd.controls;
+  if (policy) {
+    if (policy.disabled) return t("sendDisabledPolicy");
+    if (policy.noHide && d.hideEmail) return t("sendShowEmail");
+    if (policy.access === 2 && !d.specific) return t("sendRequireRecipients");
+    if (policy.access === 1 && !usesPassword(d)) return t("sendRequirePassword");
+  }
+  return d.specific ? recipientError(d, policy) : undefined;
+}
+
+const usesPassword = (d: Draft) => !d.specific && (d.password || (d.originalHasPassword && !d.removePassword));
+
+function recipientError(d: Draft, policy?: SendControls): string | undefined {
+  if (!validRecipients(d.emails)) return t("sendInvalidRecipients");
+  if (!allowedRecipients(d.emails, policy?.domains ?? [])) return t("sendDomainDenied");
+  return undefined;
 }
 
 function validateDraft(d: Draft): string | undefined {
@@ -230,7 +254,7 @@ function validateDraft(d: Draft): string | undefined {
 }
 
 async function create(ctx: Ctx, d: Draft) {
-  const err = validateDraft(d);
+  const err = validateDraft(d) ?? validateAccess(d);
   if (err) {
     sd.error = err;
     return ctx.rerender();
@@ -246,15 +270,14 @@ async function create(ctx: Ctx, d: Draft) {
     return ctx.rerender();
   }
   const before = new Set((sd.list ?? []).map((s) => s.id));
-  const r = await send<SendItem[]>({ type: "saveSend", send: buildSendBody(d), ...(file ? { file } : {}), ...(d.id && d.removePassword ? { removePassword: true } : {}) });
+  const r = await send<SendList>({ type: "saveSend", send: buildSendBody(d), previousEmails: d.previousEmails, hadPassword: d.originalHasPassword, file, removePassword: d.removePassword });
   sd.busy = false;
   if (!r.ok) {
     sd.error = r.error;
     return ctx.rerender();
   }
-  sd.list = r.data;
-  sd.draft = undefined;
-  const created = r.data.find((s) => !before.has(s.id));
+  Object.assign(sd, { list: r.data.items, controls: r.data.controls, draft: undefined });
+  const created = r.data.items.find((s) => !before.has(s.id));
   if (created) await copy(ctx, created.link).catch(() => toast(ctx, t("saved")));
   else toast(ctx, t("saved"));
   ctx.rerender();
@@ -282,7 +305,7 @@ const toggleRow = (ic: IconName, label: string, checked: boolean, onChange: (on:
   h("label", { class: cls }, icon(ic), h("div", { class: "body" }, label), switchOf(h("input", { type: "checkbox", checked, "aria-label": label, onchange: (e: Event) => onChange(checkedOf(e)) })));
 
 function removePasswordRow(ctx: Ctx, d: Draft): Child {
-  if (!d.id || !d.originalHasPassword) return null;
+  if (!d.id || !d.originalHasPassword || d.specific) return null;
   return h(
     "label",
     { class: "row form-row" },
@@ -290,6 +313,21 @@ function removePasswordRow(ctx: Ctx, d: Draft): Child {
     h("div", { class: "body" }, h("span", { class: "title" }, t("removePassword")), h("span", { class: "sub wrap" }, t("removeSendPasswordHint"))),
     switchOf(h("input", { type: "checkbox", checked: d.removePassword, "aria-label": t("removePassword"), onchange: (e: Event) => ((d.removePassword = checkedOf(e)), (d.password = ""), ctx.rerender()) })),
   );
+}
+
+function recipientFields(ctx: Ctx, d: Draft): Child[] {
+  const toggle = toggleRow("lock", t("sendSpecific"), d.specific, (on) => {
+    d.specific = on;
+    d.password = "";
+    d.removePassword = false;
+    ctx.rerender();
+  });
+  const fields: Child[] = d.previousEmails === undefined ? [toggle] : [h("p", { class: "caption" }, t("sendEmailProtected"))];
+  if (!d.specific) return fields;
+  fields.push(sendField("send-emails", t("sendRecipients"), h("input", { type: "email", multiple: true, required: true, value: d.emails, oninput: (e: Event) => (d.emails = inputVal(e)) })));
+  fields.push(h("p", { class: "caption" }, t(d.originalHasPassword ? "sendReplacePassword" : "sendRecipientHint")));
+  for (const list of sd.controls?.domains ?? []) fields.push(h("p", { class: "caption" }, t("sendAllowedDomains", list.join(", "))));
+  return fields;
 }
 
 function createView(ctx: Ctx, d: Draft): HTMLElement {
@@ -322,7 +360,8 @@ function createView(ctx: Ctx, d: Draft): HTMLElement {
       t("deleteAfter"),
       withChevron(h("select", { onchange: (e: Event) => (d.days = Number(inputVal(e))) }, ...dayChoices.map((n) => h("option", { value: String(n), selected: n === d.days }, dayLabel(n))))),
     ),
-    sendField("send-password", t(pwLabel), pwInput, revealToggle(pwInput)),
+    ...recipientFields(ctx, d),
+    !d.specific && sendField("send-password", t(pwLabel), pwInput, revealToggle(pwInput)),
     sendField("send-max", t("maxAccessOptional"), input("maxAccess", { type: "number", min: 1, inputMode: "numeric" })),
     removePasswordRow(ctx, d),
     isNew ? toggleRow("eyeOff", t("hideEmail"), d.hideEmail, (on) => (d.hideEmail = on)) : toggleRow("lock", t("disableSend"), d.disabled, (on) => (d.disabled = on)),

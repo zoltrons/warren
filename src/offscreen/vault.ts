@@ -143,6 +143,8 @@ export function summary(c: Json): VaultItem {
     folderId: s(c.folderId) || undefined,
     favorite: c.favorite === true,
     readOnly: c.edit === false || c.failed === true,
+    canDelete: itemPermission(c, "delete"),
+    canRestore: itemPermission(c, "restore"),
     hasTotp: Boolean(s(login?.totp)),
     revisionDate: parseTime(c.revisionDate),
     creationDate: parseTime(c.creationDate),
@@ -220,13 +222,18 @@ export function exposedFromRange(prefix: string, body: string): { id: string; co
 }
 
 export const getCipher = (id: string): Json => withoutHiddenPasswords(withoutPasskeyKeys(getAnyCipher(id)));
+function itemPermission(c: Json, action: string): boolean {
+  const grant = ci(c.permissions, action);
+  return !c.failed && (typeof grant === "boolean" ? grant : c.edit !== false);
+}
+
 export const cipherSummary = (id: string): VaultItem => summary(getAnyCipher(id));
 
 export function emergencyView(grantId: string, keyEncrypted: string, encCiphers: unknown[]): VaultItem[] {
   const r = parseJsonObj(core.emergencyView(keyEncrypted, JSON.stringify(encCiphers)));
   const items = new Map(jsonList(r.ciphers).map(normalizeObj).filter((c) => !c.deletedDate).map((c) => [s(c.id), c]));
   store.emergency = { grantId, items };
-  return [...items.values()].map((c) => ({ ...summary(c), readOnly: true })).toSorted(byName);
+  return [...items.values()].map((c) => ({ ...summary(c), readOnly: true, canDelete: false, canRestore: false })).toSorted(byName);
 }
 
 export function emergencyItem(grantId: string, id: string): Json {

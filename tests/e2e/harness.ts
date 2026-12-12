@@ -276,10 +276,10 @@ export async function createOrg(u: TestUser, orgName: string, collectionName: st
  * `member` joins the organization as a plain user with access to its collection only, as the server's flow has it
  * without mail: invited (accepted at once when the account exists), then confirmed with the org key wrapped for them.
  */
-export async function addOrgMember(o: Awaited<ReturnType<typeof createOrg>>, member: TestUser, access: { readOnly: boolean; hidePasswords: boolean }): Promise<void> {
+export async function addOrgMember(o: Awaited<ReturnType<typeof createOrg>>, member: TestUser, access: { readOnly: boolean; hidePasswords: boolean; manage?: boolean }): Promise<void> {
   await call(BASE, "POST", `/api/organizations/${o.orgId}/users/invite`, {
     token: o.token,
-    json: { emails: [member.email], type: 2, accessAll: false, permissions: {}, groups: [], collections: [{ id: o.collId, readOnly: access.readOnly, hidePasswords: access.hidePasswords, manage: false }] },
+    json: { emails: [member.email], type: 2, accessAll: false, permissions: {}, groups: [], collections: [{ id: o.collId, readOnly: access.readOnly, hidePasswords: access.hidePasswords, manage: access.manage ?? false }] },
   });
   const users = (await call(BASE, "GET", `/api/organizations/${o.orgId}/users`, { token: o.token })) as { data: { id: string; userId: string; email: string; status: number }[] };
   const ou = users.data.find((x) => x.email === member.email)!;

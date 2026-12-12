@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { createDecipheriv, createHmac, pbkdf2Sync } from "node:crypto";
 import { call } from "../../src/transport/http.ts";
-import { BASE, step, sw, readClipboard, page, open, fill, expectUnlocked, ensureSignedIn } from "./harness.ts";
+import { BASE, ctx, step, sw, readClipboard, page, open, fill, expectUnlocked, ensureSignedIn } from "./harness.ts";
 
 await ensureSignedIn();
 export const openSendTab = async () => {
@@ -49,6 +49,14 @@ await step("Send: text send link decrypts for a recipient", async () => {
   await page.getByRole("button", { name: "New Send" }).click();
   await fill("Name", "Wifi for guests");
   await page.getByLabel("Text", { exact: true }).fill("guest-wifi-pass-42");
+  // The test server has mail disabled. A restricted Send must fail, never become a public link.
+  const verify = page.getByLabel("Require email verification");
+  await verify.check();
+  await fill("Recipient emails", "one@example.org, two@example.org");
+  assert.equal(await page.getByLabel("Password (optional)").count(), 0);
+  await page.getByRole("button", { name: "Create and copy link" }).click();
+  await page.getByRole("alert").filter({ hasText: /email|verification/i }).waitFor();
+  await verify.uncheck();
   await page.getByRole("button", { name: "Create and copy link" }).click();
   await page.getByRole("listitem").filter({ hasText: "Wifi for guests" }).waitFor();
   const r = await receive(await readClipboard());
@@ -90,6 +98,49 @@ await step("Send: edit renames, keeps link and password; removing it opens the l
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("listitem").filter({ hasText: "Disabled" }).waitFor();
   await assert.rejects(receive(reportLink));
+});
+
+await step("Send: email recipients round-trip and a concurrent change stops the edit (mock mail server)", async () => {
+  const path = BASE + "/api/sends";
+  const id = crypto.randomUUID();
+  let stored: Record<string, unknown> = {};
+  let writes = 0;
+  const endpoints = [path, path + "/" + id];
+  for (const url of endpoints) await ctx.route(url, async (route) => {
+    if (route.request().method() !== "GET") {
+      stored = { ...route.request().postDataJSON(), id, accessId: "mock", accessCount: 0, password: null };
+      writes++;
+    }
+    await route.fulfill({ json: stored });
+  });
+  try {
+    await page.getByRole("button", { name: "New Send" }).click();
+    await fill("Name", "Email codes");
+    await page.getByLabel("Text", { exact: true }).fill("restricted note");
+    await page.getByLabel("Require email verification").check();
+    await fill("Recipient emails", "One@example.org, two@example.org");
+    await page.getByRole("button", { name: "Create and copy link" }).click();
+    const row = page.getByRole("listitem").filter({ hasText: "Email codes" }).locator(".row-main");
+    await row.click();
+    assert.equal(stored.authType, 0);
+    assert.equal(stored.emails, "one@example.org,two@example.org");
+    assert.equal(await page.getByLabel("Recipient emails").inputValue(), stored.emails);
+    await fill("Recipient emails", "three@example.org");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await row.click();
+    assert.equal(stored.emails, "three@example.org");
+    assert.equal(stored.authType, 0);
+    await fill("Recipient emails", "four@example.org");
+    stored.emails = "other@example.org";
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("alert").filter({ hasText: "access changed" }).waitFor();
+    assert.equal(writes, 2);
+  } finally {
+    for (const url of endpoints) await ctx.unroute(url);
+    await open();
+    await expectUnlocked();
+    await openSendTab();
+  }
 });
 
 await step("Send: delete removes it on the server", async () => {
