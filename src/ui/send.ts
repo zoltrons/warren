@@ -22,7 +22,7 @@ interface Draft {
   name: string;
   text: string;
   hidden: boolean;
-  /** New sends: recipients do not see the sender's email address. */
+  /** Recipients do not see the sender's email address. */
   hideEmail: boolean;
   file?: File;
   password: string;
@@ -37,7 +37,7 @@ interface Draft {
    * Edit: the fields as opened. Only the ones changed are sent; the rest come from the server's copy at save time, so
    * a limit or a disable another app set meanwhile is not undone by an untouched field.
    */
-  orig?: Pick<Draft, "maxAccess" | "disabled" | "text" | "hidden">;
+  orig?: Pick<Draft, "maxAccess" | "disabled" | "text" | "hidden" | "hideEmail">;
   /** Edit: remove the access password (PUT /sends/{id}/remove-password). */
   removePassword: boolean;
 }
@@ -52,7 +52,6 @@ const editDraft = (s: SendItem): Draft => ({
   deletionDate: s.deletionDate,
   maxAccess: s.maxAccessCount === undefined ? "" : String(s.maxAccessCount),
   disabled: s.disabled,
-  originalHasPassword: s.hasPassword,
 });
 
 const sd = {
@@ -134,7 +133,8 @@ async function editSend(ctx: Ctx, item: SendItem) {
     d.emails = str(ci(r.data, "emails"));
     d.previousEmails = d.emails;
   }
-  d.orig = { maxAccess: d.maxAccess, disabled: d.disabled, text: d.text, hidden: d.hidden };
+  d.hideEmail = ci(r.data, "hideEmail") === true;
+  d.orig = { maxAccess: d.maxAccess, disabled: d.disabled, text: d.text, hidden: d.hidden, hideEmail: d.hideEmail };
   openDraft(d);
   ctx.rerender();
 }
@@ -213,12 +213,15 @@ function textDelta(d: Draft): Record<string, unknown> | undefined {
   return Object.keys(edit).length ? edit : undefined;
 }
 
+function accessDelta(d: Draft) {
+  if (d.specific && d.emails !== d.previousEmails) return { emails: recipients(d.emails) };
+  return d.password ? { password: d.password } : {};
+}
+
 function buildSendBody(d: Draft): Record<string, unknown> {
-  const out: Record<string, unknown> = { name: d.name.trim() };
+  const out: Record<string, unknown> = { name: d.name.trim(), ...accessDelta(d) };
   if (d.id) out.id = d.id;
-  else out.hideEmail = d.hideEmail;
-  if (d.password) out.password = d.password;
-  if (d.specific && d.emails !== d.previousEmails) out.emails = recipients(d.emails);
+  if (d.orig?.hideEmail !== d.hideEmail) out.hideEmail = d.hideEmail;
   if (d.days) out.deletionDate = new Date(Date.now() + d.days * 86_400_000).toISOString();
   if (d.orig?.maxAccess !== d.maxAccess) out.maxAccessCount = d.maxAccess ? Number(d.maxAccess) : null;
   if (d.orig?.disabled !== d.disabled) out.disabled = d.disabled;
@@ -229,16 +232,21 @@ function buildSendBody(d: Draft): Record<string, unknown> {
 
 function validateAccess(d: Draft): string | undefined {
   const policy = sd.controls;
+  if (passwordOptions(d).required && !d.password) return t("sendPasswordRequired");
   if (policy) {
     if (policy.disabled) return t("sendDisabledPolicy");
     if (policy.noHide && d.hideEmail) return t("sendShowEmail");
     if (policy.access === 2 && !d.specific) return t("sendRequireRecipients");
-    if (policy.access === 1 && !usesPassword(d)) return t("sendRequirePassword");
+    if (policy.access === 1 && d.specific) return t("sendRequirePassword");
   }
   return d.specific ? recipientError(d, policy) : undefined;
 }
 
-const usesPassword = (d: Draft) => !d.specific && (d.password || (d.originalHasPassword && !d.removePassword));
+function passwordOptions(d: Draft) {
+  if (d.originalHasPassword && !d.removePassword) return { label: "newPasswordOptional", required: false };
+  const required = !d.specific && (d.previousEmails !== undefined || sd.controls?.access === 1);
+  return { label: required ? "password" : "sendPasswordOptional", required };
+}
 
 function recipientError(d: Draft, policy?: SendControls): string | undefined {
   if (!validRecipients(d.emails)) return t("sendInvalidRecipients");
@@ -305,7 +313,7 @@ const toggleRow = (ic: IconName, label: string, checked: boolean, onChange: (on:
   h("label", { class: cls }, icon(ic), h("div", { class: "body" }, label), switchOf(h("input", { type: "checkbox", checked, "aria-label": label, onchange: (e: Event) => onChange(checkedOf(e)) })));
 
 function removePasswordRow(ctx: Ctx, d: Draft): Child {
-  if (!d.id || !d.originalHasPassword || d.specific) return null;
+  if (!d.id || !d.originalHasPassword || d.specific || sd.controls?.access === 1) return null;
   return h(
     "label",
     { class: "row form-row" },
@@ -322,8 +330,11 @@ function recipientFields(ctx: Ctx, d: Draft): Child[] {
     d.removePassword = false;
     ctx.rerender();
   });
-  const fields: Child[] = d.previousEmails === undefined ? [toggle] : [h("p", { class: "caption" }, t("sendEmailProtected"))];
-  if (!d.specific) return fields;
+  const fields: Child[] = [toggle];
+  if (!d.specific) {
+    if (d.previousEmails !== undefined) fields.push(h("p", { class: "caption" }, t("sendReplaceEmail")));
+    return fields;
+  }
   fields.push(sendField("send-emails", t("sendRecipients"), h("input", { type: "email", multiple: true, required: true, value: d.emails, oninput: (e: Event) => (d.emails = inputVal(e)) })));
   fields.push(h("p", { class: "caption" }, t(d.originalHasPassword ? "sendReplacePassword" : "sendRecipientHint")));
   for (const list of sd.controls?.domains ?? []) fields.push(h("p", { class: "caption" }, t("sendAllowedDomains", list.join(", "))));
@@ -339,8 +350,8 @@ function createView(ctx: Ctx, d: Draft): HTMLElement {
   // Edit: 0 keeps the current deletion date.
   const dayChoices: number[] = isNew ? [...DELETION_DAYS] : [0, ...DELETION_DAYS];
   const dayLabel = (n: number) => (n ? plural("days", n) : t("sendDeletes", d.deletionDate ? day(d.deletionDate) : ""));
-  const pwLabel = isNew || !d.originalHasPassword || d.removePassword ? "sendPasswordOptional" : "newPasswordOptional";
-  const pwInput = input("password", { type: "password", autocomplete: "new-password", disabled: d.removePassword });
+  const pw = passwordOptions(d);
+  const pwInput = input("password", { type: "password", autocomplete: "new-password", disabled: d.removePassword, required: pw.required });
   const exit = () => ((sd.draft = undefined), (sd.error = undefined), ctx.rerender());
   const back = () => {
     if (draftSnapshot(d) === sd.draftAtOpen) return exit();
@@ -361,10 +372,11 @@ function createView(ctx: Ctx, d: Draft): HTMLElement {
       withChevron(h("select", { onchange: (e: Event) => (d.days = Number(inputVal(e))) }, ...dayChoices.map((n) => h("option", { value: String(n), selected: n === d.days }, dayLabel(n))))),
     ),
     ...recipientFields(ctx, d),
-    !d.specific && sendField("send-password", t(pwLabel), pwInput, revealToggle(pwInput)),
+    !d.specific && sendField("send-password", t(pw.label), pwInput, revealToggle(pwInput)),
     sendField("send-max", t("maxAccessOptional"), input("maxAccess", { type: "number", min: 1, inputMode: "numeric" })),
     removePasswordRow(ctx, d),
-    isNew ? toggleRow("eyeOff", t("hideEmail"), d.hideEmail, (on) => (d.hideEmail = on)) : toggleRow("lock", t("disableSend"), d.disabled, (on) => (d.disabled = on)),
+    toggleRow("eyeOff", t("hideEmail"), d.hideEmail, (on) => (d.hideEmail = on)),
+    !isNew && toggleRow("lock", t("disableSend"), d.disabled, (on) => (d.disabled = on)),
     errorBox(),
     sd.busy ? progress() : null,
     h("button", { type: "submit", class: "btn filled wide", disabled: sd.busy }, t(isNew ? "createSendCopyLink" : "save")),

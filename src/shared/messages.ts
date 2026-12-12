@@ -111,7 +111,8 @@ const sendFields = obj({ send: record, file: opt(fileUpload), removePassword: op
 function validateSendAccess({ send, previousEmails, removePassword }: Infer<typeof sendFields>) {
   if (send.emails !== undefined && (typeof send.emails !== "string" || !validRecipients(send.emails)))
     throw new ValidationError("send.emails: invalid");
-  if ((previousEmails !== undefined || send.emails !== undefined) && (removePassword || send.password !== undefined))
+  if (previousEmails !== undefined && removePassword) throw new ValidationError("send.emails: conflicting access");
+  if (send.emails !== undefined && (removePassword || send.password !== undefined))
     throw new ValidationError("send.emails: conflicting access");
 }
 

@@ -23,9 +23,10 @@ const parallelReads = new Set<Request["type"]>([
 ]);
 
 // Some reads must wait for writes but still lose their result on lock.
+// Send mutations also return the whole list, including the decryption keys in the links.
 const queuedReads = new Set<Request["type"]>([
   "exportVault", "emergencyView", "emergencyItem", "emergencyList", "emergencyFingerprint",
-  "securityReport", "breachEmails", "exposedRange", "generatorPrefs", "loginPasskeys",
+  "securityReport", "breachEmails", "exposedRange", "generatorPrefs", "loginPasskeys", "saveSend", "deleteSend",
 ]);
 
 export function requestMode(type: Request["type"]): "parallel" | "queuedRead" | "write" {

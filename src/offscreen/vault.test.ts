@@ -26,6 +26,8 @@ test("a send save carries the authType the server applies: typed password, else 
   const protectedSend = { authType: 1, password: "hash" };
   const changed = sendEdit(protectedSend, { emails: "a@b.test" });
   assert.deepEqual(withAuthType(changed, protectedSend), { authType: 0, emails: "a@b.test" });
+  const restricted = { authType: 0, Emails: "a@b.test" };
+  assert.deepEqual(withAuthType(sendEdit(restricted, { password: "new" }), restricted), { authType: 1, password: "new" });
   assert.equal(at({ name: "n", password: "typed" }), 1);
   // A password added on edit to an open send: the stored authType 2 must not win.
   assert.equal(at(sendEdit({ authType: 2, key: "k" }, { password: "typed" }), { authType: 2 }), 1);

@@ -130,10 +130,17 @@ await step("Send: email recipients round-trip and a concurrent change stops the 
     assert.equal(stored.authType, 0);
     assert.equal(stored.emails, "one@example.org,two@example.org");
     assert.equal(await page.getByLabel("Recipient emails").inputValue(), stored.emails);
+    const verify = page.getByLabel("Require email verification");
+    await verify.uncheck();
+    assert.equal(await page.getByLabel("Password", { exact: true }).getAttribute("required") !== null, true);
+    await verify.check();
+    await page.getByLabel("Hide my email address from recipients").check();
     await fill("Recipient emails", "three@example.org");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await row.click();
     assert.equal(stored.emails, "three@example.org");
+    assert.equal(stored.hideEmail, true);
+    assert.ok(await page.getByLabel("Hide my email address from recipients").isChecked());
     assert.equal(stored.authType, 0);
     await page.getByLabel("Text", { exact: true }).fill("Only for three");
     stored.emails = "other@example.org";

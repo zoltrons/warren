@@ -2,6 +2,8 @@
 
 ## 2026-12-13 collection and Send access
 
+- The lock reply test in `background/vault-race.test.ts` covers Send saves and deletes. Their replies contain
+  all Send links, so a lock must discard them even when the server has already accepted the write.
 - `offscreen/vault.test.ts` covers independent delete and restore grants and the legacy fallback.
   `background/vault-race.test.ts` checks that a revoked cipher leaves storage and the worker even if sync fails.
 - `shared/send-access.test.ts` checks recipient validation, role exemptions, domain boundaries and overlapping

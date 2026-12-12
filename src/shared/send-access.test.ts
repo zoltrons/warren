@@ -27,6 +27,10 @@ test("email codes require a bounded list and cannot be combined with password ch
   const emails = recipients(" One@Example.org , two@example.org,one@example.org ");
   assert.equal(emails, "one@example.org,two@example.org");
   const send = { name: "note", emails };
+  const prefix = "a@b.org,".repeat(1023);
+  assert.equal(validRecipients(prefix + "a@b.org"), true);
+  assert.equal(validRecipients(prefix + "ab@b.org"), true);
+  assert.equal(validRecipients(prefix + "abc@b.org"), false);
   parseRequest({ type: "saveSend", send });
   assert.throws(() => parseRequest({ type: "saveSend", send, removePassword: true }), /conflicting/);
   assert.throws(() => parseRequest({ type: "saveSend", send: { ...send, password: "p" } }), /conflicting/);

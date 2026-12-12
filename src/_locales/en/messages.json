@@ -2996,6 +2996,12 @@
   "sendRecipientHint": {
     "message": "Separate addresses with commas. Only these recipients can get a verification code. Your server must support email codes."
   },
+  "sendReplaceEmail": {
+    "message": "Enter a password to replace email verification. Anyone with the link and password will have access."
+  },
+  "sendPasswordRequired": {
+    "message": "Enter a password to protect this Send."
+  },
   "sendReplacePassword": {
     "message": "Saving replaces the current password with email verification. Separate addresses with commas."
   },

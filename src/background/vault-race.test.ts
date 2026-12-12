@@ -706,19 +706,19 @@ test("a lock suppresses delayed read replies but preserves committed write outco
   const { replyToRequest, requestMode } = await import("./reply.ts");
   const replies: unknown[] = [];
   const finish = async () => { await lockNow(); return "result"; };
-  for (const type of ["getItem", "exportVault", "emergencyItem", "saveItem"] as const) {
+  for (const type of ["getItem", "exportVault", "emergencyItem", "saveSend", "deleteSend", "saveItem"] as const) {
     const mode = requestMode(type);
-    if (type === "exportVault" || type === "emergencyItem") assert.equal(mode, "queuedRead");
+    if (type !== "getItem" && type !== "saveItem") assert.equal(mode, "queuedRead");
     const run = replyToRequest(finish, mode !== "write", (r) => replies.push(r));
     await run();
   }
-  assert.equal(replies.length, 4);
-  for (const result of replies.slice(0, 3)) {
+  assert.equal(replies.length, 6);
+  for (const result of replies.slice(0, -1)) {
     assert.ok(result && typeof result === "object" && "code" in result);
     assert.equal(result.code, "sessionExpired");
     assert.ok(!("data" in result));
   }
-  assert.deepEqual(replies[3], { ok: true, data: "result" });
+  assert.deepEqual(replies.at(-1), { ok: true, data: "result" });
 });
 
 test("a lock cancels queued reads before the handler starts", async () => {

@@ -277,7 +277,8 @@ the e2e `vectors` group (registration, login, list, edit) on every server that c
 * Sends (#7363): `POST /api/sends`, `/api/sends/file/v2` and `PUT /api/sends/<id>` require `authType` (0 email codes,
   1 password, 2 none; a missing one is a 422) and apply it on every save: `2` drops a stored password, `1` without a
   stored or a new password is refused. Warren sends it (`withAuthType`, offscreen `io.ts`). Selecting email codes
-  sends a comma-separated `emails` list with 0 and replaces a previous password. A typed password uses 1.
+  sends a comma-separated `emails` list with 0 and replaces a previous password. Replacing email codes
+  requires a new password (1) and drops the list. Edits can also change `hideEmail` to meet a new policy.
   An edit first reads the Send (`GET /api/sends/<id>`). A change to the recipient list or password presence
   since the editor opened stops the save, even for a text-only edit. The server has no Send revision check,
   so access can still change between the read and write. Older servers

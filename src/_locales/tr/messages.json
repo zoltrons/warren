@@ -2995,6 +2995,12 @@
   "sendRecipientHint": {
     "message": "Adresleri virgülle ayırın. Yalnızca bu alıcılar doğrulama kodu alabilir. Sunucunuz e-posta kodlarını desteklemelidir."
   },
+  "sendReplaceEmail": {
+    "message": "E-posta doğrulaması yerine bir parola girin. Bağlantıya ve parolaya sahip herkes erişebilir."
+  },
+  "sendPasswordRequired": {
+    "message": "Bu Send’i korumak için bir parola girin."
+  },
   "sendReplacePassword": {
     "message": "Kaydettiğinizde mevcut parola yerine e-posta doğrulaması kullanılacak. Adresleri virgülle ayırın."
   },

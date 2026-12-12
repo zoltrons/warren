@@ -7,14 +7,16 @@ All notable changes to Warren. Versions match the `v*` release tags.
 ### Security
 
 - Leaving two-step login clears the typed code and remember-device choice. PIN setup starts with restart protection enabled.
-- A lock discards pending read replies to the popup, side panel and in-page UI.
+- A lock discards pending read replies to the popup, side panel and in-page UI. It also discards Send
+  links returned by a save or deletion that was still in progress.
 - Limit sign-in storage clears remembered two-step logins across this profile and prevents persistent PIN setup.
 
 ### Added
 
 - Settings → Security offers a manual fill preset with exact URL matching and automatic actions turned off.
 - On servers with Send email codes, you can choose recipients for text and file Sends and edit the list later.
-  Warren checks addresses against your organizations' allowed domains.
+  Warren checks addresses against your organizations' allowed domains. When policies change, you can
+  replace email verification with a password and change whether recipients see your email address.
 
 ### Fixed
 

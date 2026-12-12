@@ -179,6 +179,7 @@ export function listSends(base: string): SendList {
 
 export function sendEdit(cur: Json, send: Json): Json {
   const edited = new Set(Object.keys(send).map((k) => k.toLowerCase()));
+  if (s(ci(send, "password"))) edited.add("emails");
   const kept = Object.entries(cur).filter(([k]) => k.toLowerCase() !== "password" && !edited.has(k.toLowerCase()));
   const text = o(ci(send, "text"));
   const stored = o(ci(cur, "text"));
