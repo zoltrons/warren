@@ -1,8 +1,8 @@
 # Compatibility notes
 
-Warren supports **only the latest Vaultwarden release**; CI runs every e2e step against `ghcr.io/dani-garcia/vaultwarden:latest`
-and, because development targets the next release, against `ghcr.io/dani-garcia/vaultwarden:testing` (Vaultwarden main), on every
-push and daily.
+Warren supports **only the latest Vaultwarden release**. CI runs affected shards against
+`ghcr.io/dani-garcia/vaultwarden:testing` on pushes and pull requests. Full nightly and dispatched runs
+cover every shard on both `latest` and `testing` (see `tools/scope.mjs`).
 Older releases are neither tested nor supported. The notes below record what was verified and on which release.
 
 Facts verified against **Vaultwarden 1.37.4** (`vaultwarden/server@sha256:efb3cde9…`, local Docker)

@@ -60,6 +60,13 @@ file over 8 KiB gets a ceiling from its role.
 
 ### Modules, by concern
 
+`src/shared/settings.ts` holds the defaults used by both popup and worker. The sign-in storage
+restriction has its own authenticated route because changing it has side effects. Keep it out of
+`DIRECT_SETTING_KEYS`. Use `updateSettings(manualFillSettings)` to apply the preset to the latest
+settings inside the write queue. A popup or side panel can have an older snapshot.
+Classify new UI reads in `src/background/reply.ts` as parallel or queued. Both get a final epoch
+check before the reply. Keep the guards at each sensitive operation inside the handler too.
+
 | Concern | Go to | Notes |
 |---|---|---|
 | Message types, validation, caps | `src/shared/messages.ts`, `src/shared/validate.ts`, `src/shared/page-limits.ts` | Parse every message, never cast it (invariant 2). |
@@ -235,13 +242,16 @@ Every row is a `node tools/verify.mjs …` call; CI runs the same tasks (`ci.yml
 the container lint that `lint` runs locally). A push or PR runs only the jobs its files need (`tools/scope.mjs`: docs,
 site, brand and non-ci workflows need only the lint; TypeScript skips `rust`; unit tests and smoke tools skip `e2e`); the
 nightly run and the dispatched run a release requires run every job. Before a push, `node tools/verify.mjs push` runs
-what CI will run for the change, except e2e (`full` runs every check but e2e). The e2e suite is CI's job (both Vaultwarden
-tags, split in two halves each, on every push that changes code): locally run only the groups the change touches, `verify e2e` refuses without `--only` (`--all` overrides, for a change that really spans every group). Not for:
-a push, a rebase, "one more run to be sure", or a flake (rerun that one group once). Popup-only UI needs no e2e; the inline
+what CI will run for the change, except e2e (`full` runs the standard non-E2E stages). Scoped runs use affected shards on `testing`.
+Full runs also test `latest` and run `guards` in a temporary copy. Locally run only the groups the change touches.
+Use `verify e2e --only` with those groups. Reserve `--all` for a change spanning every group.
+A push or rebase alone needs no local E2E run. Rerun only a flaky group once. Popup-only UI needs no e2e; the inline
 menu and save bar (`menu.html`, `bar.html`, and the `popup.css` rules they share) run `--only inline`.
 
 | Changed | Run |
 |---|---|
+| Security gates | `quick fill` then `guards`. The temporary copy must pass its unit baseline. Each selected mutation must fail the expected test. |
+| Release packaging | `build size rebuild` compares unpacked files with the same inputs. |
 | TS outside autofill/crypto, docs-adjacent code | `npm run check` |
 | `src/ui/popup.css` tokens | `npm run check` (contrast is part of it) |
 | `src/autofill/*` | `npm run check`, `verify build fill` |

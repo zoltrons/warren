@@ -6,9 +6,9 @@ import { ApiError } from "../transport/http.ts";
 import { CoreError, coreAlive, coreCall } from "./core.ts";
 import { UserError, msg } from "./errors.ts";
 import { PIN_ONLY_MIN, pinOnlyStrong, sameKdf } from "./kdf.ts";
-import { assertOwner, lockEpoch, ownerEpoch } from "./lock.ts";
+import { assertEpoch, assertOwner, lockEpoch, ownerEpoch } from "./lock.ts";
 import { BLOCK, seal } from "./seal.ts";
-import { type Account, getDeviceId, getLocal, getSession, setLocal, updateSession } from "./store.ts";
+import { type Account, getDeviceId, getLocal, getSession, getSettings, setLocal, updateSession, updateSettings } from "./store.ts";
 import {
   afterUnlock,
   armPin,
@@ -100,9 +100,10 @@ export async function submitTwoFactor(provider: number, token: string, remember:
   if (!pending.challenge.providers.includes(provider)) throw new UserError("invalid", msg("errProviderNotOfferedByServer"));
   const code = provider === TWO_FACTOR.WebAuthn ? token : token.replace(/\s+/g, "");
   if (!code) throw new UserError("invalid", msg("errEnterTheVerificationCode"));
+  const allowRemember = remember && !(await getSettings()).limitSignInStorage;
   const grant = { email: pending.email, authHash, deviceId: await getDeviceId(), authRequest: pending.opener.kind === "device" ? pending.opener.id : undefined };
   try {
-    const t = await passwordToken(base, { ...grant, twoFactor: { provider, token: code, remember } });
+    const t = await passwordToken(base, { ...grant, twoFactor: { provider, token: code, remember: allowRemember } });
     await completeLogin({ base, email: pending.email, kdf: pending.kdf, via: pending.opener, epoch }, t);
   } catch (e) {
     if (!(e instanceof TwoFactorRequired || (e instanceof ApiError && e.status === 400))) throw e;
@@ -212,12 +213,23 @@ export async function setPin(pin?: string, pinOnly = false): Promise<void> {
     return;
   }
   // PIN-only keeps the PIN-wrapped key on disk, where the 5-try cap does not hold: only a strong PIN may open alone.
+  if (pinOnly && (await getSettings()).limitSignInStorage) throw new UserError("invalid", msg("limitSignInStorage"));
   if (pinOnly && !pinOnlyStrong(pin)) throw new UserError("invalid", msg("errPinOnlyWeak", String(PIN_ONLY_MIN)));
   const [protectedPin] = await seal([pin], BLOCK.secret);
   if (!protectedPin) throw new Error("PIN could not be encrypted");
   const key = await armPin(account, pin, epoch);
   const { pinKey: _, pinKdf: __, ...rest } = account;
   await checkEpoch(epoch, () => setLocal("account", { ...rest, protectedPin, ...(pinOnly ? { pinKey: key, pinKdf: PIN_KDF } : {}) }));
+}
+
+/** Serialized with PIN changes and logins by the UI write queue. Never silently remove an unlock method. */
+export async function setSignInStorage(limited: boolean): Promise<void> {
+  const epoch = lockEpoch();
+  if (limited && (await getLocal("account"))?.pinKey) throw new UserError("invalid", msg("removePersistentPin"));
+  await updateSettings(() => {
+    assertEpoch(epoch);
+    return { limitSignInStorage: limited };
+  });
 }
 
 interface PinCredential {

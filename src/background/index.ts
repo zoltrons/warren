@@ -1,10 +1,11 @@
 // Service worker entry. Stateless: listeners register synchronously at top level; handlers read state from chrome.storage.
 import { KDF_ARGON2ID } from "../shared/constants.ts";
+import { manualFillSettings } from "../shared/settings.ts";
 import {
-  type ErrorCode, PASSKEY_PORT, type PageRequest, parseFrameRequest, parsePageRequest, parseRequest,
-  type Request, type Response, type State, type VaultItem,
+  PASSKEY_PORT, type PageRequest, parseFrameRequest, parsePageRequest, parseRequest,
+  type Request, type Response, type State,
 } from "../shared/messages.ts";
-import { dispatchBy, ValidationError } from "../shared/validate.ts";
+import { dispatchBy } from "../shared/validate.ts";
 import { getServerInfo } from "../transport/config.ts";
 import { httpUrl, normalizeServerUrl } from "../shared/url.ts";
 import { NetworkError } from "../transport/http.ts";
@@ -12,16 +13,17 @@ import {
   answerLoginRequest, cancelTwoFactor, checkDeviceLogin, confirmReprompt,
   duoTabUpdated, finishSso, login, loginPasskeyAdd, loginPasskeyCreateStart, loginPasskeyList,
   loginPasskeyRemove, loginRequests, logout, passkeyLogin, passkeyLoginStart, PENDING_ALARM,
-  relocateRefreshToken, removeBiometric, sendTwoFactorEmail, setAfterUnlockWait, setBiometric, setPin, startDeviceLogin,
+  relocateRefreshToken, removeBiometric, sendTwoFactorEmail, setAfterUnlockWait, setBiometric, setPin, setSignInStorage, startDeviceLogin,
   startDuo, startSso, submitTwoFactor, unlock, unlockWithBiometric, unlockWithPin, UserError,
 } from "./account.ts";
+import { replyToRequest, requestMode, toError } from "./reply.ts";
 import { msg } from "./errors.ts";
 import {
   emergencyAction, emergencyConfirm, emergencyFingerprint, emergencyInvite,
   emergencyItem, emergencyList, emergencyTakeover, emergencyView,
 } from "./emergency.ts";
 import { clearLoginNote, ensurePush, LOGIN_REQUEST_NOTE, PUSH_ALARM, setPushQueue, syncIfStale } from "./push.ts";
-import { REPROMPT_MESSAGE, repromptGranted, repromptPending } from "./reprompt.ts";
+import { repromptGranted } from "./reprompt.ts";
 import { coreAlive, coreCall } from "./core.ts";
 import { safeKdf } from "./kdf.ts";
 import { AUTOLOCK_ALARM, assertEpoch, lockEpoch, lockNow, touchAutoLock } from "./lock.ts";
@@ -42,7 +44,7 @@ import { generateAlias, getAliasSettings, saveAliasSettings } from "./alias.ts";
 import {
   addAttachment, archive, breachEmails, clearClipboard, CLIPBOARD_ALARM, deleteAttachment, deleteFolder, deleteSend,
   downloadAttachment, ensureLoaded, exportVault, getSend, importVault, list as vaultList, moveToOrg, purge,
-  requireUnlocked, restore, save, saveFolder, saveSend, scheduleClipboardClear, sendList, setCollections, sync, trash,
+  readItemSecret, requireUnlocked, restore, save, saveFolder, saveSend, scheduleClipboardClear, sendList, setCollections, sync, trash,
 } from "./vault.ts";
 import { addGeneratorHistory, clearGeneratorHistory, generatorHistory } from "./seal.ts";
 
@@ -149,13 +151,11 @@ async function applySettings(req: Extract<Request, { type: "setSettings" }>): Pr
 
 // ---------- declarative typed request router ----------
 
-async function requireRepromptClear(id: string): Promise<void> {
-  if (repromptPending(await coreCall<VaultItem>({ op: "cipherSummary", id }))) throw new UserError("reprompt", REPROMPT_MESSAGE);
-}
-
 const withUnlocked = <R>(fn: (req: R) => unknown, touch = true) => async (req: R): Promise<unknown> => {
+  const epoch = lockEpoch();
   await requireUnlocked();
-  if (touch) await touchAutoLock();
+  if (touch) await touchAutoLock(epoch);
+  assertEpoch(epoch);
   return fn(req);
 };
 
@@ -175,11 +175,7 @@ const stateOp = <R>(fn: (req: R) => Promise<unknown>, kind: "unlock" | "login" |
   return finishState(kind);
 };
 
-const unlockedStateOp = <R>(fn: (req: R) => Promise<unknown>) => async (req: R): Promise<State> => {
-  await requireUnlocked();
-  await fn(req);
-  return finishState("other");
-};
+const unlockedStateOp = <R>(fn: (req: R) => Promise<unknown>) => stateOp(withUnlocked(fn, false));
 
 const loginPasskeyWrite = <R>(fn: (epoch: number, req: R) => Promise<unknown>) => async (req: R): Promise<unknown> => {
   const epoch = lockEpoch();
@@ -207,6 +203,8 @@ const routes: { [K in Request["type"]]: (req: Extract<Request, { type: K }>) => 
   unlockBiometric: stateOp((r) => unlockWithBiometric(r.prf), "unlock"),
   setBiometric: unlockedStateOp((r) => setBiometric(r.credentialId, r.prfSalt, r.prf)),
   removeBiometric: unlockedStateOp(() => removeBiometric()),
+  setSignInStorage: unlockedStateOp((r) => setSignInStorage(r.limited)),
+  applyManualFill: unlockedStateOp(() => updateSettings(manualFillSettings)),
   setPin: unlockedStateOp((r) => setPin(r.pin, r.pinOnly)),
   confirmReprompt: unlockedStateOp((r) => confirmReprompt(r.id, r.password)),
   repromptGranted: withUnlocked((r) => repromptGranted(r.id), false),
@@ -222,8 +220,8 @@ const routes: { [K in Request["type"]]: (req: Extract<Request, { type: K }>) => 
   sync: withUnlocked(async (r) => { const changed = await sync(r.force); if (changed) void resumePasskeys().catch(() => undefined); return changed ? vaultList() : null; }),
   startPasswordChange: withUnlocked((r) => startPasswordChange(r.id)),
   passkeyEnroll: withUnlocked((r) => openPasskeyEnroll(r.id)),
-  getItem: withUnlocked(async (r) => (await requireRepromptClear(r.id), coreCall({ op: "getCipher", id: r.id }))),
-  totp: withUnlocked(async (r) => (await requireRepromptClear(r.id), coreCall({ op: "totp", id: r.id })), false),
+  getItem: withUnlocked((r) => readItemSecret("getCipher", r.id)),
+  totp: withUnlocked((r) => readItemSecret("totp", r.id), false),
   saveItem: withUnlocked((r) => save(r.item, r.collectionIds)),
   moveToOrg: withUnlocked((r) => moveToOrg(r.id, r.organizationId, r.collectionIds)),
   setCollections: withUnlocked((r) => setCollections(r.id, r.collectionIds)),
@@ -282,24 +280,6 @@ const routes: { [K in Request["type"]]: (req: Extract<Request, { type: K }>) => 
   emergencyTakeover: withUnlocked((r) => emergencyTakeover(r.id, r.password).then(() => null)),
 };
 
-const READ_OPS = new Set<Request["type"]>([
-  "getState", "loginRequests", "notices", "vaultList", "getItem", "totp", "generate", "aliasSettings",
-  "generatorHistory", "downloadAttachment", "pageMatches", "takeNewLogin", "takeFieldPick",
-  "stashDraft", "readPageLogin", "sendList", "getSend", "passkeyPrompt", "repromptGranted",
-]);
-
-function toError(e: unknown): Response<unknown> {
-  let code: ErrorCode | undefined;
-  let error = e instanceof Error ? e.message : String(e);
-  if (e instanceof UserError) code = e.code;
-  else if (e instanceof ValidationError) code = "invalid";
-  else if (e instanceof NetworkError) {
-    code = "network";
-    error = msg("errCannotReachServer");
-  } else console.error(e);
-  return { ok: false, error, ...(code ? { code } : {}) };
-}
-
 const extensionPath = (url: string | undefined): string | undefined => {
   if (!url?.startsWith("chrome-extension://")) return undefined;
   try {
@@ -346,7 +326,7 @@ function handleTabMessage(raw: unknown, sender: chrome.runtime.MessageSender, ta
     return false;
   }
   if (parsed === "coalesced") return (reply({ ok: true, data: null }), false);
-  const go = () => parsed.run().then((data) => reply({ ok: true, data }), (e: unknown) => reply(toError(e)));
+  const go = replyToRequest(parsed.run, parsed.read, reply);
   const refresh = () => (frame || msgTypeOf(raw) !== "pageLoad" ? updateTabUi() : undefined);
   if (parsed.read) void go();
   else queue = queue.then(go, go).then(refresh);
@@ -361,8 +341,9 @@ function handleUiMessage(raw: unknown, reply: (r: Response<unknown>) => void): b
     reply(toError(e));
     return false;
   }
-  const run = () => Promise.resolve(dispatchBy("type", routes, req)).then((data) => reply({ ok: true, data }), (e: unknown) => reply(toError(e)));
-  if (READ_OPS.has(req.type)) void run();
+  const mode = requestMode(req.type);
+  const run = replyToRequest(() => dispatchBy("type", routes, req), mode !== "write", reply);
+  if (mode === "parallel") void run();
   else if (req.type === "lock") void run().then(updateTabUi);
   else queue = queue.then(run, run).then(updateTabUi);
   return true;

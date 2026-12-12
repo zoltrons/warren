@@ -670,3 +670,48 @@ test("a sync with the account's KDF changed on another device logs out; the same
   assert.equal(local.account, undefined, "logged out");
   assert.equal(local.vault, undefined, "the vault cache went with it");
 });
+
+test("item and TOTP reads stop at the summary until confirmation", async () => {
+  const { readItemSecret } = await import("./vault.ts");
+  reply.cipherSummary = { id: "flagged", Reprompt: 1 };
+  const start = ops.length;
+  try {
+    for (const op of ["getCipher", "totp"] as const) {
+      await assert.rejects(readItemSecret(op, "flagged"), { code: "reprompt" });
+    }
+    assert.deepEqual(ops.slice(start), ["cipherSummary", "cipherSummary"]);
+  } finally {
+    delete reply.cipherSummary;
+  }
+});
+
+test("a lock suppresses delayed read replies but preserves committed write outcomes", async () => {
+  const { replyToRequest, requestMode } = await import("./reply.ts");
+  const replies: unknown[] = [];
+  const finish = async () => { await lockNow(); return "result"; };
+  for (const type of ["getItem", "exportVault", "emergencyItem", "saveItem"] as const) {
+    const mode = requestMode(type);
+    if (type === "exportVault" || type === "emergencyItem") assert.equal(mode, "queuedRead");
+    const run = replyToRequest(finish, mode !== "write", (r) => replies.push(r));
+    await run();
+  }
+  assert.equal(replies.length, 4);
+  for (const result of replies.slice(0, 3)) {
+    assert.ok(result && typeof result === "object" && "code" in result);
+    assert.equal(result.code, "sessionExpired");
+    assert.ok(!("data" in result));
+  }
+  assert.deepEqual(replies[3], { ok: true, data: "result" });
+});
+
+test("a lock cancels queued reads before the handler starts", async () => {
+  const { replyToRequest } = await import("./reply.ts");
+  let started = false;
+  const replies: unknown[] = [];
+  const queued = replyToRequest(async () => { started = true; }, true, (r) => replies.push(r));
+  await lockNow();
+  await queued();
+  assert.equal(started, false);
+  assert.equal(replies.length, 1);
+  assert.partialDeepStrictEqual(replies[0], { ok: false, code: "sessionExpired" });
+});

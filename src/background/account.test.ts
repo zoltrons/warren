@@ -374,3 +374,33 @@ test("unlock does not wait for PIN Argon2id, and a lock drops stale background P
     holdPinProtect?.();
   }
 });
+
+test("limited sign-in storage clears every remembered login and rejects persistent PINs", async () => {
+  const { setSignInStorage, setPin } = await import("./account.ts");
+  local.account = { email: "a@b.test", pinKey: "wrapped" };
+  local.rememberTokens = { a: "first", b: "second" };
+  await assert.rejects(setSignInStorage(true), /Turn off PIN/);
+  assert.deepEqual(local.rememberTokens, { a: "first", b: "second" });
+  await setPin();
+  const storage = chrome.storage.local;
+  const original = storage.set;
+  try {
+    storage.set = async () => { throw new Error("quota"); };
+    await assert.rejects(setSignInStorage(true), /quota/);
+    assert.deepEqual(local.rememberTokens, { a: "first", b: "second" });
+  } finally {
+    storage.set = original;
+  }
+  await setSignInStorage(true);
+  assert.deepEqual(local.rememberTokens, {});
+  await assert.rejects(setPin("session-test", true), /Limit sign-in storage/);
+  await setPin("1234");
+  assert.equal((local.account as { pinKey?: string }).pinKey, undefined);
+  const running = login("a@b.test", "pw");
+  await answer("/identity/accounts/prelogin", KDF);
+  await answer("/identity/connect/token", { ...tokens("user-a", "r1"), TwoFactorToken: "unsolicited" });
+  await running;
+  assert.deepEqual(local.rememberTokens, {});
+  await setSignInStorage(false);
+  assert.deepEqual(local.rememberTokens, {});
+});

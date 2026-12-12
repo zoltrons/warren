@@ -1,4 +1,64 @@
-# Verification of SECURITY.md invariants (adversarial pass)
+# Security verification
+
+## 2026-12-12 targeted regression pass
+
+Working tree based on `7c3cd08` (0.1.4), Node 24.24.0, Helium 159.0.8154.58,
+local Vaultwarden `testing`. The checks below cover selected properties. They do not establish
+full coverage or replace independent review.
+
+The local run passed 315 unit tests, type checking, type-aware lint, contrast, build, size,
+the DOM smoke suite and the fixed-input rebuild. The auth group passed 17 steps, including
+cancellation of a two-step challenge and preserving Never when another window changes settings.
+The earlier combined vault and inline run passed 76 steps. During review a rerun timed out
+waiting for the blocked site to appear. The inline test now forces a settings refresh while
+the URL is being edited and checks the value before submission. A later Create account check
+did not observe the popup opening. Its probe now reports browser errors and restores the original
+method in a finally block. The final inline run passed 51 steps with none skipped. The cause
+of the earlier popup failure was not reproduced.
+These runs used the testing image only. The release workflow itself
+was linted locally and was not dispatched.
+
+| Rule | Evidence on this tree |
+|---|---|
+| 2, 5 | `src/offscreen/offscreen.test.ts` checks the sender ID, worker URL, absence of a tab and envelope target, with a positive control. |
+| 3, 4 | `tools/smoke-fill.mjs` runs the production click guard in an iframe. An immediate click is blocked, a visible click succeeds, opacity zero blocks it, and restoring visibility lets it work again after the delay. Parent-driven movement and all possible overlays remain outside this check. |
+| 6, 8 | `src/background/account.test.ts` checks persistent PIN rejection, session PIN setup, token cleanup across accounts, a failed preference write and an unsolicited token. `tests/e2e/auth.ts` checks remembered-device login, opting out and the next two-step login. |
+| 8b | `src/background/vault-race.test.ts` checks delayed parallel and queued reads across a lock and preserves the outcome of a completed write. Item and TOTP reads stop at a protected summary. `src/ui/dom.test.ts` checks a passive retry after a lock during the first popup snapshot. |
+| Data integrity | The vault and inline E2E groups passed 76 steps including independent decryption, stale edits, password history, attachment round trips, re-prompt and lock during a slow request. |
+| Release | `rebuild` compares unpacked extension files with fixed inputs. See `UPDATES.md` for its limits. |
+
+After `quick` and `fill`, run `node tools/verify.mjs guards`. It copies sources into a temporary directory,
+requires a clean unit baseline there and checks each named mutation. On this pass all nine triggered
+only their expected regression. CI runs them on scheduled and dispatched builds.
+
+| Mutation | Expected test |
+|---|---|
+| `storage-pin`, `storage-token`, `storage-forget` | limited sign-in storage clears every remembered login and rejects persistent PINs |
+| `queued-lock` | a lock cancels queued reads before the handler starts |
+| `reply-lock` | a lock suppresses delayed read replies but preserves committed write outcomes |
+| `item-confirm` | item and TOTP reads stop at the summary until confirmation |
+| `offscreen-sender` | offscreen accepts only the background worker and the correct envelope |
+| `origin-collect` | a frame on another origin is refused |
+| `origin-execute` | a write for another origin is refused, even with a plan made in this frame |
+
+### Next verification targets
+
+For rules 1 and 7 use `inline-auth.test.ts`, `url.test.ts` and `http.test.ts`. For 6a and 7a use
+`private.test.ts`, `seal.test.ts`, `kdf.test.ts` and `account.test.ts`. Use device approval and
+emergency flows for 8c and 8d. Review 9 through 10b with Rust vectors and malformed-item cases.
+For 11 through 11c use `fido2.test.ts`, `vault-race.test.ts` and the passkeys group. Revisit
+12 through 15 with DOM, clipboard, frame teardown and hidden-password tests. These are starting
+points for further verification. Record the precise test and revision before marking a rule verified.
+
+### Dependency exceptions
+
+Review `deny.toml` at the next SDK update or by 2027-01-31, whichever comes first.
+For RUSTSEC-2023-0071, check the locked RSA version, upstream fix status and private-operation
+call sites. For RUSTSEC-2026-0543, check whether the SDK still includes chrono and review its use.
+Remove each exception when its dependency is gone or the advisory no longer applies. Record the
+review evidence and next date for any exception that remains. No upstream fix is assumed here.
+
+## Historical verification of SECURITY.md invariants
 
 Date: 2026-11-07, against `e60272b` (0.0.12). Node 26.13.0, Helium for `test:fill`. Scope: invariants 1, 2, 3 (origin
 re-check only), 4, 7a, 8b and 11 (`checkRpId` only). The pass itself changed only tests. The fix for F1 came after it (see F1).
@@ -8,7 +68,7 @@ Method, per claim: find the code, find the test, then **mutate** the check (remo
 nothing would notice if the check were lost. For each such gap a test was written, and the mutation run again to show
 that the new test fails on the mutant and passes on the real code. The runner is `tools/mutate.mjs`: it does a textual replace, runs the suite and restores the file.
 `node tools/mutate.mjs` runs every mutation in this report, and `node tools/mutate.mjs <id>...` runs only the ones
-named. A mutant that hangs the suite counts as KILLED: the suite does not pass.
+named. This historical pass counted a timeout as KILLED. The current runner reports an inconclusive failure instead.
 
 Verdicts: **VERIFIED** = in the code, a test catches its removal, and no bypass was found. **PARTIAL** = in the code,
 but a gap remains (a bypass, or a check whose removal no test notices). **UNPROTECTED** = no test notices its removal.
@@ -119,7 +179,7 @@ SECURITY.md invariant 4 now states the narrower claim.
   The wording in SECURITY.md is now narrowed to match.
 - Nothing in scope was found to be entirely missing (no NOT IN CODE).
 
-## Invariants left untested
+## Invariants left untested in the historical pass
 
 - **8b** the remaining call sites that were not mutated one by one: `sync`'s other `commit`, `thenSync`, attachments,
   import/export and the clipboard (`vault.ts:193-388`), and `autofill.ts:48`, `autofill.ts:101`, `autofill.ts:136`.

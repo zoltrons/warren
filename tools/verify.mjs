@@ -3,6 +3,8 @@
 //   node tools/verify.mjs [stage|task ...] [--only|--except <e2e group,...>] [--coverage]
 //
 //   quick  (default)  typecheck, oxlint, unit tests, contrast (run in parallel)  ~1-2 s, after every change
+//   guards            mutation checks in a temporary copy after quick
+//   rebuild           compare an existing dist/ext with a clean bundle from the same inputs
 //   rust              cargo fmt --check, clippy, crypto test vectors
 //   ext               wasm build, extension build, size budget, fill/biometric smoke tests (no server)
 //   lint              actionlint, zizmor, gitleaks in the images ci.yml pins (docker or Apple container)
@@ -80,6 +82,17 @@ const tasks = {
   typecheck: () => (ensurePsl() ? shBuf("tsc -p tsconfig.json --noEmit")() : Promise.resolve({ ok: false, out: "fetch-psl failed" })),
   oxlint: shBuf("oxlint --type-aware src"),
   unit: () => shBuf(unitCmd())(),
+  // Mutations must never edit the developer's files, even if interrupted.
+  guards: sh(`set -eu
+    scratch=$(mktemp -d)
+    trap 'rm -rf "$scratch"' EXIT
+    cp -R src tools package.json "$scratch/"
+    ln -s "$PWD/node_modules" "$scratch/node_modules"
+    mkdir "$scratch/dist"
+    cp -R dist/psl.json dist/wasm "$scratch/dist/"
+    cd "$scratch"
+    node tools/verify.mjs unit > baseline.log || { tail -80 baseline.log; exit 1; }
+    node tools/mutate.mjs storage-pin storage-token storage-forget queued-lock reply-lock item-confirm offscreen-sender origin-collect origin-execute`),
   contrast: shBuf("node tools/check-contrast.mjs"),
   fmt: shBuf("cargo fmt --check"),
   clippy: sh("cargo clippy --all-targets -- -D warnings"),
@@ -87,6 +100,12 @@ const tasks = {
   vectors: sh("bash tools/fetch-test-vectors.sh && cargo test -p warren-core-wasm", { WARREN_TEST_VECTORS: "target/test-vectors" }),
   wasm: sh("bash tools/build-wasm.sh --simd && bash tools/build-wasm.sh --features register --out dist/wasm-register"),
   build: () => (ensurePsl() ? sh("node tools/build.mjs")() : Promise.resolve(false)),
+  rebuild: sh(`set -eu
+    snapshot=$(mktemp -d)
+    trap 'rm -rf "$snapshot"' EXIT
+    cp -R dist/ext "$snapshot/original"
+    node tools/build.mjs
+    diff -qr "$snapshot/original" dist/ext`),
   size: async () => {
     const r = spawnSync("node", ["tools/size-report.mjs", "--check"], { cwd: root, encoding: "utf8" });
     process.stdout.write(r.stdout + r.stderr);

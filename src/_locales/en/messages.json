@@ -110,6 +110,24 @@
   "verificationCode": {
     "message": "Verification code"
   },
+  "manualFillPreset": {
+    "message": "Manual fill preset"
+  },
+  "manualFillHint": {
+    "message": "Turn off inline menus, page-load fill, automatic submission and code copying. Use exact URL matching by default unless set to Never. Item rules stay unchanged."
+  },
+  "applyManualFill": {
+    "message": "Apply"
+  },
+  "limitSignInStorage": {
+    "message": "Limit sign-in storage"
+  },
+  "limitSignInStorageHint": {
+    "message": "Forget remembered two-step logins for all accounts on this browser and prevent PIN unlock after a restart. Turning this off won’t restore saved logins."
+  },
+  "removePersistentPin": {
+    "message": "Turn off PIN unlock first. You can set a session PIN afterwards."
+  },
   "rememberDevice": {
     "message": "Remember this device"
   },

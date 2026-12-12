@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseCoreRequest, parseFrameRequest, parsePasskeyCall, parsePageRequest, parseRequest } from "./messages.ts";
 
+import { DEFAULT_SETTINGS, manualFillSettings } from "./settings.ts";
+import { URI_MATCH } from "./constants.ts";
+
 const throws = (fn: () => unknown, what: RegExp) => assert.throws(fn, what);
 
 test("core requests: a KDF reaches the worker only as values its u8/u32 parameters hold", () => {
@@ -117,4 +120,16 @@ test("popup requests: a login passkey's WebAuthn response reaches the server wit
   assert.ok(r.type === "passkeyLogin");
   assert.deepEqual(JSON.parse(JSON.stringify(r.deviceResponse)), { id: "aQ", rawId: "aQ", type: "public-key", response });
   throws(() => parseRequest({ type: "loginPasskeyAdd", token: "t", name: "n", prf: "cA", deviceResponse: { id: "aQ", rawId: "aQ", type: "other", response: { attestationObject: "YQ", clientDataJSON: "Yg" } } }), /expected/);
+});
+
+test("manual fill turns off automatic actions and preserves Never", () => {
+  parseRequest({ type: "applyManualFill" });
+  for (const match of [URI_MATCH.Domain, URI_MATCH.Never]) {
+    const patch = manualFillSettings({ ...DEFAULT_SETTINGS, defaultUriMatch: match });
+    assert.deepEqual(patch, {
+      inlineMenu: false, autofillOnPageLoad: false, autosubmit: false, autoCopyTotp: false,
+      defaultUriMatch: match === URI_MATCH.Never ? URI_MATCH.Never : URI_MATCH.Exact,
+    });
+  }
+  throws(() => parseRequest({ type: "setSignInStorage", limited: "false" }), /boolean/);
 });

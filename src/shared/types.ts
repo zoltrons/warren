@@ -10,6 +10,7 @@ export interface LoginRequest { id: string; fingerprint: string; device: string;
 export interface TwoFactorChallenge { providers: number[]; emailHint?: string; webauthn?: string; duo?: { provider: number; url: string }; }
 
 export interface Settings {
+  limitSignInStorage: boolean;
   autoLockMinutes: number;
   timeoutAction: "lock" | "logout";
   lockOnSystemLock: boolean;

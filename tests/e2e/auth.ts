@@ -153,10 +153,21 @@ await step("an abandoned two-step login frees its master key without the popup",
   await expectUnlocked();
 });
 
-await step("TOTP two-step login with remember-device", async () => {
+await step("canceling two-step login clears the code and remember choice", async () => {
   await logout();
-  const code = await freshTotp();
   await loginAs(totpUser);
+  await fill("Verification code", "123456");
+  await page.getByText("Remember this device").click();
+  await click("Back");
+  await page.getByRole("heading", { name: "Log in" }).waitFor();
+  await loginAs(totpUser);
+  await page.getByRole("heading", { name: "Two-step login" }).waitFor();
+  assert.equal(await page.getByLabel("Verification code").inputValue(), "");
+  assert.equal(await page.getByLabel("Remember this device").isChecked(), false);
+});
+
+await step("TOTP two-step login with remember-device", async () => {
+  const code = await freshTotp();
   await page.getByRole("heading", { name: "Two-step login" }).waitFor();
   await fill("Verification code", "000000");
   await click("Continue");
@@ -171,6 +182,43 @@ await step("remembered device skips the second step", async () => {
   await logout();
   await loginAs(totpUser);
   await expectUnlocked();
+});
+
+await step("limited sign-in storage forgets the device and keeps the next login session-only for 2FA", async () => {
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByLabel("Limit sign-in storage").check();
+  await poll("remembered devices removed", () => sw.evaluate(async () => {
+    const { settings, rememberTokens } = await chrome.storage.local.get(["settings", "rememberTokens"]);
+    return settings?.limitSignInStorage && Object.keys(rememberTokens ?? {}).length === 0;
+  }));
+  await open();
+  await logout();
+  await loginAs(totpUser);
+  await page.getByRole("heading", { name: "Two-step login" }).waitFor();
+  assert.equal(await page.getByText("Remember this device").count(), 0);
+  await fill("Verification code", await freshTotp());
+  await click("Continue");
+  await expectUnlocked();
+  assert.deepEqual(await sw.evaluate(async () => (await chrome.storage.local.get("rememberTokens")).rememberTokens), {});
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByLabel("Limit sign-in storage").uncheck();
+  await poll("storage preference restored", () => sw.evaluate(async () => (await chrome.storage.local.get("settings")).settings?.limitSignInStorage === false));
+  await open();
+});
+
+await step("manual fill preserves Never chosen after the settings screen opened", async () => {
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Apply", exact: true }).waitFor();
+  // Another window changes the default while the original view still shows Domain.
+  await page.evaluate(() => chrome.runtime.sendMessage({ type: "setSettings", defaultUriMatch: 5 }));
+  await click("Apply");
+  await poll("manual fill saved", () => sw.evaluate(async () => {
+    const { settings } = await chrome.storage.local.get("settings");
+    return settings.inlineMenu === false && settings.autoCopyTotp === false;
+  }));
+  assert.equal(await sw.evaluate(async () => (await chrome.storage.local.get("settings")).settings.defaultUriMatch), 5);
+  await page.evaluate(() => chrome.runtime.sendMessage({ type: "setSettings", defaultUriMatch: 0, inlineMenu: true, autoCopyTotp: true }));
+  await open();
 });
 
 await step("YubiKey OTP two-step login sends provider 3 with the typed OTP", async () => {

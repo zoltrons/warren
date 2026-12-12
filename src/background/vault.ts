@@ -164,7 +164,17 @@ export async function list(): Promise<VaultList> {
 }
 
 async function requireReprompt(id: string): Promise<void> {
-  if (repromptPending(await coreCall<VaultItem>({ op: "cipherSummary", id }))) throw new UserError("reprompt", REPROMPT_MESSAGE);
+  const epoch = lockEpoch();
+  const item = await coreCall<VaultItem>({ op: "cipherSummary", id }, () => assertEpoch(epoch));
+  assertEpoch(epoch);
+  if (repromptPending(item)) throw new UserError("reprompt", REPROMPT_MESSAGE);
+}
+
+/** Item reads share the same gate as edits, sharing and attachment operations. */
+export async function readItemSecret(op: "getCipher" | "totp", id: string): Promise<unknown> {
+  const epoch = lockEpoch();
+  await requireReprompt(id);
+  return coreCall({ op, id }, () => assertEpoch(epoch));
 }
 
 export async function save(item: Record<string, unknown>, collectionIds?: string[]): Promise<VaultList> {

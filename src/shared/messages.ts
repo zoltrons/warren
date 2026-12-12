@@ -143,6 +143,8 @@ const requestSchema = taggedUnion(
     unlockBiometric: { prf: str },
     setBiometric: { credentialId: str, prfSalt: str, prf: str },
     removeBiometric: {},
+    setSignInStorage: { limited: bool },
+    applyManualFill: {},
     setPin: refine(obj({ pin: opt(str), pinOnly: opt(bool) }), (s) => {
       if (s.pin !== undefined && !s.pin) throw new ValidationError("pin: required");
     }),

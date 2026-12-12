@@ -221,14 +221,15 @@ Other content scripts are registered at runtime (`chrome.scripting.registerConte
 ## Storage and lock model
 
 * `chrome.storage.local`: server URL, device id, encrypted vault (as returned by `/api/sync`),
-  protected user key, KDF params, refresh token (plain, like the official extension; the area is
-  set to `TRUSTED_CONTEXTS` so content scripts cannot read it), 2FA remember tokens, settings,
-  generator history and (with PIN unlock on) the PIN, both encrypted with the user key.
-* `chrome.storage.session`: lock state, access token, pending 2FA login, and with PIN unlock on the
-  user key wrapped with the PIN key (bitwarden-crypto `PinKey`, account KDF). The unlocked user key
-  lives only in the offscreen document's WASM memory. A browser restart empties this area, so the
-  master password is needed once; that unlock re-wraps the key with the stored PIN. Five wrong PINs
-  log out.
+  protected user key, KDF parameters, settings and encrypted history. A persisted refresh token is sealed
+  with the user key. Legacy plaintext tokens migrate on unlock. Two-step remember tokens are plaintext
+  unless disabled. `account.ts:setSignInStorage` clears them and refuses to enable the restriction while
+  a persistent PIN exists. The restriction applies across accounts in this profile.
+* `chrome.storage.session` holds lock state, access tokens, pending two-step login and the PIN-wrapped
+  user key for session PINs. A persistent PIN also stores a wrapped key locally. New PIN keys use
+  `PIN_KDF`. The encrypted PIN can arm a new session after unlock. Five incorrect attempts log out.
+* `shared/settings.ts` supplies defaults to the popup and worker. `background/reply.ts` checks the
+  lock epoch immediately before returning a parallel or queued UI read or a concurrent page or frame read.
 * Settings live in `chrome.storage.local` too: lock/timeout, inline menu (all/cards/identities),
   save prompt + never-save hosts, default password manager, favicons, TOTP copy, context-menu entry,
   default URI match strategy, clear-clipboard delay (30 s … 5 min, or never), autofill on page load

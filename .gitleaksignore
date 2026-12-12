@@ -4,3 +4,7 @@
 6b03a53026c81859e957489f6ddd6e7c6197d76a:tests/e2e/vectors.ts:generic-api-key:42
 # Not a secret: a fake OpenSSH key (a header and the letter k) in the 1Password SSH key import test.
 a8607c4c6857d50867a4568436b14b726401b46a:src/shared/import-foreign.test.ts:private-key:146
+# Same E2E manifest public key in three historical builds (SPKI SHA-256 starts 3e7c7e5a7ba23f7a).
+4bf43e830ff3b4c85414ce54cad18d3ddb2e0c73:tools/build.mjs:generic-api-key:32
+36715c09c8e679ca22ddf4191dfc9513203b8b03:tools/build.mjs:generic-api-key:32
+20f4f48dfbed2cf3767a2efac656b58e7d8f1460:tools/build.mjs:generic-api-key:32

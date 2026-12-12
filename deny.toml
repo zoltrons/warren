@@ -1,10 +1,12 @@
 # CI runs `cargo deny check advisories bans sources` (ci.yml, release.yml); licenses are not checked.
 [advisories]
 ignore = [
+  # Review by 2027-01-31 or at the next SDK update, whichever comes first. See docs/VERIFICATION.md.
   # Marvin timing attack on RSA private-key ops; no patched `rsa` exists. It comes in through
   # bitwarden-crypto. The server picks the ciphertexts, but sees too few decryptions, too coarsely
   # timed, to run the attack (docs/SECURITY.md, Known gaps). Drop when rsa is patched.
   { id = "RUSTSEC-2023-0071", reason = "no fix upstream; one RSA decryption per sync or request, far too few timings for the attack (docs/SECURITY.md)" },
+  # Review by 2027-01-31 or at the next SDK update, whichever comes first.
   # chrono marked unmaintained (no vulnerability). Only bitwarden-crypto pulls it in (bitwarden-logging, schemars);
   # Warren calls none of its date code. Drop when an UPSTREAM_SYNC rev no longer depends on it.
   { id = "RUSTSEC-2026-0543", reason = "unmaintained, not vulnerable; only through bitwarden-crypto, re-check at every UPSTREAM_SYNC" },

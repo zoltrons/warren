@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Mutation check for the SECURITY.md invariants (docs/VERIFICATION.md): removes or inverts one check at a time, runs
-// the suite that should notice, and restores the file. KILLED = a test failed (or the suite hung), SURVIVED = nothing
+// the suite that should notice, and restores the file. KILLED = a test failed, SURVIVED = nothing
 // noticed the check was gone. Run on a clean tree: an interrupted run can leave a mutant behind (`git diff` shows it).
 //   node tools/mutate.mjs [id...]      no ids: all of them (several minutes; a hung suite waits for its timeout)
 import { execSync } from "node:child_process";
@@ -9,10 +9,18 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const unit = "npm test";
+const unit = "node tools/verify.mjs unit";
 const fill = "node tools/verify.mjs fill";
 const preview = "node dev/preview/build.mjs && node dev/preview/shot.mjs";
 const M = [
+  // Local storage and request gates. The nightly check requires the named regression to fail.
+  ["storage-pin", "src/background/account.ts", "if (pinOnly && (await getSettings()).limitSignInStorage)", "if (false)", unit, "limited sign-in storage"],
+  ["storage-token", "src/background/account-core.ts", "if (t.TwoFactorToken && !(await getSettings()).limitSignInStorage)", "if (t.TwoFactorToken)", unit, "limited sign-in storage"],
+  ["storage-forget", "src/background/store.ts", "const forget = next.limitSignInStorage && !current.limitSignInStorage;", "const forget = false;", unit, "limited sign-in storage"],
+  ["queued-lock", "src/background/reply.ts", "if (read) assertEpoch(epoch);\n      const data", "const data", unit, "a lock cancels queued reads"],
+  ["reply-lock", "src/background/reply.ts", "if (read) assertEpoch(epoch);\n      result", "result", unit, "a lock suppresses delayed read replies"],
+  ["item-confirm", "src/background/vault.ts", "  await requireReprompt(id);\n  return coreCall({ op, id }", "  return coreCall({ op, id }", unit, "item and TOTP reads stop at the summary"],
+  ["offscreen-sender", "src/offscreen/offscreen.ts", "sender.url !== SW_URL || sender.tab", "sender.tab", unit, "offscreen accepts only the background worker"],
   // 7a guardKdf
   ["kdf-floorMin", "src/background/account-core.ts", "if (tooWeak(kdf))", "if (false && tooWeak(kdf))", unit],
   ["kdf-downgrade", "src/background/account-core.ts", "if (kdfDowngrade(kdf, floors[key]))", "if (false && kdfDowngrade(kdf, floors[key]))", unit],
@@ -52,8 +60,8 @@ const M = [
   ["parse-challengeCap", "src/shared/messages.ts", "const challengeField = capped(64 * 1024);", "const challengeField = str;", unit],
   ["parse-pageString", "src/shared/messages.ts", "const pageString = opt(capped(MAX_PAGE_STRING));", "const pageString = opt(str);", unit],
   // 3 origin in page
-  ["origin-collect", "src/autofill/page.ts", "if (location.origin !== req.origin) return", "if (false) return", fill],
-  ["origin-execute", "src/autofill/executor/fill.ts", "if (location.origin !== req.origin) return", "if (false) return", fill],
+  ["origin-collect", "src/autofill/page.ts", "if (location.origin !== req.origin) return", "if (false) return", fill, "a frame on another origin is refused"],
+  ["origin-execute", "src/autofill/executor/fill.ts", "if (location.origin !== req.origin) return", "if (false) return", fill, "a write for another origin is refused"],
   // 11 checkRpId
   ["rp-noSuffix", "src/offscreen/fido2.ts", "|| (isPublicSuffix(id) && !isLoopback(id))", "", unit],
   ["rp-noSecure", "src/offscreen/fido2.ts", "if (!secure ||", "if (", unit],
@@ -76,12 +84,16 @@ const M = [
 ];
 
 const only = process.argv.slice(2);
-for (const [id, file, from, to, cmd] of M) {
+for (const name of only) {
+  if (!M.some(([id]) => id === name)) throw new Error(`Unknown mutation: ${name}`);
+}
+for (const [id, file, from, to, cmd, expected] of M) {
   if (only.length && !only.includes(id)) continue;
   const path = join(root, file);
   const orig = readFileSync(path, "utf8");
   const n = orig.split(from).length - 1;
   if (n !== 1) {
+    process.exitCode = 1;
     console.log(`| ${id} | NOT APPLIED (${n} matches) |`);
     continue;
   }
@@ -91,12 +103,20 @@ for (const [id, file, from, to, cmd] of M) {
   try {
     execSync(cmd, { cwd: root, stdio: "pipe", timeout: 240_000 });
   } catch (e) {
-    status = "KILLED";
+    status = "INCONCLUSIVE";
     const out = String(e.stdout) + String(e.stderr);
-    failed = [...new Set([...out.matchAll(/^\s*(?:✖|not ok \d+ -) (.+?)(?: \(\d.*)?$/gm)].map((m) => m[1].trim()))].slice(0, 3).join(" ; ");
+    if (cmd === preview) failed = out.match(/^lock during a screen change shows .+$/m)?.[0] ?? "";
+    else if (cmd === fill) failed = out.match(/^✘ (.+)$/m)?.[1] ?? "";
+    else {
+      const names = [...out.matchAll(/^\s*(?:✖|not ok \d+ -) (.+?)(?: \(\d.*)?$/gm)].map((m) => m[1].trim());
+      failed = [...new Set(names.filter((name) => name !== "failing tests:"))].slice(0, 3).join(" ; ");
+    }
+    const singleFailure = cmd !== unit || /(?:ℹ|#) fail 1\b/.test(out);
+    if (e.status === 1 && failed && (!expected || (failed.startsWith(expected) && singleFailure))) status = "KILLED";
     if (!failed) failed = out.split("\n").filter((l) => /error|Error/.test(l)).slice(0, 2).join(" / ");
   } finally {
     writeFileSync(path, orig);
   }
+  if (status !== "KILLED") process.exitCode = 1;
   console.log(`| ${id} | ${file} | ${cmd} | ${status} | ${failed} |`);
 }

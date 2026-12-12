@@ -16,10 +16,12 @@ need (`tools/scope.mjs`: docs need none, TypeScript skips the Rust job); the nig
 | Task | Command |
 |---|---|
 | After every change: types, `oxlint --type-aware`, unit tests (`src/**/*.test.ts`, `tools/*.test.mjs`), contrast (~2 s, parallel) | `npm run check` (= `node tools/verify.mjs`) |
+| Security regression checks after quick and fill, in a temporary copy | `node tools/verify.mjs guards` |
+| Compare unpacked builds with fixed inputs | `node tools/verify.mjs build rebuild` |
 | Before every push: what CI runs for this change but e2e (scope from the files that differ from origin/main) | `node tools/verify.mjs push` |
-| Every check but e2e (wasm, rust, build, size, smoke tests, workflow/secret lint), before a version commit | `node tools/verify.mjs full` |
+| Standard non-E2E checks (wasm, rust, build, size, smoke tests, workflow/secret lint), before a version commit | `node tools/verify.mjs full` |
 | e2e vs. Vaultwarden **testing** (main, the next release: development target) + mock IdP; `VW_TAG=latest` for the supported release, CI runs both | `bash dev/vaultwarden/up.sh` (docker or Apple `container`), then `node tools/verify.mjs e2e --only vault,inline` |
-| One task | `node tools/verify.mjs <task>`: `typecheck oxlint unit contrast fmt clippy vectors wasm build size fill biometric lint e2e` |
+| One task | `node tools/verify.mjs <task>`: `typecheck oxlint unit contrast guards fmt clippy vectors wasm build rebuild size fill biometric lint e2e` |
 | Release, once the `Version X.Y.Z` commit is on main | `bash tools/release.sh X.Y.Z` (starts a full ci run and waits for it, signs, pushes the tag) |
 | UI screenshots, stubbed worker | `node dev/preview/build.mjs && node dev/preview/shot.mjs [dir] [--only list,menu]` |
 | Icons from `brand/icon.svg` + `brand/wordmark.svg` | `node tools/icons.mjs [--sheet out.png]` |
@@ -41,8 +43,9 @@ menu.html/bar.html frames     --FrameRequest--> background/inline.ts
 page.js/content.js --CollectedPageDetails--> background/engine.ts --> autofill/{clues,classify,plan,safe-regex}.ts (pure TS, no keys)
 ```
 
+- `src/shared/settings.ts` — common settings defaults and manual fill preset.
 - `src/shared/messages.ts` + `types.ts` + `validate.ts` — schema-first message definitions (`taggedUnion` infers both TS union and runtime validator: `Request`, `PageRequest`, `FrameRequest`, `CoreRequest`, `PasskeyCall`), discriminated `State`, `VaultItem`, `ErrorCode`, size caps.
-- `src/background/` — stateless service worker: `index.ts` declarative typed route table, `account*.ts` login/2FA/SSO/unlock (discriminated `Opener`/`PendingOpener`), `vault.ts` sync/save/import/export/attachments/clipboard, `autofill.ts` fill/context menu/badge/icon, `inline.ts` + `save-bar.ts` (discriminated `PendingSave`), `passkey.ts` + `passkey-rp.ts`, `push.ts`, `lock.ts`, `reprompt.ts`, `store.ts`, `core.ts`.
+- `src/background/` — stateless service worker: `index.ts` declarative typed route table, `reply.ts` final read guard, `account*.ts` login/2FA/SSO/unlock (discriminated `Opener`/`PendingOpener`), `vault.ts` sync/save/import/export/attachments/clipboard, `autofill.ts` fill/context menu/badge/icon, `inline.ts` + `save-bar.ts` (discriminated `PendingSave`), `passkey.ts` + `passkey-rp.ts`, `push.ts`, `lock.ts`, `reprompt.ts`, `store.ts`, `core.ts`.
 - `src/offscreen/` — holds keys + decrypted vault in a dedicated crypto worker off the renderer main thread (terminating the worker + closing the document on lock frees Argon2id's 64+ MiB WASM heap immediately): `offscreen.ts`, `worker.ts`, `store-state.ts`, `vault.ts`, `io.ts`, `passkeys.ts`, `fido2.ts`.
 - `src/transport/` — fetch client (`http.ts` bounded bodies, `auth.ts`, `vault.ts`, `hub.ts`); no keys.
 - `src/autofill/` — `clues.ts`, `classify.ts`, `plan.ts`, `safe-regex.ts` (pure field classification, fill planner, budget-capped Thompson NFA), `collector/`, `executor/fill.ts`, `page.ts`, `content.ts`, `passkey-*.ts`, `match.ts`.
@@ -57,7 +60,8 @@ page.js/content.js --CollectedPageDetails--> background/engine.ts --> autofill/{
 
 - **UI→worker request:** add variant once in `requestSchema` (`messages.ts`) → handler entry in `routes` (`background/index.ts`) → `send()` from `ui/*`.
 - **Crypto/vault op:** add variant once in `coreRequestSchema` (`messages.ts`) → handler entry in `ops` (`offscreen/worker.ts`) → fn in `api.rs` + `lib.rs`.
-- **Returns item secrets:** must pass `repromptPending` (reprompt.ts).
+- **Returns item secrets:** route item and TOTP reads through `vault.ts:readItemSecret`. Keep per-operation checks for fill, passkeys and attachments. Classify parallel and queued reads in `reply.ts:requestMode` for the final epoch check.
+- **Security changes:** update the evidence in `docs/VERIFICATION.md`. A new nightly mutant must name the regression it triggers. Never weaken a test, ignore a scan or extend an advisory review date just to get green CI.
 - **String:** `src/_locales/{en,tr}/messages.json` (same key in both), `t("key")` in the UI, `msg("key")` in the worker. **Color:** a token in `popup.css` (both dark blocks),
   then `npm run check`.
 - **Permission:** `src/manifest.json` + a written reason in SECURITY.md.

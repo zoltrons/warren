@@ -342,6 +342,47 @@ scenario("custom fields fill by label, name and id, and tick checkboxes", "custo
   assert.deepEqual(await page.evaluate(() => ["remember", "news", "r"].map((id) => document.getElementById(id).checked)), [true, false, true]);
 });
 
+// Exercise the production guard in a real iframe. E2E builds deliberately skip this guard.
+scenario("inline actions require a visible frame and recover after visibility returns", "visibility", async (page) => {
+  const guard = (await build({
+    stdin: { contents: 'import { guardClicks } from "./src/ui/dom.ts"; guardClicks();', resolveDir: root },
+    bundle: true, write: false, format: "iife",
+  })).outputFiles[0].text;
+  const accepted = await page.evaluate(async (source) => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const doc = frame.contentDocument;
+    const button = doc.createElement("button");
+    button.textContent = "Select";
+    doc.body.append(button);
+    let clicked = false;
+    button.onclick = () => { clicked = true; };
+    const script = doc.createElement("script");
+    script.textContent = "chrome.i18n = {getMessage: () => 'en'};\n" + source;
+    doc.body.append(script);
+    const click = () => { clicked = false; button.click(); return clicked; };
+    const results = [click()];
+    for (const opacity of ["1", "0", "1"]) {
+      frame.style.opacity = opacity;
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("frame visibility timeout")), 5000);
+        const observer = new frame.contentWindow.IntersectionObserver((entries) => {
+          if (entries.at(-1).isVisible !== (opacity === "1")) return;
+          observer.disconnect();
+          clearTimeout(timer);
+          resolve();
+        }, { trackVisibility: true, delay: 100 });
+        observer.observe(doc.body);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      results.push(click());
+    }
+    frame.remove();
+    return results;
+  }, guard);
+  assert.deepEqual(accepted, [false, true, false, true]);
+});
+
 const concurrency = Math.min(6, queue.length);
 let cursor = 0;
 async function worker() {
@@ -354,6 +395,8 @@ async function worker() {
     const job = queue[cursor++];
     current = job.name;
     await page.setContent(`<!doctype html><meta charset="utf-8"><title>${job.key}</title><body>${fixtures[job.key] ?? ""}</body>`, { waitUntil: "domcontentloaded" });
+    // setContent replaces the DOM but retains the worker page's window between scenarios.
+    await page.evaluate(() => { delete window.submitted; });
     await page.evaluate(bundle);
     try {
       await job.fn(page);

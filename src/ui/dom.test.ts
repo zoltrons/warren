@@ -28,6 +28,23 @@ Date.now = () => now;
 const { ago, guardClicks, h, leave, plural, wordsStartWith, when } = await import("./dom.ts");
 guardClicks();
 
+test("a lock during the initial snapshot retries once without extending the timeout", async (t) => {
+  const original = chrome;
+  t.after(() => set("chrome", original));
+  Object.assign(document, { addEventListener: () => undefined });
+  const { stateRequest, getState } = await import("./popup-state.ts");
+  const requests: unknown[] = [];
+  const runtime = { sendMessage: async (req: unknown) => {
+    requests.push(req);
+    if (requests.length === 1) return { ok: false, code: "sessionExpired", error: "locked" };
+    return { ok: true, data: { phase: "locked" } };
+  } };
+  set("chrome", { ...chrome, runtime });
+  await stateRequest({ type: "getState" });
+  assert.equal(getState()?.phase, "locked");
+  assert.deepEqual(requests, [{ type: "getState" }, { type: "getState", passive: true }]);
+});
+
 /** True when the guard let the click through to the buttons. */
 function click(): boolean {
   let blocked = false;

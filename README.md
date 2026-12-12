@@ -18,8 +18,8 @@ Your vault is decrypted only in memory and locks itself when you walk away.
 >
 > Warren is an unofficial client and is not affiliated with Bitwarden, Inc. or the Vaultwarden project.
 
-**Server:** the latest Vaultwarden release only. Older releases are neither tested nor supported. Every change is
-also tested against Vaultwarden's `testing` image, so the next release works on the day it ships.
+**Server:** the latest Vaultwarden release only. Older releases are neither tested nor supported. Changes run the affected end-to-end tests against Vaultwarden's `testing` image.
+Nightly and full release checks cover both `latest` and `testing`.
 
 ## Screenshots
 
@@ -82,6 +82,10 @@ Rendered from the popup with a stubbed worker (`node dev/preview/build.mjs && no
   browser start; re-prompt for the master password on protected items.
 - Two-step login (authenticator, email, YubiKey, Duo, WebAuthn), SSO, and log in with another device, including
   approving requests from other devices.
+- In Settings → Security, **Limit sign-in storage** forgets remembered two-step logins for all accounts in
+  this browser profile and prevents persistent PIN setup. Remove a persistent PIN first. This setting is optional.
+- **Manual fill preset** disables inline menus, page-load fill, auto-submit and automatic TOTP copying.
+  It sets exact URL matching unless the default is Never. Individual item rules take precedence.
 - Copied values are cleared after a minute by default.
 
 **Interface**

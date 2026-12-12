@@ -1,10 +1,10 @@
 // Settings tab of the popup / side panel: autofill, security, appearance, vault, account, about sections.
 import { AUTO_LOCK_CHOICES, CLEAR_CLIPBOARD_CHOICES, type ClearClipboardDelay, URI_MATCH, URI_MATCH_ADVANCED } from "../shared/constants.ts";
-import type { Request, Settings, SignupUsernames, State } from "../shared/messages.ts";
+import type { Settings, SignupUsernames, State } from "../shared/messages.ts";
 import { applyTheme, checkedOf, type Child, h, inPanel, inputVal, leave, plural, type Props, rowOf, savedTheme, setUiPref, switchOf, t, THEMES, uiPref, when, WIDTHS, withChevron, withReveal } from "./dom.ts";
 import { openEmergency } from "./emergency.ts";
 import { icon } from "./icons.ts";
-import { act, armedLogout, busyBar, disableBiometric, draft, errorBox, host, inTab, render, setupBiometric, ui, windowId } from "./popup-state.ts";
+import { act, armedLogout, bound, busyBar, disableBiometric, draft, errorBox, host, inTab, render, setupBiometric, ui, windowId } from "./popup-state.ts";
 import { exportImportRows, filterSettings, loginPasskeySection, row, settingsSearch, settingsSection, syncNow } from "./settings-data.ts";
 import { uriMatchLabel } from "./vault-edit.ts";
 import { clearOpened, hasOpened, iconButton, recentShown, setRecentShown } from "./vault-shared.ts";
@@ -25,18 +25,20 @@ const toggle = (label: string, checked: boolean, onchange: (box: HTMLInputElemen
   switchOf(h("input", { type: "checkbox", checked, "aria-label": label, onchange: (e: Event) => { if (e.target instanceof HTMLInputElement) onchange(e.target); } }));
 
 /** A row to type a website into; the worker turns it into a host name or refuses it. */
-const hostForm = (label: string, req: (h0: string) => Request) =>
+const hostForm = (label: string, key: "addBlocked" | "addNeverSave") =>
   h(
     "form",
     {
       class: "row",
       onsubmit: (e: Event) => {
         e.preventDefault();
-        const input = e.currentTarget instanceof HTMLFormElement ? e.currentTarget.querySelector("input") : null;
-        if (input?.value.trim()) void act(req(input.value));
+        const value = draft[key].trim();
+        if (!value) return;
+        draft[key] = "";
+        void act({ type: "setSettings", [key]: value });
       },
     },
-    h("input", { type: "text", inputmode: "url", autocomplete: "off", spellcheck: false, "aria-label": label, placeholder: "example.com" }),
+    bound(key, { type: "text", inputmode: "url", autocomplete: "off", spellcheck: false, "aria-label": label, placeholder: "example.com" }),
     h("button", { type: "submit", class: "btn tonal small", disabled: ui.busy }, label),
   );
 
@@ -103,7 +105,7 @@ function autofillSection(s: Unlocked): HTMLElement {
         ? row(plural("neverSaveSites", cfg.neverSave.length), undefined, h("button", { type: "button", class: "btn text small", onclick: () => void act({ type: "setSettings", clearNeverSave: true }) }, t("clear")))
         : null,
       ...cfg.neverSave.map((h0) => row(h0, undefined, iconButton("close", t("removeNeverSave", h0), (e) => leave(rowOf(e), () => void act({ type: "setSettings", removeNeverSave: h0 }))))),
-      cfg.savePrompt ? hostForm(t("addNeverSave"), (h0) => ({ type: "setSettings", addNeverSave: h0 })) : null,
+      cfg.savePrompt ? hostForm(t("addNeverSave"), "addNeverSave") : null,
       row(t("defaultManager"), t("defaultManagerHint"), toggle(t("defaultManager"), cfg.defaultManager, onDefaultManagerToggle)),
       row(t("attentionBanner"), t("attentionBannerHint"), toggle(t("attentionBanner"), uiPref("attentionBanner") === "on", (b) => setUiPref("attentionBanner", b.checked ? "on" : "off"))),
       row(t("breachOnSave"), t("breachOnSaveHint"), toggle(t("breachOnSave"), uiPref("breachSave") === "on", (b) => setUiPref("breachSave", b.checked ? "on" : "off"))),
@@ -181,7 +183,7 @@ function blockedSection(cfg: Settings): HTMLElement {
       "div",
       { class: "group" },
       ...cfg.blocked.map((h0) => row(h0, undefined, iconButton("close", t("unblockSite", h0), (e) => leave(rowOf(e), () => void act({ type: "setSettings", removeBlocked: h0 }))))),
-      hostForm(t("blockSite"), (h0) => ({ type: "setSettings", addBlocked: h0 })),
+      hostForm(t("blockSite"), "addBlocked"),
     ),
   );
 }
@@ -220,7 +222,7 @@ function accountSection(s: Unlocked): HTMLElement {
 function pinSetupRows(s: Unlocked): Child[] {
   if (!ui.pinSetup || s.pinSet) return [];
   return [
-    row(t("pinLockOnRestart"), t("pinLockOnRestartHint"), toggle(t("pinLockOnRestart"), pinLock, (b) => (pinLock = b.checked))),
+    s.settings.limitSignInStorage ? null : row(t("pinLockOnRestart"), t("pinLockOnRestartHint"), toggle(t("pinLockOnRestart"), pinLock, (b) => (pinLock = b.checked))),
     h(
       "form",
       {
@@ -229,7 +231,7 @@ function pinSetupRows(s: Unlocked): Child[] {
           e.preventDefault();
           const pin = draft.pin;
           draft.pin = "";
-          void act({ type: "setPin", pin, pinOnly: !pinLock }).then((ok) => {
+          void act({ type: "setPin", pin, pinOnly: !s.settings.limitSignInStorage && !pinLock }).then((ok) => {
             if (ok) ui.pinSetup = false;
             render();
           });
@@ -255,6 +257,7 @@ function securitySection(s: Unlocked): HTMLElement {
   );
   const onPinToggle = (b: HTMLInputElement) => {
     if (b.checked) {
+      pinLock = true;
       ui.pinSetup = true;
       return render();
     }
@@ -270,6 +273,10 @@ function securitySection(s: Unlocked): HTMLElement {
       { class: "group" },
       row(t("lockNow"), undefined, icon("lock"), { class: "row action-row", type: "button", onclick: () => void act({ type: "lock" }) }, "button"),
       row(t("emergencyAccess"), t("emergencyAccessSub"), icon("chevron"), { type: "button", onclick: () => openEmergency({ rerender: render }) }, "button"),
+      row(t("manualFillPreset"), t("manualFillHint"), h("button", { type: "button", class: "btn tonal small", disabled: ui.busy,
+        onclick: () => void act({ type: "applyManualFill" }) }, t("applyManualFill"))),
+      row(t("limitSignInStorage"), t("limitSignInStorageHint"), toggle(t("limitSignInStorage"), s.settings.limitSignInStorage,
+        (b) => void act({ type: "setSignInStorage", limited: b.checked }))),
       row(t("autoLock"), undefined, withChevron(autoLockSelect)),
       row(t("timeoutAction"), undefined, withChevron(timeoutSelect)),
       boolRow(s.settings, "lockOnSystemLock", "lockOnSystemLock"),

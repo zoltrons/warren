@@ -162,7 +162,7 @@ export async function completeLogin(ctx: LoginContext, t: TokenResponse): Promis
   });
   await checkEpoch(ctx.epoch, () => setLocal("account", account));
   await storeRefreshToken(tokens.refreshToken, owner);
-  if (t.TwoFactorToken) {
+  if (t.TwoFactorToken && !(await getSettings()).limitSignInStorage) {
     const remember = (await getLocal("rememberTokens")) ?? {};
     await setLocal("rememberTokens", { ...remember, [await rememberKey(ctx.base, ctx.email)]: t.TwoFactorToken });
   }
@@ -184,7 +184,7 @@ export async function completeLogin(ctx: LoginContext, t: TokenResponse): Promis
 export async function passwordLogin(ctx: Omit<LoginContext, "via"> & { authHash: string; via: PendingOpener }): Promise<void> {
   const deviceId = await getDeviceId();
   const key = await rememberKey(ctx.base, ctx.email);
-  const tokens = (await getLocal("rememberTokens")) ?? {};
+  const tokens = (await getSettings()).limitSignInStorage ? {} : (await getLocal("rememberTokens")) ?? {};
   const legacy = `${ctx.base}|${ctx.email}`;
   if (tokens[legacy]) {
     tokens[key] ??= tokens[legacy];

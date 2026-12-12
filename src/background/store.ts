@@ -3,7 +3,8 @@
 //   local   (disk):   device id, server, settings, account (encrypted keys + refresh token), 2FA remember tokens,
 //                     and encrypted blobs: vault cache, generator history, alias settings, usage data (private.ts)
 //   session (memory): unlock flag, access token, pending 2FA login, in-app notices. Cleared on browser restart.
-import { CLEAR_CLIPBOARD_MS, DEFAULT_AUTO_LOCK_MINUTES } from "../shared/constants.ts";
+import { CLEAR_CLIPBOARD_MS } from "../shared/constants.ts";
+import { DEFAULT_SETTINGS } from "../shared/settings.ts";
 import type { HistoryEntry, KdfParams, Notice, Settings, TwoFactorChallenge } from "../shared/messages.ts";
 import type { InlineContext, PendingSave } from "./inline.ts";
 import type { PickedField } from "./picker.ts";
@@ -221,34 +222,6 @@ export function updateSession(change: Partial<Session> | ((cur: Session) => Part
   return result;
 }
 
-const DEFAULT_SETTINGS: Settings = {
-  autoLockMinutes: DEFAULT_AUTO_LOCK_MINUTES,
-  timeoutAction: "lock",
-  lockOnSystemLock: true,
-  inlineMenu: true,
-  savePrompt: true,
-  defaultManager: false,
-  favicons: false,
-  autoCopyTotp: true,
-  defaultUriMatch: 0,
-  clearClipboardDelay: "oneMinute",
-  autofillOnPageLoad: false,
-  autofillOnPageLoadDefault: true,
-  autosubmit: false,
-  inlineMenuCards: true,
-  inlineMenuIdentities: true,
-  signupUsernames: "private",
-  contextMenu: true,
-  showCardsOnTab: true,
-  showIdentitiesOnTab: true,
-  quickActionMenus: false,
-  badgeCounter: true,
-  leakWatch: false,
-  // Kept encrypted (private.ts); getState fills it in while the vault is unlocked.
-  neverSave: [],
-  blocked: [],
-};
-
 export async function getSettings(): Promise<Settings> {
   // Older builds stored a `passkeys` toggle; passkeys are always on now, so drop it.
   const { passkeys: _ignored, clearClipboardDelay, ...rest } = (await getLocal("settings")) ?? {};
@@ -271,7 +244,9 @@ export function updateSettings(change: (s: Settings) => Partial<Settings>): Prom
   const write = async () => {
     const current = await getSettings();
     const { neverSave: _, blocked: _b, ...next } = { ...current, ...change(current) };
-    await setLocal("settings", next);
+    // A failed preference write must not forget devices. Both changes go in one storage operation.
+    const forget = next.limitSignInStorage && !current.limitSignInStorage;
+    await chrome.storage.local.set({ settings: next, ...(forget ? { rememberTokens: {} } : {}) });
   };
   const result = settingsWrites.then(write, write);
   settingsWrites = result.catch(() => undefined);

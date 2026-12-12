@@ -75,7 +75,7 @@ jobs:
       # The two-step-code site list (2fa.directory) is read fresh for every release; the committed copy is only the fallback
       # for local builds. A failed or reshaped answer stops the release (tools/totp-sites.mjs checks it).
       - run: node tools/totp-sites.mjs
-      - run: node tools/verify.mjs quick build size
+      - run: node tools/verify.mjs quick build size rebuild
       # Advisories warn in ci but block a release: nothing with a known high-severity hole ships.
       - run: npm audit --audit-level=high
       - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
@@ -116,7 +116,13 @@ jobs:
           CRX_KEY: ${{ secrets.CRX_KEY }}
         run: |
           test -n "$CRX_KEY" || { echo "::error::CRX_KEY secret is not set"; exit 1; }
-          (cd dist/ext && zip -qrX "../../warren-$GITHUB_REF_NAME.zip" .)
+          # Stable order and timestamps for identical unpacked inputs.
+          (
+            cd dist/ext
+            export TZ=UTC LC_ALL=C
+            find . -type f -exec touch -t 198001010000 {} +
+            find . -type f -print | sort | zip -qX "../../warren-$GITHUB_REF_NAME.zip" -@
+          )
           printf '%s\n' "$CRX_KEY" > "$RUNNER_TEMP/key.pem"
           id="$(node tools/pack-crx.mjs "warren-$GITHUB_REF_NAME.zip" "$RUNNER_TEMP/key.pem" "warren-$GITHUB_REF_NAME.crx")"
           rm "$RUNNER_TEMP/key.pem"

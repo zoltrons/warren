@@ -36,7 +36,7 @@ export interface Ui {
   settingsQuery?: string;
 }
 
-export const draft = { server: "", email: "", password: "", code: "", pin: "", remember: false, filePassword: "" };
+export const draft = { server: "", email: "", password: "", code: "", pin: "", remember: false, filePassword: "", addBlocked: "", addNeverSave: "" };
 export const ui: Ui = { busy: false, tab: "vault", editServer: false, reveal: false };
 
 let state: State | undefined;
@@ -59,6 +59,15 @@ export const setInTab = (v: boolean) => { inTab = v; };
 export const stateEmail = (s?: State): string | undefined => (s && "email" in s ? s.email : undefined);
 export const host = (url?: string) => (url ? new URL(url).host : "");
 
+function clearFinishedChallenge(next: State): void {
+  if (state?.phase === "twoFactor" && (next.phase !== "twoFactor" || state.email !== next.email)) {
+    draft.code = "";
+    draft.remember = false;
+    ui.provider = undefined;
+    ui.webauthnPaused = false;
+  }
+}
+
 /**
  * Every State the popup shows comes through here, with when it was asked for. An answer asked before a lock never
  * opens the vault again, and one asked before an unlock never closes it (which would wipe what was done since, an
@@ -68,11 +77,13 @@ export const host = (url?: string) => (url ? new URL(url).host : "");
 export function setState(next: State, asked = { locks: sessionNow(), unlocks }): void {
   const open = next.phase === "unlocked";
   if (open ? asked.locks !== sessionNow() : asked.unlocks !== unlocks) return;
+  clearFinishedChallenge(next);
   if (state?.phase === "unlocked" && (!open || state.email !== next.email)) {
     newSession();
     // A master password or PIN typed in the session that ended (export, PIN setup) must not wait on the lock screen.
     draft.password = draft.pin = draft.filePassword = "";
-    ui.reveal = ui.exporting = false;
+    draft.addBlocked = draft.addNeverSave = "";
+    ui.reveal = ui.exporting = ui.pinSetup = false;
     ui.importing = undefined;
     closeEmergency(); // a grantor's items and a typed takeover password belong to the session that ended
   } else if (state && state.phase !== "unlocked" && open) {
@@ -84,7 +95,11 @@ export function setState(next: State, asked = { locks: sessionNow(), unlocks }):
 /** A request answered with a State, applied through setState. */
 export async function stateRequest(req: Request): Promise<Response> {
   const asked = { locks: sessionNow(), unlocks };
-  const res = await send<State>(req, true);
+  let res = await send<State>(req, true);
+  // A lock can race the first snapshot, before the popup has state to refresh on storage changes.
+  if (!state && req.type === "getState" && !res.ok && res.code === "sessionExpired") {
+    res = await send<State>({ type: "getState", passive: true }, true);
+  }
   if (res.ok) setState(res.data, asked);
   return res;
 }
@@ -177,7 +192,7 @@ export function field(opts: { label: string; input: HTMLInputElement | HTMLSelec
   return h("div", { class: `field ${opts.extraClass ?? ""}` }, h("label", { for: id }, h("span", {}, opts.label), opts.input), opts.trailing);
 }
 
-export function bound(key: "server" | "email" | "password" | "code" | "pin", props: Props) {
+export function bound(key: "server" | "email" | "password" | "code" | "pin" | "addBlocked" | "addNeverSave", props: Props) {
   return h("input", { ...props, value: draft[key], disabled: ui.busy, oninput: (e: Event) => (draft[key] = inputVal(e)) });
 }
 

@@ -47,3 +47,22 @@ makes the request.
   `nkaabaakdmjjoplnpijkcnpmenphaikf;https://github.com/zoltrons/warren/releases/latest/download/updates.xml` installs and keeps
   the extension current. A hand-installed `.crx` is refused by stock Chrome, and Chromium forks differ in what
   they allow, so check yours before relying on it.
+
+## Repeatability and incident response
+
+Before signing, `node tools/verify.mjs build size rebuild` compares every unpacked file from two
+clean extension bundles on one runner. Both use the same WASM, dependency tree, PSL and site data.
+ZIP entries use sorted paths and a fixed UTC timestamp. This check does not establish an independent
+rebuild across machines. Preserve the exact dynamic inputs when comparing a released package.
+
+For a suspected compromised release, pause publishing and alert maintainers through the private
+channel in `.github/SECURITY.md`. Record affected versions, digests, workflow runs and timestamps.
+Preserve the logs and attestations. Revoke exposed credentials and review repository access and
+signing history before resuming. Tell users which versions to disable and which credentials to rotate
+from a clean client. Never request a vault export, key, password or unredacted profile in a report.
+
+A lost or compromised CRX key requires a distribution decision. A replacement key changes the
+extension ID. Publish verified migration instructions through a trusted channel and keep the old
+profile intact until users confirm access to their vault. Require a second maintainer to review
+the recovery build and signing configuration before publishing it. Hardware key custody and
+repository environment approvals require separate operational setup.

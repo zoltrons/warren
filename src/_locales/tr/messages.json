@@ -110,6 +110,24 @@
   "verificationCode": {
     "message": "Doğrulama kodu"
   },
+  "manualFillPreset": {
+    "message": "Elle doldurma ayarları"
+  },
+  "manualFillHint": {
+    "message": "Sayfa içi menüyü, sayfa açıldığında doldurmayı, otomatik göndermeyi ve kod kopyalamayı kapatır. Varsayılan eşleşmeyi Asla seçili değilse tam URL yapar. Kayıt kuralları değişmez."
+  },
+  "applyManualFill": {
+    "message": "Uygula"
+  },
+  "limitSignInStorage": {
+    "message": "Giriş verilerini sınırla"
+  },
+  "limitSignInStorageHint": {
+    "message": "Bu tarayıcıdaki tüm hesapların hatırlanan iki adımlı girişlerini siler ve yeniden başlatınca PIN ile açmayı engeller. Kapatmak silinen girişleri geri getirmez."
+  },
+  "removePersistentPin": {
+    "message": "Önce PIN ile açmayı kapatın. Ardından oturum için PIN belirleyebilirsiniz."
+  },
   "rememberDevice": {
     "message": "Bu cihazı hatırla"
   },

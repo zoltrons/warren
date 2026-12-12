@@ -11,6 +11,8 @@
     "verify": "node tools/verify.mjs",
     "check": "node tools/verify.mjs quick",
     "test": "node tools/verify.mjs unit",
+    "check:guards": "node tools/verify.mjs guards",
+    "check:rebuild": "node tools/verify.mjs build rebuild",
     "build:wasm": "bash tools/build-wasm.sh --simd",
     "build": "node tools/build.mjs",
     "watch": "node tools/build.mjs --watch",

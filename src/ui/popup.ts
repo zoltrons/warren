@@ -1,5 +1,6 @@
 // Popup shell. Talks only to the service worker through the typed message bus: no crypto, no network.
 import type { State } from "../shared/messages.ts";
+import { DEFAULT_SETTINGS } from "../shared/settings.ts";
 import { loadCommonWords } from "../shared/strength.ts";
 import { createBiometricCredential, getBiometricPrf, platformAuthenticatorAvailable } from "./biometric.ts";
 import { clearNear, h, inPanel, isRecord, motionOff, newSession, pruneNear, t, targetEl } from "./dom.ts";
@@ -368,16 +369,9 @@ if (!inPanel) {
 
 // common-words.json is loaded on idle once the vault is unlocked (render()), not on the locked/login screen.
 
-const FALLBACK_SETTINGS: State["settings"] = {
-  autoLockMinutes: 15, timeoutAction: "lock", lockOnSystemLock: true, inlineMenu: true, savePrompt: true, neverSave: [], blocked: [],
-  defaultManager: false, favicons: false, autoCopyTotp: true, defaultUriMatch: 0, clearClipboardDelay: "oneMinute",
-  autofillOnPageLoad: false, autofillOnPageLoadDefault: true, autosubmit: false, inlineMenuCards: true, inlineMenuIdentities: true, signupUsernames: "private", contextMenu: true,
-  showCardsOnTab: true, showIdentitiesOnTab: true, quickActionMenus: false, badgeCounter: true, leakWatch: false,
-};
-
 void stateRequest({ type: "getState" }).then((res) => {
   if (!res.ok) {
-    setFallbackState({ phase: "setup", settings: FALLBACK_SETTINGS });
+    setFallbackState({ phase: "setup", settings: DEFAULT_SETTINGS });
     ui.error = res.error;
   }
   const cur = getState();

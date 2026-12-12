@@ -318,6 +318,7 @@ function submitTwoFactor(e: Event) {
 }
 
 export function twoFactorView(s: Extract<State, { phase: "twoFactor" }>): HTMLElement {
+  if (s.settings.limitSignInStorage) draft.remember = false;
   const offered = s.twoFactor.providers;
   const duo = s.twoFactor.duo?.provider;
   const supported = PROVIDER_ORDER.filter(
@@ -333,7 +334,7 @@ export function twoFactorView(s: Extract<State, { phase: "twoFactor" }>): HTMLEl
     h("p", { class: "caption" }, t("twoFactorSubtitle", s.email)),
     twoFactorChips(s, supported, duo),
     ...twoFactorMethodBody(s, duo, typed),
-    supported.length ? h("label", { class: "row check-card", for: "remember" }, h("div", { class: "body" }, t("rememberDevice")), switchOf(remember)) : null,
+    supported.length && !s.settings.limitSignInStorage ? h("label", { class: "row check-card", for: "remember" }, h("div", { class: "body" }, t("rememberDevice")), switchOf(remember)) : null,
     errorBox(),
     busyBar(),
     typed ? submitButton(t("continue")) : null,

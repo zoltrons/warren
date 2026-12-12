@@ -50,7 +50,13 @@ await step("inline menu: ArrowDown enters the list, ArrowUp returns to the field
 
 await step("blocked websites: no inline menu there until unblocked", async () => {
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("textbox", { name: "Block" }).fill("http://localhost:8099/login");
+  const address = page.getByRole("textbox", { name: "Block" });
+  await address.fill("http://localhost:8099/login");
+  // The settings screen can rebuild between typing and submitting.
+  const badge = page.getByLabel("Show the match count on the toolbar icon");
+  await badge.uncheck();
+  await badge.check();
+  assert.equal(await address.inputValue(), "http://localhost:8099/login");
   await page.getByRole("button", { name: "Block", exact: true }).click();
   await page.getByText("localhost", { exact: true }).waitFor();
   await loginPage.goto(`${SITE}/login`);
@@ -166,17 +172,32 @@ await step("inline menu: a site without a login offers Create account, which ope
   const menu = await frameOf(other, "menu.html");
   // Playwright does not list the action popup as a page: watch the call, and that the popup took the request.
   await sw.evaluate(() => {
-    const real = chrome.action.openPopup.bind(chrome.action);
-    Object.defineProperty(chrome.action, "openPopup", { configurable: true, value: () => real().then((r: unknown) => (((globalThis as any).popupOpened = true), r)) });
+    const real = chrome.action.openPopup;
+    const probe = { result: "", restore: () => Object.defineProperty(chrome.action, "openPopup", { configurable: true, value: real }) };
+    Object.assign(globalThis, { popupProbe: probe });
+    Object.defineProperty(chrome.action, "openPopup", { configurable: true, value: async () => {
+      try {
+        await real.call(chrome.action);
+        probe.result = "opened";
+      } catch (error) {
+        probe.result = String(error);
+        throw error;
+      }
+    } });
   });
-  const newLogin = () => sw.evaluate(async () => (await chrome.storage.session.get("session")).session.newLogin);
-  await menu.getByRole("option", { name: "Create account" }).click();
-  for (let i = 0; i < 200 && !(await sw.evaluate(() => (globalThis as any).popupOpened)); i++) await other.waitForTimeout(25);
-  assert.equal(await sw.evaluate(() => (globalThis as any).popupOpened), true);
-  for (let i = 0; i < 200 && (await newLogin()); i++) await other.waitForTimeout(25);
-  assert.equal(await newLogin(), undefined);
-  await sw.evaluate(() => delete (chrome.action as any).openPopup);
-  await other.close();
+  const result = () => sw.evaluate(() => (globalThis as any).popupProbe.result);
+  try {
+    await menu.getByRole("option", { name: "Create account" }).click();
+    await poll("Create account opening the popup", async () => Boolean(await result()));
+    assert.equal(await result(), "opened");
+    await poll("popup consuming the request", () => sw.evaluate(async () => (await chrome.storage.session.get("session")).session.newLogin === undefined));
+  } finally {
+    await sw.evaluate(() => {
+      (globalThis as any).popupProbe.restore();
+      delete (globalThis as any).popupProbe;
+    });
+    await other.close();
+  }
   // What the action popup does with the request, in a tab the test can read. It is taken only once.
   await sw.evaluate(async () => {
     const { session } = await chrome.storage.session.get("session");
