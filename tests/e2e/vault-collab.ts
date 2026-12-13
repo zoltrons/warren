@@ -3,21 +3,21 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { call } from "../../src/transport/http.ts";
-import { BASE, wasm, step, register, poll, apiSession, createOrgNote, createOrg, addOrgMember, page, fill, click, rows, back } from "./harness.ts";
+import { BASE, wasm, step, register, poll, apiSession, createOrgNote, createOrg, addOrgMember, page, fill, click, rows, back, unlockIfLocked } from "./harness.ts";
 import { vaultUser } from "./vault-fixture.ts";
 
 await step("organization item shows its organization and collection names", async () => {
+  // In a combined run the fixture is shared and vault.ts ends with a lock.
+  await unlockIfLocked();
   await createOrgNote(vaultUser, "Team Alpha", "Engineering", "Team wiki");
   await page.getByRole("button", { name: "Sync now" }).click();
   await rows().filter({ hasText: "Team wiki" }).click();
   await page.getByRole("heading", { name: "Team wiki" }).waitFor();
   await page.getByText("Team Alpha", { exact: true }).waitFor();
   await page.getByText("Engineering", { exact: true }).waitFor();
-  await back();
 });
 
 await step("organization item can be edited by its owner", async () => {
-  await rows().filter({ hasText: "Team wiki" }).click();
   await page.getByRole("button", { name: "Edit" }).click();
   await fill("Name", "Team wiki v2");
   await page.getByRole("button", { name: "Save" }).click();
