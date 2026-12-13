@@ -92,7 +92,7 @@ const tasks = {
     cp -R dist/psl.json dist/wasm "$scratch/dist/"
     cd "$scratch"
     node tools/verify.mjs unit > baseline.log || { tail -80 baseline.log; exit 1; }
-    node tools/mutate.mjs storage-pin storage-token storage-forget queued-lock reply-lock item-confirm offscreen-sender origin-collect origin-execute`),
+    node tools/mutate.mjs --named`),
   contrast: shBuf("node tools/check-contrast.mjs"),
   fmt: shBuf("cargo fmt --check"),
   clippy: sh("cargo clippy --all-targets -- -D warnings"),

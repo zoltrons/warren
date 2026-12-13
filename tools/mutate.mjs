@@ -3,6 +3,7 @@
 // the suite that should notice, and restores the file. KILLED = a test failed, SURVIVED = nothing
 // noticed the check was gone. Run on a clean tree: an interrupted run can leave a mutant behind (`git diff` shows it).
 //   node tools/mutate.mjs [id...]      no ids: all of them (several minutes; a hung suite waits for its timeout)
+//   node tools/mutate.mjs --named      only the ones that name their expected test (`verify guards`, nightly)
 import { execSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -83,12 +84,13 @@ const M = [
   ["autofill-submitNever", "src/autofill/plan.ts", "    if (RE_NEVER.test(text)) continue;", "", unit],
 ];
 
-const only = process.argv.slice(2);
+const named = process.argv[2] === "--named";
+const only = named ? [] : process.argv.slice(2);
 for (const name of only) {
   if (!M.some(([id]) => id === name)) throw new Error(`Unknown mutation: ${name}`);
 }
 for (const [id, file, from, to, cmd, expected] of M) {
-  if (only.length && !only.includes(id)) continue;
+  if (named ? !expected : only.length && !only.includes(id)) continue;
   const path = join(root, file);
   const orig = readFileSync(path, "utf8");
   const n = orig.split(from).length - 1;

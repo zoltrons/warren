@@ -43,8 +43,9 @@ was linted locally and was not dispatched.
 | Release | `rebuild` compares unpacked extension files with fixed inputs. See `UPDATES.md` for its limits. |
 
 After `quick` and `fill`, run `node tools/verify.mjs guards`. It copies sources into a temporary directory,
-requires a clean unit baseline there and checks each named mutation. On this pass all nine triggered
-only their expected regression. CI runs them on scheduled and dispatched builds.
+requires a clean unit baseline there and runs `node tools/mutate.mjs --named`: every mutation that names its
+expected test, so a new one joins without another list to edit. On this pass all nine triggered only their
+expected regression. CI runs them on scheduled and dispatched builds.
 
 | Mutation | Expected test |
 |---|---|
