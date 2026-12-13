@@ -273,6 +273,10 @@ the e2e `vectors` group (registration, login, list, edit) on every server that c
   and admins. Policy 21 uses `whoCanAccess` 0 for any, 1 for password and 2 for specific people. The strongest
   requirement wins. Each recipient must match a domain or subdomain in every applicable `allowedDomains` list.
   The server enforces the current policies on save, including Send type and lifetime limits.
+  An admin saves policy 21 with `PUT /api/organizations/<id>/policies/21` and `{ policy: { enabled, data } }`. The
+  server mirrors it into types 6 and 7, and sync lists all three. With mail disabled it refuses `whoCanAccess` 2,
+  and `allowedDomains` requires 2. The `vault-collab` e2e group checks a member under a password and shown-email
+  policy, from the controls after sync to the Send screen's refusals.
 
 * Sends (#7363): `POST /api/sends`, `/api/sends/file/v2` and `PUT /api/sends/<id>` require `authType` (0 email codes,
   1 password, 2 none; a missing one is a 422) and apply it on every save: `2` drops a stored password, `1` without a
@@ -335,7 +339,8 @@ the e2e `vectors` group (registration, login, list, edit) on every server that c
 
 * Organization custom roles and overlapping group assignments. The `vault-collab` group covers an owner,
   a member with hidden passwords, a read-only member and a read-only collection manager.
-* Delivery and redemption of Send email codes. The local server has mail disabled.
+* Delivery and redemption of Send email codes, and Send policies that require recipients or allowed domains.
+  The local server has mail disabled.
 * Round-trip with the official `bw` CLI (contract test b): not done.
 
 ## Chromium 156 (verified in Playwright Chromium 156.0.8078.4)
