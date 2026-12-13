@@ -108,10 +108,11 @@ for (const [id, file, from, to, cmd, expected] of M) {
     if (cmd === preview) failed = out.match(/^lock during a screen change shows .+$/m)?.[0] ?? "";
     else if (cmd === fill) failed = out.match(/^✘ (.+)$/m)?.[1] ?? "";
     else {
-      const names = [...out.matchAll(/^\s*(?:✖|not ok \d+ -) (.+?)(?: \(\d.*)?$/gm)].map((m) => m[1].trim());
+      // Node prints "✖ name (1.2ms)"; Bun, which runs `node` on some machines, prints "(fail) name [1.2ms]".
+      const names = [...out.matchAll(/^\s*(?:✖|not ok \d+ -|\(fail\)) (.+?)(?: \(\d.*| \[\d.*)?$/gm)].map((m) => m[1].trim());
       failed = [...new Set(names.filter((name) => name !== "failing tests:"))].slice(0, 3).join(" ; ");
     }
-    const singleFailure = cmd !== unit || /(?:ℹ|#) fail 1\b/.test(out);
+    const singleFailure = cmd !== unit || /(?:ℹ|#) fail 1\b|^\s*1 fail$/m.test(out);
     if (e.status === 1 && failed && (!expected || (failed.startsWith(expected) && singleFailure))) status = "KILLED";
     if (!failed) failed = out.split("\n").filter((l) => /error|Error/.test(l)).slice(0, 2).join(" / ");
   } finally {
