@@ -45,15 +45,20 @@ function applyAutofillHighlight(el: Field): void {
 const isToggle = (el: Field): el is HTMLInputElement => el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio");
 const TRUE_VALUES = ["true", "y", "1", "yes", "✓"];
 
-/** Fills the way typing looks to a page: click, focus, key events, value, input, change. */
-function fillFieldWithEvents(el: Field, value: string): void {
-  if (isToggle(el)) {
-    // A click, so that the page sees the change as it would a user's. A radio button cannot be cleared.
-    const want = TRUE_VALUES.includes(value.toLowerCase());
-    if (el.checked !== want && (want || el.type === "checkbox")) el.click();
-    return;
-  }
+function fillToggle(el: HTMLInputElement, value: string): boolean {
+  const want = TRUE_VALUES.includes(value.toLowerCase());
+  if (el.checked !== want && (want || el.type === "checkbox")) el.click();
+  return el.checked === want;
+}
+
+/** Page event handlers can disable, hide or repurpose the field before the native setter runs. */
+function fillFieldWithEvents(el: Field, value: string, onlyEmpty = false): boolean {
+  const form = el.form;
+  const type = el.type;
+  const ready = () => el.isConnected && el.form === form && el.type === type && isFillable(el) && (!onlyEmpty || !el.value);
+  if (isToggle(el)) return fillToggle(el, value);
   el.focus();
+  if (!ready()) return false;
   if (el instanceof HTMLSelectElement) {
     el.value = value;
   } else {
@@ -61,7 +66,9 @@ function fillFieldWithEvents(el: Field, value: string): void {
     const key = { bubbles: true, composed: true, cancelable: true, key: "Unidentified" };
     el.dispatchEvent(new KeyboardEvent("keydown", key));
     el.dispatchEvent(new KeyboardEvent("keypress", key));
-    el.dispatchEvent(new InputEvent("beforeinput", { bubbles: true, composed: true, inputType: "insertText", data: value }));
+    if (!ready()) return false;
+    const event = new InputEvent("beforeinput", { bubbles: true, composed: true, cancelable: true, inputType: "insertText", data: value });
+    if (!el.dispatchEvent(event) || !ready()) return false;
     setNativeValue(el, value);
   }
   el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: value }));
@@ -69,6 +76,7 @@ function fillFieldWithEvents(el: Field, value: string): void {
   el.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
   if (el.value) applyAutofillHighlight(el); // a page may have refused the value
   el.blur(); // forms that validate, or update their model, on blur
+  return el instanceof HTMLSelectElement ? el.value === value : el.value !== "";
 }
 
 /** Enter in `el`, then the submit a real one would cause: synthetic keys do not submit a form by themselves. */
@@ -110,29 +118,54 @@ function resolveOpValue(el: Field, op: ExecuteFill["ops"][number], onlyEmpty: bo
   return el instanceof HTMLSelectElement ? selectOption(el, value) : value;
 }
 
-/** Submit only a form whose password really got written: a username alone is not a login. */
-function submitAfterFill(submit: ExecuteFill["submit"], filled: Set<number>, byId: Map<number, Field>): void {
-  if (submit?.kind === "click" && filled.has(submit.passwordFieldId)) {
-    // The button the engine checked, or none: if the fill made it go away, Enter could press one nobody looked at.
-    allButtons().find((b) => idOf(b) === submit.fieldId && b.checkVisibility())?.click();
-  } else if (submit?.kind === "enter" && filled.has(submit.fieldId)) {
-    const field = byId.get(submit.fieldId);
-    if (field?.isConnected) simulateEnterSubmit(field);
+function buttonForm(button: HTMLElement): HTMLFormElement | null {
+  return button instanceof HTMLButtonElement || button instanceof HTMLInputElement ? button.form : button.closest("form");
+}
+
+/** Recheck the password after input, change and blur handlers have run. */
+function submitAfterFill(req: ExecuteFill, byId: Map<number, Field>): void {
+  const { submit } = req;
+  if (!submit) return;
+  const id = submit.kind === "click" ? submit.passwordFieldId : submit.fieldId;
+  const password = byId.get(id);
+  const expected = req.ops.find((op) => op.fieldId === id)?.value;
+  if (!password || !isFillable(password) || password.value !== expected) return;
+  if (submit.kind === "enter") return simulateEnterSubmit(password);
+  const button = allButtons().find((b) => idOf(b) === submit.fieldId);
+  if (!button?.checkVisibility() || button.matches(":disabled, [aria-disabled=true]")) return;
+  const form = buttonForm(button);
+  if (form === password.form) button.click();
+}
+
+/** Split-OTP widgets often distribute all digits from a paste on the first cell; try that before per-cell typing. */
+function tryPasteSplitCode(first: Field | undefined, code: string | undefined): void {
+  if (!code || !first || isToggle(first) || first instanceof HTMLSelectElement || !isFillable(first)) return;
+  const form = first.form;
+  const type = first.type;
+  first.focus();
+  if (!first.isConnected || first.form !== form || first.type !== type || !isFillable(first)) return;
+  const clipboardData = new DataTransfer();
+  clipboardData.setData("text/plain", code);
+  first.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, composed: true, cancelable: true, clipboardData }));
+}
+
+function applyOp(el: Field | undefined, op: ExecuteFill["ops"][number], req: ExecuteFill): boolean {
+  const value = el ? resolveOpValue(el, op, req.onlyEmpty) : undefined;
+  if (!el || value === undefined) return false;
+  if (req.pasteCode && el.value === value) {
+    applyAutofillHighlight(el);
+    return true;
   }
+  return fillFieldWithEvents(el, value, req.onlyEmpty);
 }
 
 export function executeFill(req: ExecuteFill): FillResult {
   if (location.origin !== req.origin) return { filled: false, reason: "origin" };
   const byId = new Map(deepFields().map((el) => [idOf(el), el]));
   const filled = new Set<number>();
-  for (const op of req.ops) {
-    const el = byId.get(op.fieldId);
-    const value = el ? resolveOpValue(el, op, req.onlyEmpty) : undefined;
-    if (!el || value === undefined) continue;
-    fillFieldWithEvents(el, value);
-    filled.add(op.fieldId);
-  }
-  submitAfterFill(req.submit, filled, byId);
+  if (req.pasteCode && req.ops.length > 1) tryPasteSplitCode(byId.get(req.ops[0]?.fieldId ?? -1), req.pasteCode);
+  for (const op of req.ops) if (applyOp(byId.get(op.fieldId), op, req)) filled.add(op.fieldId);
+  if (filled.size === req.ops.length) submitAfterFill(req, byId);
   // Nothing written is no fill, however the fields were skipped (gone, disabled, no such option): the caller then
   // tries other frames, keeps the popup open and copies no code.
   return filled.size ? { filled: true } : { filled: false, reason: "noFields" };

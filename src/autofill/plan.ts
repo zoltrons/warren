@@ -1,8 +1,9 @@
 // Pure fill planning: login/form mapping, custom fields, card formats, and autosubmit ranking.
-import type { ButtonDetails, CollectedPageDetails, FieldDetails } from "../shared/messages.ts";
+import type { ButtonDetails, CollectedPageDetails, FieldDetails, FieldKind } from "../shared/messages.ts";
 import type { ExecuteFill, ValueFormat } from "./types.ts";
-import { autocompleteTokens, fieldHint, FORM_RULES, hasAutocomplete, isFillable, normalizeText, sharesBlock } from "./clues.ts";
-import { isStandaloneOtp, resolvePage, type ScoredField } from "./classify.ts";
+import { AC_TOKENS, effectiveAutocompleteToken, fieldHint, FORM_RULES, hasAutocomplete, isFillable, isRealPassword, normalizeText, sharesBlock } from "./clues.ts";
+import { isStandaloneOtp } from "./otp.ts";
+import { analyzePage, resolvePage, sameScope as sameLoginScope, type ScoredField } from "./classify.ts";
 import { compileSafeRegex, type RegexBudget, type SafeRegex } from "./safe-regex.ts";
 
 export type FillIntent =
@@ -130,6 +131,8 @@ function matchCustomFields(page: CollectedPageDetails, names: readonly string[])
 
 function loginSubmit(page: CollectedPageDetails, pass: ScoredField | undefined, enabled: boolean): ExecuteFill["submit"] {
   if (!pass || !enabled) return undefined;
+  const peers = page.fields.filter((f) => !f.isHidden && sameLoginScope(f, pass.details) && isRealPassword(f));
+  if (peers.length !== 1) return undefined;
   const btn = bestSubmitButton(page.buttons, pass.details);
   if (btn) return { kind: "click", fieldId: btn.fieldId, passwordFieldId: pass.details.fieldId };
   if (!page.buttonsTruncated && !refusesEnter(page.buttons, pass.details)) return { kind: "enter", fieldId: pass.details.fieldId };
@@ -155,25 +158,43 @@ function buildLoginOps(
 const skipPageLoad = (state: ReturnType<typeof resolvePage>, pass: ScoredField | undefined): boolean =>
   !pass || pass.kind === "new" || state.forms.get(pass.details.formId) === "Registration";
 
+function planCode(otp: ScoredField, available = false): FillPlan | undefined {
+  const cells = otp.segments ?? [otp.details];
+  return available ? { ops: cells.map(({ fieldId }) => ({ fieldId, source: "totp" })) } : undefined;
+}
+
+function collectNewPasswords(fields: ScoredField[], ids: Set<number>): void {
+  for (const f of fields) {
+    if (f.kind === "new" || hasAutocomplete(f.details, "new-password")) ids.add(f.details.fieldId);
+  }
+}
+
 function planLogin(
   page: CollectedPageDetails,
   intent: Extract<FillIntent, { kind: "login" }>,
   newPasswords: Set<number>,
-): FillPlan {
+): FillPlan | undefined {
   const onlyEmpty = Boolean(intent.onlyEmpty);
   const state = resolvePage(page, { onlyEmpty, passwordOnly: Boolean(intent.passwordOnly) });
-  if (intent.hasTotp && !onlyEmpty) {
+  if (!onlyEmpty) {
     const otp = state.fields.find((f) => f.details.isActive && isFillable(f.details) && isStandaloneOtp(state, f));
-    if (otp) return { ops: [{ fieldId: otp.details.fieldId, source: "totp" }] };
+    if (otp) return planCode(otp, intent.hasTotp);
   }
-  for (const f of state.fields) {
-    if (f.kind === "new" || hasAutocomplete(f.details, "new-password")) newPasswords.add(f.details.fieldId);
-  }
+  if (onlyEmpty) collectNewPasswords(state.fields, newPasswords);
   const pass = state.choice.password !== undefined ? state.fields[state.choice.password] : undefined;
   if (onlyEmpty && skipPageLoad(state, pass)) return { ops: [] };
   const ops = buildLoginOps(state, pass, onlyEmpty);
-  const submit = loginSubmit(page, pass, Boolean(intent.autosubmit) && !onlyEmpty);
+  if (onlyEmpty || skipPageLoad(state, pass)) return { ops };
+  const submit = loginSubmit(page, pass, Boolean(intent.autosubmit));
   return submit ? { ops, submit } : { ops };
+}
+
+function formKey(f: FieldDetails, keys: Set<string>): string | undefined {
+  const ac = effectiveAutocompleteToken(f) ?? "";
+  if (f.type === "email" || f.inputMode === "email" || ac === "email") return keys.has("email") ? "email" : undefined;
+  if (AC_TOKENS.has(ac)) return keys.has(ac) ? ac : undefined;
+  const hint = fieldHint(f);
+  return FORM_RULES.find(([t, re]) => keys.has(t) && re.test(hint))?.[0];
 }
 
 function planForm(page: CollectedPageDetails, keys: readonly string[]): FillPlan {
@@ -181,9 +202,7 @@ function planForm(page: CollectedPageDetails, keys: readonly string[]): FillPlan
   const ops: FillOp[] = [];
   for (const f of page.fields) {
     if (!isFillable(f)) continue;
-    const h = fieldHint(f);
-    const ac = autocompleteTokens(f).at(-1) ?? "";
-    let key = keySet.has(ac) ? ac : FORM_RULES.find(([t, re]) => keySet.has(t) && re.test(h))?.[0];
+    let key = formKey(f, keySet);
     if (!key) continue;
     if (f.type === "textarea") {
       if (!key.startsWith("street-address") && !key.startsWith("address-line")) continue;
@@ -195,17 +214,44 @@ function planForm(page: CollectedPageDetails, keys: readonly string[]): FillPlan
   return { ops };
 }
 
-const sameLoginScope = (f: FieldDetails, login: FieldDetails): boolean =>
-  login.formId !== undefined ? f.formId === login.formId : f.formId === undefined && sharesBlock(f.blockPath, login.blockPath);
+export interface InlineTarget {
+  frameId: number;
+  fieldId: number;
+  formId?: number;
+  kind: FieldKind;
+  signup: boolean;
+  autofillType?: string;
+}
+
+/** The menu analyzed one form. Revalidate its anchor before planning against a fresh collection. */
+export function inlineScope(page: CollectedPageDetails, target: InlineTarget): CollectedPageDetails | undefined {
+  const active = page.fields.find((f) => f.isActive);
+  if (!active || !isFillable(active) || active.fieldId !== target.fieldId || active.formId !== target.formId) return undefined;
+  const peers = page.fields.filter((f) => f === active || sameLoginScope(f, active));
+  const useFormless = active.formId === undefined && peers.length === 1;
+  const fields = useFormless ? page.fields.filter((f) => f.formId === undefined) : peers;
+  const buttons = useFormless ? page.buttons.filter((b) => b.formId === undefined) : page.buttons.filter((b) => belongsWith(b, active));
+  const scoped = { ...page, fields, buttons, forms: page.forms.filter((f) => f.formId === active.formId) };
+  const field = analyzePage(scoped).fields.find((f) => f.fieldId === active.fieldId);
+  if (field?.menu !== target.kind || Boolean(field.signup) !== target.signup) return undefined;
+  if ((field.designation.autofillType === "OneTimeCode") !== (target.autofillType === "OneTimeCode")) return undefined;
+  return scoped;
+}
+
+function loginAnchor(page: CollectedPageDetails, plan: FillPlan): FieldDetails | undefined {
+  const op = plan.ops.find((o) => o.source === "password") ?? plan.ops[0];
+  return op && page.fields.find((f) => f.fieldId === op.fieldId);
+}
 
 export function planFill(page: CollectedPageDetails, intent: FillIntent): FillPlan {
   const newPasswords = new Set<number>();
   const plan = intent.kind === "login" ? planLogin(page, intent, newPasswords) : planForm(page, intent.keys);
-  const onlyWithLogin = intent.kind === "login" && (Boolean(intent.onlyEmpty) || Boolean(intent.passwordOnly));
-  if (onlyWithLogin && plan.ops.length === 0) return plan;
+  if (!plan) return { ops: [] };
+  if (plan.ops.some((op) => op.source === "totp")) return plan;
   const pageLoad = intent.kind === "login" && Boolean(intent.onlyEmpty);
-  const passOp = pageLoad ? plan.ops.find((o) => o.source === "password") : undefined;
-  const loginField = passOp ? page.fields.find((f) => f.fieldId === passOp.fieldId) : undefined;
+  const onlyWithLogin = intent.kind === "login" && (pageLoad || intent.passwordOnly);
+  if (onlyWithLogin && plan.ops.length === 0) return plan;
+  const loginField = intent.kind === "login" ? loginAnchor(page, plan) : undefined;
   const custom = matchCustomFields(page, intent.customFields ?? []).filter(([id]) => {
     if (!loginField) return true;
     const f = page.fields.find((x) => x.fieldId === id);

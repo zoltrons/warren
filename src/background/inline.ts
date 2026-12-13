@@ -8,7 +8,7 @@ import { type PasswordConstraints, ruleOptions } from "../shared/password-rules.
 import { coreCall } from "./core.ts";
 import { analyzeFocus, customFieldsOf, fillActiveField, fillInFrames, pageDeadline } from "./engine.ts";
 import { lockEpoch, onLock, touchAutoLock } from "./lock.ts";
-import { pageLoadFill, rememberLockedFill } from "./autofill.ts";
+import { pageLoadFill } from "./autofill.ts";
 import { finishFieldPicker } from "./picker.ts";
 import { conditionalCandidates, openConditional, rememberFill } from "./passkey.ts";
 import { getLocal, getSettings, getTabState, setTabState, updateSession } from "./store.ts";
@@ -22,10 +22,12 @@ import { handleBarFrame, loginSubmitted, offerGeneratedSave } from "./save-bar.t
 export { type AddSave, type LockedSave, type PendingSave, resumeSaves, showBar, type UpdateChoice, type UpdateSave } from "./save-bar.ts";
 
 export interface InlineContext {
+  fieldId: number;
+  formId?: number;
   frameId: number;
   url: string;
   kind: FieldKind;
-  /** The opening document's secret, echoed by the menu frame (see PageRequest.inlineFocus). */
+  /** The secret for this menu opening, echoed by the menu frame (see PageRequest.inlineFocus). */
   nonce: string;
   /** The field is in a registration form (the engine's form_clues). */
   signup: boolean;
@@ -39,12 +41,12 @@ export interface InlineContext {
 
 const pickMenuItem = ({ id, type, name, sub }: VaultItem): MenuItem => ({ id, type, name, sub });
 
-async function items(kind: FieldKind, url: string): Promise<MenuItem[]> {
+async function items({ kind, url, autofillType }: InlineContext): Promise<MenuItem[]> {
   if (kind === "login") {
     await ensureLoaded();
     const { defaultUriMatch } = await getSettings();
     // The page opens this menu itself: a login it matched only through a regular expression would be a lure (VaultItem.regexOnly).
-    return (await coreCall<VaultItem[]>({ op: "matchUri", url, defaultMatch: defaultUriMatch })).filter((m) => !m.regexOnly).map(pickMenuItem);
+    return (await coreCall<VaultItem[]>({ op: "matchUri", url, defaultMatch: defaultUriMatch })).filter((m) => !m.regexOnly && (autofillType !== "OneTimeCode" || m.hasTotp)).map(pickMenuItem);
   }
   const settings = await getSettings();
   if (kind === "card" && !settings.inlineMenuCards) return [];
@@ -90,8 +92,10 @@ const accountKindOf = (autofillType: string | undefined): InlineContext["account
 
 async function handleInlineFocus(req: Extract<PageRequest, { type: "inlineFocus" }>, url: string, tabId: number, frameId: number) {
   const field = await analyzeFocus(req.details);
-  if (!field.kind) return { rows: 0 };
+  const active = req.details.fields.find((f) => f.isActive);
+  if (!field.kind || !active) return { rows: 0 };
   const ctx: InlineContext = {
+    fieldId: active.fieldId, formId: active.formId,
     frameId,
     url,
     kind: field.kind,
@@ -159,13 +163,14 @@ async function remoteMenu(req: Extract<PageRequest, { type: "inlineRemote" }>, t
   return (await pageDeadline(chrome.tabs.sendMessage(tabId, { type: "inlineShow", token, rect, height, nonce: ctx.nonce }, { frameId: 0 })).catch(() => false)) === true;
 }
 
-/** Before a fill: the field's frame closes its menu, and so does the top frame when it drew it (remoteMenu). */
-async function closeMenu(tabId: number, ctx: InlineContext): Promise<void> {
-  await sendToFrame(tabId, { type: "inlineClose" }, ctx.frameId);
-  if (ctx.frameId !== 0) await sendToFrame(tabId, { type: "inlineClose" }, 0);
+/** Close both frames for a remote menu. Only a fill needs to suppress its own focus events. */
+async function closeMenu(tabId: number, ctx: InlineContext, quiet = true): Promise<void> {
+  const message = { type: "inlineClose", quiet };
+  await sendToFrame(tabId, message, ctx.frameId);
+  if (ctx.frameId !== 0) await sendToFrame(tabId, message, 0);
 }
 
-const offerCreate = (ctx: InlineContext, logins: number) => ctx.kind === "login" && (ctx.signup || !logins);
+const offerCreate = (ctx: InlineContext, logins: number) => ctx.kind === "login" && ctx.autofillType !== "OneTimeCode" && (ctx.signup || !logins);
 const offerGenerate = (ctx: InlineContext) => ctx.kind === "login" && ctx.signup;
 const offerAlias = async (ctx: InlineContext) => ctx.kind === "login" && ctx.signup && !!(await readyAliasVendor());
 
@@ -208,7 +213,7 @@ async function privateUsername(ctx: InlineContext): Promise<Record<string, unkno
 async function loadMenuIngredients(tabId: number, ctx: InlineContext) {
   const origin = new URL(ctx.url).origin;
   const [matched, pk, naming, alias] = await Promise.all([
-    items(ctx.kind, ctx.url),
+    items(ctx),
     allowsPasskey(ctx) ? conditionalCandidates(tabId, ctx.frameId, origin).then(slicePasskeys) : Promise.resolve({ passkeys: [], morePasskeys: false }),
     privateUsername(ctx),
     offerAlias(ctx),
@@ -222,7 +227,7 @@ async function onFocus(tabId: number, ctx: InlineContext): Promise<{ rows: numbe
   if (!settings.inlineMenu || !accountRec) return { rows: 0 };
   await setTabState("inline", tabId, ctx);
   menuCache.delete(tabId);
-  if (!unlocked) return { rows: 1 }; // "Unlock to fill"
+  if (!unlocked) return { rows: 1 }; // Unlock
   if (await isBlocked(ctx.url, true)) return { rows: 0 };
   // Fetch all menu ingredients in parallel and cache for menu.html's immediate inlineList call.
   const data = await loadMenuIngredients(tabId, ctx);
@@ -251,7 +256,7 @@ async function handleInlineList(tabId: number, ctx: InlineContext, epoch: number
   const username = data.naming ? await coreCall<string>({ op: "generate", options: data.naming }).catch(() => undefined) : undefined;
   await stashSuggestion(tabId, ctx.nonce, epoch, { ...(suggested ? { password: suggested } : {}), ...(username ? { username } : {}) });
   return {
-    kind: ctx.kind, locked: false, items: data.items,
+    kind: ctx.kind, locked: false, items: data.items, otp: ctx.autofillType === "OneTimeCode",
     ...(data.passkeys.length ? { passkeys: data.passkeys } : {}),
     ...(data.morePasskeys ? { morePasskeys: true } : {}),
     create: offerCreate(ctx, data.items.length), alias: data.alias, generate,
@@ -271,7 +276,7 @@ async function handleInlineGenerate(tabId: number, ctx: InlineContext, epoch: nu
   await closeMenu(tabId, ctx);
   const origin = new URL(ctx.url).origin;
   // The new and confirm fields of this frame's form; no username, no submit.
-  const [res] = await fillInFrames(tabId, { frameIds: [ctx.frameId] }, { mode: "login", origin, username: "", password, passwordOnly: true, epoch });
+  const [res] = await fillInFrames(tabId, { frameIds: [ctx.frameId] }, { mode: "login", inline: ctx, origin, username: "", password, passwordOnly: true, epoch });
   await setTabState("inline", tabId, undefined);
   // Asked now, not only on submit: a sign-up that submits in a way the page hides (or never navigates) would
   // otherwise leave the account with a password no one saved. The submit later refreshes the username.
@@ -288,7 +293,7 @@ async function handleInlineUsername(tabId: number, ctx: InlineContext, epoch: nu
   const username = (shown?.nonce === ctx.nonce && shown.username) || (await coreCall<string>({ op: "generate", options: naming }));
   await addGeneratorHistory(username);
   await closeMenu(tabId, ctx);
-  const res = await fillActiveField(tabId, ctx.frameId, { origin: new URL(ctx.url).origin, value: username, epoch });
+  const res = await fillActiveField(tabId, ctx.frameId, { origin: new URL(ctx.url).origin, value: username, inline: ctx, epoch });
   await setTabState("inline", tabId, undefined);
   return res;
 }
@@ -300,16 +305,24 @@ async function handleInlineAlias(tabId: number, ctx: InlineContext, epoch: numbe
   // The service is asked for the tab's site (generateAlias reads the active tab), never for a URL from the page.
   const alias = await generateAlias(vendor);
   await closeMenu(tabId, ctx);
-  const res = await fillActiveField(tabId, ctx.frameId, { origin: new URL(ctx.url).origin, value: alias, epoch });
+  const res = await fillActiveField(tabId, ctx.frameId, { origin: new URL(ctx.url).origin, value: alias, inline: ctx, epoch });
   await setTabState("inline", tabId, undefined);
   return res;
 }
 
 async function executeInlineLoginFill(tabId: number, ctx: InlineContext, id: string, epoch: number): Promise<FillResult> {
   const origin = new URL(ctx.url).origin;
+  if (ctx.autofillType === "OneTimeCode") {
+    const { code } = await coreCall<{ code: string }>({ op: "totp", id });
+    const [first] = await fillInFrames(tabId, { frameIds: [ctx.frameId] }, {
+      mode: "otp", inline: ctx, origin, totp: code, epoch,
+    });
+    if (first?.result.filled) await markUsed(id);
+    return first?.result ?? { filled: false };
+  }
   const { username, password, totp } = await coreCall<{ username: string; password: string; totp?: string }>({ op: "fillData", id });
   const { autosubmit, autoCopyTotp } = await getSettings();
-  const [first] = await fillInFrames(tabId, { frameIds: [ctx.frameId] }, { mode: "login", origin, username, password, totp, autosubmit, customFields: await customFieldsOf(id), epoch });
+  const [first] = await fillInFrames(tabId, { frameIds: [ctx.frameId] }, { mode: "login", inline: ctx, origin, username, password, totp, autosubmit, customFields: await customFieldsOf(id), epoch });
   const res = first?.result ?? { filled: false };
   if (res.filled) {
     await markUsed(id);
@@ -324,14 +337,14 @@ async function executeInlineFormFill(tabId: number, ctx: InlineContext, id: stri
   const values = await coreCall<Record<string, string>>({ op: "formValues", id });
   // A checkout that puts each card field in its own frame (number, expiry, code): a pick in one of them fills the
   // frames on that frame's origin. Frames on any other origin are refused by fillInFrames, so nothing leaves it.
-  const target = ctx.frameId === 0 ? { frameIds: [0] } : ({ allFrames: true } as const);
-  const results = await fillInFrames(tabId, target, { mode: "form", origin, values, customFields: await customFieldsOf(id), epoch });
+  const target = ctx.frameId === 0 || ctx.kind !== "card" ? { frameIds: [ctx.frameId] } : ({ allFrames: true } as const);
+  const results = await fillInFrames(tabId, target, { mode: "form", inline: ctx, origin, values, customFields: await customFieldsOf(id), epoch });
   const own = results.find((r) => r.frameId === ctx.frameId)?.result;
   return own?.filled ? own : (results.find((r) => r.result.filled)?.result ?? own ?? { filled: false });
 }
 
 async function handleInlineFill(tabId: number, ctx: InlineContext, id: string, epoch: number): Promise<FillResult> {
-  const available = freshSnapshot(tabId, ctx, epoch)?.items ?? (await items(ctx.kind, ctx.url));
+  const available = freshSnapshot(tabId, ctx, epoch)?.items ?? (await items(ctx));
   if (!available.some((i) => i.id === id)) throw new Error("item not available here");
   // Only a pick counts as activity: a page can open the menu (and list it) on its own, in a loop.
   await touchAutoLock();
@@ -393,8 +406,11 @@ export async function handleFrame(req: FrameRequest, tabId: number): Promise<unk
   // Only the menu this document opened may act: a copy of menu.html framed by the page has no nonce.
   if (req.nonce !== ctx.nonce) throw new Error("this menu is not the one opened for this page");
   if (req.type === "inlineOpen") {
-    // "Unlock to fill": the fill follows the unlock (resumeFill).
-    if (!(await isUnlocked())) await rememberLockedFill(await chrome.tabs.get(tabId).catch(() => undefined));
+    // Unlocking is not an account selection. Supersede any earlier pending shortcut as well.
+    if (!(await isUnlocked())) {
+      await updateSession({ resume: undefined });
+      await closeMenu(tabId, ctx, false);
+    }
     await chrome.action.openPopup().catch(() => undefined);
     return null;
   }

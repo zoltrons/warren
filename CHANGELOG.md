@@ -13,6 +13,7 @@ All notable changes to Warren. Versions match the `v*` release tags.
 
 ### Added
 
+- Inline autofill supports standalone and 4–8 cell verification code (2FA/TOTP) inputs, including paste-aware split widgets, offering only matching logins with TOTP.
 - Settings → Security offers a manual fill preset with exact URL matching and automatic actions turned off.
 - On servers with Send email codes, you can choose recipients for text and file Sends and edit the list later.
   Warren checks addresses against your organizations' allowed domains. When policies change, you can
@@ -20,6 +21,8 @@ All notable changes to Warren. Versions match the `v*` release tags.
 
 ### Fixed
 
+- Combined sign-up/sign-in email steps offer saved logins instead of falling back to identity names, and inline fills stay isolated to the focused form and frame.
+- Unlocking from the inline menu leaves the form untouched until you choose an account.
 - A settings refresh keeps the website being typed in Block and Never save until submission or lock.
 - Send edits stop when recipients or password protection changed elsewhere. Creating a Send copies its own
   link even if another window created a Send at the same time.

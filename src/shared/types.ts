@@ -106,7 +106,7 @@ export type Response<T = State> = { ok: true; data: T } | { ok: false; error: st
 
 export interface MenuItem { id: string; type: number; name: string; sub: string; }
 export interface MenuData {
-  kind: FieldKind; locked: boolean; items: MenuItem[]; passkeys?: PasskeyCandidate[]; morePasskeys?: boolean;
+  kind: FieldKind; locked: boolean; otp?: boolean; items: MenuItem[]; passkeys?: PasskeyCandidate[]; morePasskeys?: boolean;
   create: boolean; alias: boolean; generate: boolean; suggested?: string; username?: string;
 }
 export interface BarInfo {

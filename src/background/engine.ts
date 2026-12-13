@@ -1,7 +1,7 @@
 // The bridge to the autofill engine (src/autofill/classify.ts + plan.ts) and to the page.
 // The engine decides, from what the frame reports, which field takes which value; it only ever sees names, never values.
 import { type AnalyzedField, analyzePage } from "../autofill/classify.ts";
-import { type FillIntent, type FillPlan, planFill } from "../autofill/plan.ts";
+import { type InlineTarget, inlineScope, type FillIntent, type FillPlan, planFill } from "../autofill/plan.ts";
 import type { ExecuteFill, FillResult, PageLogin } from "../autofill/types.ts";
 import type { PageApi } from "../autofill/page.ts";
 import { asObject } from "../shared/validate.ts";
@@ -97,8 +97,10 @@ function lengthLimits(fields: readonly PageField[]): { minLength?: number; maxLe
 
 export type FillRequest = (
   | { mode: "login"; origin: string; username: string; password: string; totp?: string; onlyEmpty?: boolean; passwordOnly?: boolean; autosubmit?: boolean }
+  | { mode: "otp"; origin: string; totp: string }
   | { mode: "form"; origin: string; values: Record<string, string> }
 ) & {
+  inline?: InlineTarget;
   customFields?: { name: string; value: string }[];
   /** lockEpoch() from before the values were read: a lock since then stops them before any frame gets one. */
   epoch: number;
@@ -164,12 +166,14 @@ export function parsePageLogin(v: unknown): PageLogin | null {
 function valueOf(req: FillRequest, source: string): string {
   if (source.startsWith("custom:")) return req.customFields?.[Number(source.slice(7))]?.value ?? "";
   if (req.mode === "form") return req.values[source] ?? "";
+  if (source === "totp") return req.totp ?? "";
+  if (req.mode === "otp") return "";
   if (source === "username") return req.username;
-  if (source === "password") return req.password;
-  return source === "totp" ? (req.totp ?? "") : "";
+  return source === "password" ? req.password : "";
 }
 
 function intentOf(req: FillRequest): FillIntent {
+  if (req.mode === "otp") return { kind: "login", hasTotp: true };
   const customFields = (req.customFields ?? []).map((f) => (f.value ? f.name : ""));
   if (req.mode === "form") return { kind: "form", keys: Object.keys(req.values).filter((k) => req.values[k]), customFields };
   const { onlyEmpty = false, passwordOnly = false, autosubmit = false } = req;
@@ -185,11 +189,12 @@ export async function focusClickedField(tabId: number, frameId: number): Promise
   return (await chrome.tabs.sendMessage(tabId, { type: "focusClickedField" }, { frameId }).catch(() => false)) === true;
 }
 
-export async function fillActiveField(tabId: number, frameId: number, req: { origin: string; value: string; epoch: number; password?: boolean }): Promise<FillResult> {
+export async function fillActiveField(tabId: number, frameId: number, req: { origin: string; value: string; epoch: number; password?: boolean; inline?: InlineTarget }): Promise<FillResult> {
   const [collected] = await pageCall({ tabId, frameIds: [frameId] }, "collect", { origin: req.origin, mode: "FullPage" });
   if (!collected) return { filled: false };
   if (isResult(collected.result)) return collected.result;
-  const active = parsePageDetails(collected.result).fields.find((f) => f.isActive && (req.password === true || f.type !== "password"));
+  const page = parsePageDetails(collected.result);
+  const active = (req.inline ? inlineScope(page, req.inline) : page)?.fields.find((f) => f.isActive && (req.password === true || f.type !== "password"));
   if (!active) return { filled: false, reason: "noFields" };
   const guard = () => assertEpoch(req.epoch);
   const execute: ExecuteFill = { origin: req.origin, ops: [{ fieldId: active.fieldId, value: req.value }], onlyEmpty: false };
@@ -206,7 +211,9 @@ export async function fillInFrames(tabId: number, target: Target, req: FillReque
   const plans: FramePlan[] = collected.map(({ frameId, documentId, result }) => {
     if (isResult(result)) return { frameId, documentId, ok: false, result };
     try {
-      const plan = planFill(parsePageDetails(result), intentOf(req));
+      const page = parsePageDetails(result);
+      const scoped = req.inline?.frameId === frameId ? inlineScope(page, req.inline) : page;
+      const plan = scoped ? planFill(scoped, intentOf(req)) : { ops: [] };
       return plan.ops.length
         ? { frameId, documentId, ok: true, plan }
         : { frameId, documentId, ok: false, result: { filled: false, reason: "noFields" } };
@@ -215,21 +222,29 @@ export async function fillInFrames(tabId: number, target: Target, req: FillReque
       return { frameId, documentId, ok: false, result: { filled: false, reason: "error" } };
     }
   });
+  // A split checkout needs its sibling frames, but never after the original field disappeared.
+  if (req.inline && !plans.some((p) => p.frameId === req.inline?.frameId && p.ok)) return [];
   // A submit nobody looked at goes to one form at most.
   const planned = plans.filter((p) => p.ok).length;
   return Promise.all(
     plans.map(async (entry) => {
       if (!entry.ok) return { frameId: entry.frameId, result: entry.result };
       const { frameId, documentId, plan: p } = entry;
+      const splitTotp = p.ops.length > 1 && p.ops.every((op) => op.source === "totp") ? valueOf(req, "totp") : "";
       const execute: ExecuteFill = {
         origin: req.origin,
-        ops: p.ops.flatMap((op) => {
+        ops: p.ops.flatMap((op, index) => {
           const value = valueOf(req, op.source);
+          if (op.source === "totp" && p.ops.length > 1) {
+            return value.length === p.ops.length ? [{ fieldId: op.fieldId, value: value.charAt(index) }] : [];
+          }
           return value ? [{ fieldId: op.fieldId, value, format: op.format }] : [];
         }),
+        ...(splitTotp.length === p.ops.length ? { pasteCode: splitTotp } : {}),
         onlyEmpty: req.mode === "login" && req.onlyEmpty,
         submit: planned === 1 ? p.submit : undefined,
       };
+      if (!execute.ops.length) return { frameId, result: { filled: false, reason: "noFields" } as const };
       // The document that passed the origin check, not the frame: a frame that navigated since never gets the values.
       // A lock while the page was collected or the plan made stops them here: the guard's error passes the catch.
       const guard = () => assertEpoch(req.epoch);

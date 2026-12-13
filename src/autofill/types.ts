@@ -21,6 +21,8 @@ export interface ExecuteFill {
   /** The frame navigated away from this origin: never fill there. */
   origin: string;
   ops: { fieldId: number; value: string; format?: ValueFormat }[];
+  /** Full verification code for split-cell OTP widgets that distribute digits on paste. */
+  pasteCode?: string;
   /** Page load: only empty fields. */
   onlyEmpty?: boolean;
   /** Each only once its password field got a value. A click target that is gone by then submits nothing. */

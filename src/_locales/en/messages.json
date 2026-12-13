@@ -865,9 +865,6 @@
   "inlineMenuOpened": {
     "message": "Warren suggestions available. Press Down arrow to choose one."
   },
-  "unlockToFill": {
-    "message": "Unlock to fill"
-  },
   "generatorType": {
     "message": "Type"
   },

@@ -17,6 +17,7 @@ const area = (data: Record<string, unknown>) => ({
 
 /** Each page call waits until the test releases it; `calls` records what reached a frame. */
 const calls: string[] = [];
+let challengeSize: number | undefined;
 let release: (() => void) | undefined;
 const held = () => new Promise<void>((r) => (release = r));
 const tabMessages: string[] = [];
@@ -36,6 +37,12 @@ const noop = async () => undefined;
       const [name] = args;
       calls.push(name);
       if (name !== "collect") return [{ frameId: 0, documentId: "d", result: { value: { filled: true } } }];
+      if (challengeSize !== undefined) {
+        const fields = Array.from({ length: challengeSize }, (_, fieldId) => ({
+          fieldId, type: "text", isActive: fieldId === 0, inputMode: "numeric", maxLength: 1, blockPath: [1], dataAttributes: {},
+        }));
+        return [{ frameId: 0, documentId: "d", result: { value: { origin: "https://a.test", forms: [], fields, buttons: [] } } }];
+      }
       await held();
       const field = (fieldId: number, type: string) => ({ fieldId, formId: 1, type, htmlName: type === "password" ? "password" : "username", dataAttributes: {}, blockPath: [1] });
       return [{ frameId: 0, documentId: "d", result: { value: { origin: "https://a.test", forms: [{ formId: 1 }], fields: [field(1, "text"), field(2, "password")], buttons: [] } } }];
@@ -74,6 +81,23 @@ test("a lock while the save bar looks at the tab does not bring the typed passwo
   await showing;
   assert.equal(session["save:1"], undefined);
   assert.ok(!tabMessages.includes("barShow"));
+});
+
+test("an inline code cannot spill into a shorter group or a replacement login", async () => {
+  const req = { mode: "otp", origin: "https://a.test", totp: "012345", epoch: lockEpoch() } as const;
+  const start = calls.length;
+  challengeSize = 5;
+  try {
+    const [short] = await fillInFrames(1, { frameIds: [0] }, req);
+    assert.equal(short?.result.filled, false);
+  } finally {
+    challengeSize = undefined;
+  }
+  const changed = fillInFrames(1, { frameIds: [0] }, req);
+  await new Promise((r) => setTimeout(r, 10));
+  release?.();
+  assert.equal((await changed)[0]?.result.filled, false);
+  assert.deepEqual(calls.slice(start), ["collect", "collect"]);
 });
 
 test("a lock counts from its first tick: a check right after the call already sees it", async () => {

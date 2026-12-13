@@ -60,7 +60,7 @@ async function render() {
   if (!r.ok) return showErr(r.error);
   const d = r.data;
   if (d.locked)
-    return app.replaceChildren(h("div", { class: "group" }, row(icon("lock"), t("unlockToFill"), t("appName"), () => void ask({ type: "inlineOpen", nonce }))));
+    return app.replaceChildren(h("div", { class: "group" }, row(icon("lock"), t("unlock"), t("appName"), () => void ask({ type: "inlineOpen", nonce }))));
   app.replaceChildren(
     h(
       "div",
@@ -71,7 +71,8 @@ async function render() {
         const name = i.name || t("untitled");
         // Logins lead with the account, as Chrome's dropdown does; the item name says where it is from.
         const [title, sub] = d.kind === "login" && i.sub ? [i.sub, name] : [name, i.sub];
-        return opt(tile("", i.type), title, sub, fire({ type: "inlineFill", id: i.id, nonce }), [title, sub].filter(Boolean).join(", "));
+        const detail = d.otp ? [t("verificationCode"), sub].filter(Boolean).join(" · ") : sub;
+        return opt(tile("", i.type), title, detail, fire({ type: "inlineFill", id: i.id, nonce }), [title, detail].filter(Boolean).join(", "));
       }),
     ),
     // Pinned under the list, like Chrome's "Manage passwords…": the frame height counts it (content.ts).

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ButtonDetails, CollectedPageDetails, FieldDetails } from "../shared/messages.ts";
 import { analyzePage } from "./classify.ts";
-import { planFill } from "./plan.ts";
+import { inlineScope, planFill } from "./plan.ts";
 import { compileSafeRegex } from "./safe-regex.ts";
 
 const field = (fieldId: number, type: string, htmlName: string, extra: Partial<FieldDetails> = {}): FieldDetails => ({
@@ -277,6 +277,112 @@ test("analyzePage classifies menu kinds, autocomplete=off, login first step, and
   assert.equal(loneNumber.fields[0]?.designation.autofillType, "OneTimeCode");
   const paired = analyzePage(page([field(1, "text", "", { label: "Code" }), field(2, "text", "", { label: "Name" })]));
   assert.notEqual(paired.fields[0]?.designation.autofillType, "OneTimeCode");
+});
+
+test("combined sign-in accepts an account, and email inputs never fall back to a person's name", () => {
+  const email = field(1, "text", "name", { inputMode: "email", autocompleteType: "email", isActive: true });
+  for (const label of ["Sign up or sign in", "Giriş yap veya kayıt ol"]) {
+    const p = page([email], [button(2, label, true)]);
+    assert.equal(analyzePage(p).fields[0]?.menu, "login");
+    assert.deepEqual(planFill(p, { kind: "login" }).ops, [{ fieldId: 1, source: "username" }]);
+    assert.deepEqual(planFill(p, { kind: "form", keys: ["name"] }).ops, []);
+  }
+  const signup = page([email], [button(2, "Sign up", true)]);
+  assert.equal(analyzePage(signup).fields[0]?.menu, "identity");
+  assert.deepEqual(planFill(signup, { kind: "form", keys: ["name", "email"] }).ops, [{ fieldId: 1, source: "email" }]);
+});
+
+test("only a complete, focused code group takes a TOTP and nothing else", () => {
+  const cells = Array.from({ length: 6 }, (_, i) => field(i, "text", "digit", {
+    inputMode: "numeric", maxLength: 1, isActive: i === 3,
+  }));
+  const p = page(cells);
+  const intent = { kind: "login", hasTotp: true, autosubmit: true, customFields: ["digit"] } as const;
+  assert.ok(analyzePage(p).fields.every((f) => f.menu === "login" && !f.signup));
+  assert.deepEqual(planFill(p, intent), { ops: cells.map(({ fieldId }) => ({ fieldId, source: "totp" })) });
+  assert.deepEqual(planFill(p, { kind: "login", hasTotp: true, onlyEmpty: true }).ops, []);
+  assert.deepEqual(planFill(p, { kind: "login", customFields: ["digit"] }).ops, []);
+  for (const bad of [{ isHidden: true }, { isDisabled: true }, { autocompleteType: "cc-csc" }, { htmlId: "captcha" }]) {
+    const mixed = page(cells.map((d, i) => i === 1 ? { ...d, ...bad } : d));
+    assert.ok(!analyzePage(mixed).fields.some((f) => f.designation.autofillType === "OneTimeCode"));
+  }
+});
+
+test("numeric MFA challenge can advertise its purpose through a data attribute", () => {
+  const code = field(1, "text", "", { formId: undefined, inputMode: "numeric", dataAttributes: { testid: "mfa-code-input" } });
+  assert.equal(analyzePage(page([code])).fields[0]?.designation.autofillType, "OneTimeCode");
+});
+
+test("paste-friendly and masked split OTPs never receive a login password", () => {
+  const pasteFirst = Array.from({ length: 6 }, (_, i) => field(i, "text", "digit", {
+    inputMode: "numeric", maxLength: i === 0 ? 6 : 1, isActive: i === 0,
+  }));
+  assert.deepEqual(planFill(page(pasteFirst), { kind: "login", hasTotp: true }).ops, pasteFirst.map(({ fieldId }) => ({ fieldId, source: "totp" })));
+  const masked = Array.from({ length: 6 }, (_, i) => field(i, "password", "pin", {
+    inputMode: "numeric", maxLength: 1, isActive: i === 2,
+  }));
+  assert.ok(analyzePage(page(masked)).fields.every((f) => f.designation.autofillType === "OneTimeCode"));
+  assert.deepEqual(planFill(page(masked), { kind: "login" }).ops, []);
+  assert.deepEqual(planFill(page(masked), { kind: "login", hasTotp: true }).ops, masked.map(({ fieldId }) => ({ fieldId, source: "totp" })));
+});
+
+test("form-less login directly under body still pairs and validates in inlineScope", () => {
+  const p: CollectedPageDetails = {
+    origin: "https://example.test",
+    forms: [],
+    fields: [
+      field(1, "email", "email", { formId: undefined, blockPath: [], autocompleteType: "email", isActive: true }),
+      field(2, "password", "password", { formId: undefined, blockPath: [] }),
+    ],
+    buttons: [],
+  };
+  assert.equal(analyzePage(p).fields[0]?.menu, "login");
+  const scoped = inlineScope(p, { frameId: 0, fieldId: 1, kind: "login", signup: false });
+  assert.ok(scoped);
+  assert.deepEqual(planFill(scoped, { kind: "login" }).ops, [
+    { fieldId: 1, source: "username" }, { fieldId: 2, source: "password" },
+  ]);
+});
+
+test("an inline pick stays on its original field and form, including custom fields", () => {
+  const p = page([
+    field(1, "text", "username", { isActive: true, autocompleteType: "username" }),
+    field(2, "text", "member"),
+    field(3, "text", "member", { formId: 2 }),
+    field(4, "password", "password", { formId: 2 }),
+  ]);
+  p.forms.push({ formId: 2 });
+  const target = { frameId: 0, fieldId: 1, formId: 1, kind: "login", signup: false } as const;
+  const scoped = inlineScope(p, target);
+  assert.ok(scoped);
+  assert.deepEqual(planFill(scoped, { kind: "login", customFields: ["member"] }).ops, [
+    { fieldId: 2, source: "custom:0" }, { fieldId: 1, source: "username" },
+  ]);
+  for (const changed of [{ fieldId: 8 }, { formId: 2 }, { kind: "card" }, { autofillType: "OneTimeCode" }] as const) {
+    assert.equal(inlineScope(p, { ...target, ...changed }), undefined);
+  }
+  assert.equal(inlineScope(page(p.fields.slice(1)), target), undefined);
+});
+
+test("a manual fill confines custom fields to the chosen login and skips personal data as usernames", () => {
+  const p = page([
+    field(1, "text", "name", { autocompleteType: "given-name" }),
+    field(2, "text", "address", { autocompleteType: "street-address" }),
+    field(3, "password", "password"),
+    field(4, "text", "token", { formId: 2 }),
+  ]);
+  assert.deepEqual(planFill(p, { kind: "login", customFields: ["token"] }).ops, [{ fieldId: 3, source: "password" }]);
+  const identity = page([field(1, "text", "full-name", { autocompleteType: "family-name" })]);
+  assert.deepEqual(planFill(identity, { kind: "form", keys: ["name"] }).ops, []);
+});
+
+test("autosubmit stays off for sign-up and password changes", () => {
+  const current = field(1, "password", "current", { autocompleteType: "current-password" });
+  const fresh = field(2, "password", "confirm", { autocompleteType: "new-password" });
+  const intent = { kind: "login", autosubmit: true } as const;
+  assert.equal(planFill(page([fresh]), intent).submit, undefined);
+  const change = planFill(page([current, fresh], [button(9, "Continue", true)]), intent);
+  assert.deepEqual(change, { ops: [{ fieldId: 1, source: "password" }] });
 });
 
 test("classify and plan handle active form, numeric username, hidden password, and Turkish buttons", () => {

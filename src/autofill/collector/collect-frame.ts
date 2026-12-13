@@ -110,9 +110,11 @@ const hasVisibleSize = (w: number, h: number, toggle: boolean) => (toggle ? w > 
 const isOffscreen = (box: DOMRect) =>
   box.right + scrollX <= 0 || box.bottom + scrollY <= 0 || box.left + scrollX >= Math.max(innerWidth, document.documentElement.scrollWidth);
 
+const unavailable = (el: HTMLElement) => el.matches(":disabled, [aria-disabled=true]") || !!el.closest("[inert]");
+
 /** False for fields nobody can see: zero-size decoys are a favourite of login pages. */
 export function isElementVisible(el: Field, styles?: Map<Element, CSSStyleDeclaration>, rects?: Map<Element, DOMRect>): boolean {
-  if (el.disabled || (el instanceof HTMLInputElement && el.type === "hidden") || el.getAttribute("aria-hidden") === "true") return false;
+  if (unavailable(el) || (el instanceof HTMLInputElement && el.type === "hidden") || el.getAttribute("aria-hidden") === "true") return false;
   // Fast native C++ visibility filter first: skips display:none / visibility:hidden / opacity:0 with 0 style walks.
   if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
   const box = el.getBoundingClientRect();
@@ -166,7 +168,7 @@ function fieldFlags(el: Field, isActive: boolean, visible: boolean, styles: Map<
     isHidden: flag(!visible),
     isMasked: flag(visible && isMaskedInput(el, styles)),
     isReadOnly: flag(text?.readOnly),
-    isDisabled: flag(el.disabled),
+    isDisabled: flag(unavailable(el)),
     isAriaDisabled: ariaFlag(el, "aria-disabled"),
     isAriaHasPopup: ariaFlag(el, "aria-haspopup"),
     isAriaHidden: ariaFlag(el, "aria-hidden"),
@@ -191,6 +193,7 @@ function extractFieldDetails(
     htmlName: cap(el.name),
     htmlClass: typeof el.className === "string" ? cap(el.className) : undefined,
     autocompleteType: cap(el.getAttribute("autocomplete")),
+    inputMode: cap(el.inputMode),
     placeholder: cap(text?.placeholder),
     maxLength: positive(text?.maxLength),
     minLength: positive(text?.minLength),
@@ -247,7 +250,7 @@ function extractButton(el: HTMLElement): ButtonDetails {
     formId: form ? idOf(form) : undefined,
     text: cap(text.trim(), MAX_PAGE_STRING),
     isSubmit: flag(Element.prototype.matches.call(el, SUBMITS)),
-    isHidden: flag(!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })),
+    isHidden: flag(unavailable(el) || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })),
     blockPath: blockPath(el),
   };
 }

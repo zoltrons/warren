@@ -3,7 +3,7 @@
 // Deciding what a field is happens outside, in the autofill engine; see background/engine.ts.
 import type { CollectedPageDetails } from "../shared/messages.ts";
 import { type CollectMode, collectFrame, isElementVisible, isMaskedInput } from "./collector/collect-frame.ts";
-import { deepFields } from "./collector/shadow-dom.ts";
+import { blockPath, deepFields } from "./collector/shadow-dom.ts";
 import { extractAriaLabel, extractExplicitLabels } from "./collector/tree-walker.ts";
 import { executeFill } from "./executor/fill.ts";
 import { MAX_PAGE_STRING, MAX_USERNAME_CHOICES } from "../shared/page-limits.ts";
@@ -27,7 +27,7 @@ const passwordField = (i: HTMLInputElement, styles?: Map<Element, CSSStyleDeclar
 const accountField = (i: HTMLInputElement) =>
   i.type === "email" || autocompletes(i, "username") || autocompletes(i, "email") || ACCOUNT_HINT.test(norm([i.name, i.id, extractAriaLabel(i)].join(" ")));
 
-/** The field the user last focused for a login (content.ts); its form is the one they mean. */
+/** Last field recognized by the inline menu. */
 let focused: Element | undefined;
 
 const hint = (i: HTMLInputElement) => [i.name, i.id, i.placeholder, extractAriaLabel(i), extractExplicitLabels(i)].join(" ").toLowerCase();
@@ -53,7 +53,9 @@ function readLogin(form?: HTMLFormElement | null): PageLogin | null {
   const pass = passwords.find((i) => autocompletes(i, "new-password")) ?? passwords.at(-1);
   if (!pass) return null;
   // Exclude password inputs (even revealed `type=text` ones) and any CSS-masked inputs from username candidates.
-  const texts = inputs.filter((i) => TEXTISH.includes(i.type) && !isPass(i) && !isMaskedInput(i, styles) && i.value.trim() && !oneTimeCode(i) && !OTP_HINT.test(hint(i)) && (!pass.form || i.form === pass.form));
+  const path = new Set(blockPath(pass));
+  const nearby = inputs.filter((i) => i.form === pass.form && (pass.form || blockPath(i).some((id) => path.has(id))));
+  const texts = nearby.filter((i) => TEXTISH.includes(i.type) && !isPass(i) && !isMaskedInput(i, styles) && i.value.trim() && !oneTimeCode(i) && !OTP_HINT.test(hint(i)));
   const at = inputs.indexOf(pass);
   // A form is the boundary again; outside one, the fields before the password. A sign-up asks for more than the
   // account (name, phone, invite code): the field that says it is the account wins, else the nearest one; a form
@@ -64,7 +66,7 @@ function readLogin(form?: HTMLFormElement | null): PageLogin | null {
   // Outside a form any box on the page is in `texts` (a search, a newsletter): only the ones that name an account.
   const others = [...texts.filter(accountField), ...(pass.form ? texts : [])].map((i) => i.value.trim()).filter((v) => v !== username && v.length <= MAX_PAGE_STRING);
   // Outside a form, only a box before the password: a newsletter e-mail in the footer is no sign-up's account.
-  const accountBox = inputs.some((i) => TEXTISH.includes(i.type) && !isPass(i) && !isMaskedInput(i, styles) && accountField(i) && (pass.form ? i.form === pass.form : inputs.indexOf(i) < at));
+  const accountBox = nearby.some((i) => TEXTISH.includes(i.type) && !isPass(i) && !isMaskedInput(i, styles) && accountField(i) && (pass.form ? i.form === pass.form : inputs.indexOf(i) < at));
   return { url: location.href, username, password: pass.value, usernames: [...new Set(others)].slice(0, MAX_USERNAME_CHOICES), accountBox };
 }
 
@@ -77,7 +79,7 @@ function readIdentifier(form?: HTMLFormElement | null): PageLogin | null {
   const styles = new Map<Element, CSSStyleDeclaration>();
   const inputs = deepFields().filter((el): el is HTMLInputElement => el instanceof HTMLInputElement && isElementVisible(el, styles) && (!form || el.form === form));
   if (inputs.some((i) => passwordField(i, styles))) return null;
-  const user = inputs.filter((i) => TEXTISH.includes(i.type) && i.value.trim() && accountField(i));
+  const user = inputs.filter((i) => TEXTISH.includes(i.type) && i.value.trim() && accountField(i) && !otpBox(i) && i.maxLength !== 1);
   const [only] = user;
   // One account box only: a form with several (a search, a contact form) says nothing about a sign-in.
   return user.length === 1 && only ? { url: location.href, username: only.value.trim(), password: "" } : null;

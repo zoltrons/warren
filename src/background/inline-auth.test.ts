@@ -22,8 +22,10 @@ let offscreen = false;
 /** The worker's matchUri answer, released by the test. */
 let matched: ((items: unknown[]) => void) | undefined;
 const tabMessages: string[] = [];
+let popupOpens = 0;
 (globalThis as { chrome?: unknown }).chrome = {
   i18n,
+  action: { openPopup: async () => { popupOpens++; } },
   storage: { session: area(session), local: area(local) },
   alarms: { create: noop, clear: noop },
   offscreen: {
@@ -41,6 +43,7 @@ const tabMessages: string[] = [];
 };
 const { handleFrame, handlePage, resumeSaves, showBar } = await import("./inline.ts");
 const { lockNow } = await import("./lock.ts");
+const { getSession } = await import("./store.ts");
 
 const password = { fieldId: 1, formId: 1, type: "password", htmlName: "password", isActive: true, dataAttributes: {}, blockPath: [1] };
 // The page claims to be the bank; the browser says the frame is on evil.test inside a bank tab.
@@ -48,7 +51,7 @@ const focus = parsePageRequest({ type: "inlineFocus", nonce: "n1", details: { or
 const sender = { tab: { id: 1, url: "https://bank.test/" }, frameId: 3, url: "https://evil.test/frame" } as chrome.runtime.MessageSender;
 
 test("sender: the inline menu belongs to the frame the browser reports, not to the page's claim or the tab", async () => {
-  assert.deepEqual(await handlePage(focus, sender), { kind: "login", rows: 1 }); // locked: "Unlock to fill"
+  assert.deepEqual(await handlePage(focus, sender), { kind: "login", rows: 1 }); // locked: Unlock
   const ctx = session["inline:1"] as { url: string; frameId: number; nonce: string };
   assert.equal(ctx.url, "https://evil.test/frame");
   assert.equal(ctx.frameId, 3);
@@ -58,6 +61,49 @@ test("frame secret: a menu without this document's nonce cannot list", async () 
   await assert.rejects(handleFrame(parseFrameRequest({ type: "inlineList", nonce: "guessed" }), 1), /not the one opened/);
   // The right nonce gets as far as the lock check.
   assert.deepEqual(await handleFrame(parseFrameRequest({ type: "inlineList", nonce: "n1" }), 1), { kind: "login", locked: true, items: [], create: false, alias: false, generate: false });
+});
+
+test("inline unlock opens the popup without scheduling or resuming a fill", async () => {
+  await handlePage(focus, sender);
+  const open = parseFrameRequest({ type: "inlineOpen", nonce: "n1" });
+  const before = popupOpens;
+  session.session = { resume: { tabId: 1, origin: "https://evil.test", at: Date.now() } };
+  await handleFrame(open, 1);
+  assert.equal(popupOpens, before + 1);
+  assert.equal((await getSession()).resume, undefined);
+});
+
+test("inline identity fill inside an iframe targets that iframe, not frame 0", async () => {
+  const c = chrome as unknown as { runtime: { sendMessage: (m: { req: { op: string } }) => Promise<unknown> }; scripting?: unknown };
+  const prevSend = c.runtime.sendMessage;
+  const prevScripting = c.scripting;
+  const seenFrames: number[][] = [];
+  const email = { fieldId: 7, formId: 1, type: "text", htmlName: "email", autocompleteType: "given-name", isActive: true, dataAttributes: {}, blockPath: [1] };
+  const details = { origin: "https://evil.test", forms: [{ formId: 1 }], fields: [email], buttons: [] };
+  session.session = { unlocked: true };
+  offscreen = true;
+  c.runtime.sendMessage = async (m) => {
+    if (m.req.op === "listVault") return { ok: true, value: { items: [{ id: "id1", type: 4, name: "Me", sub: "Ada", readOnly: false }] } };
+    if (m.req.op === "cipherSummary") return { ok: true, value: { id: "id1", type: 4, name: "Me", sub: "Ada", reprompt: 0 } };
+    if (m.req.op === "formValues") return { ok: true, value: { "given-name": "Ada" } };
+    if (m.req.op === "customFields") return { ok: true, value: [] };
+    return prevSend(m);
+  };
+  c.scripting = {
+    executeScript: async (i: { target: { frameIds?: number[] }; args?: unknown[] }) => {
+      if (i.target.frameIds) seenFrames.push(i.target.frameIds);
+      return [{ frameId: 3, documentId: "d3", result: { value: i.args?.[0] === "collect" ? details : { filled: true } } }];
+    },
+  };
+  try {
+    session["inline:1"] = { frameId: 3, fieldId: 7, formId: 1, url: "https://evil.test/profile", kind: "identity", nonce: "id-n1", signup: false };
+    const res = await handleFrame(parseFrameRequest({ type: "inlineFill", id: "id1", nonce: "id-n1" }), 1);
+    assert.deepEqual(res, { filled: true });
+    assert.deepEqual(seenFrames, [[3]]);
+  } finally {
+    c.runtime.sendMessage = prevSend;
+    c.scripting = prevScripting;
+  }
 });
 
 test("frame secret: a save bar without the token of the bar this tab was shown cannot read or save", async () => {
@@ -208,12 +254,12 @@ test("Use a strong password: the save bar asks at once, with the form's account 
   const c = chrome as unknown as { runtime: { sendMessage: (m: { req: { op: string } }) => Promise<unknown> }; scripting?: unknown };
   const worker = c.runtime.sendMessage;
   c.runtime.sendMessage = async (m) => (m.req.op === "generate" ? { ok: true, value: "Gen-pw" } : m.req.op === "encryptText" ? { ok: true, value: ["2.e|e|e"] } : worker(m));
-  const field = { ...password, autoCompleteType: "new-password", visible: true, viewable: true };
+  const field = { ...password, autocompleteType: "new-password" };
   const details = { origin: "https://evil.test", forms: [{ formId: 1 }], fields: [field], buttons: [] };
   const answers: Record<string, unknown> = { collect: details, execute: { filled: true }, readFocusedLogin: { url: "https://evil.test/signup", username: "me@evil.test", password: "page's own" } };
   c.scripting = { executeScript: async (i: { args?: unknown[] }) => [{ frameId: 3, documentId: "d", result: { value: answers[i.args?.[0] as string] } }] };
   try {
-    session["inline:1"] = { frameId: 3, url: "https://evil.test/signup", kind: "login", nonce: "s1", signup: true };
+    session["inline:1"] = { frameId: 3, url: "https://evil.test/signup", kind: "login", fieldId: 1, formId: 1, nonce: "s1", signup: true };
     const generating = handleFrame(parseFrameRequest({ type: "inlineGenerate", nonce: "s1" }), 1);
     for (let i = 0; i < 200 && !matched; i++) await new Promise((r) => setTimeout(r, 5));
     matched!([]);
@@ -401,12 +447,12 @@ test("Use a strong password on a login that exists: the update waits for the sub
   const c = chrome as unknown as { runtime: { sendMessage: (m: { req: { op: string } }) => Promise<unknown> }; scripting?: unknown };
   const worker = c.runtime.sendMessage;
   c.runtime.sendMessage = async (m) => (m.req.op === "generate" ? { ok: true, value: "Gen-pw" } : m.req.op === "encryptText" ? { ok: true, value: ["2.e|e|e"] } : worker(m));
-  const field = { ...password, autoCompleteType: "new-password", visible: true, viewable: true };
+  const field = { ...password, autocompleteType: "new-password" };
   const answers: Record<string, unknown> = { collect: { origin: "https://evil.test", forms: [{ formId: 1 }], fields: [field], buttons: [] }, execute: { filled: true }, readFocusedLogin: { url: "https://evil.test/change", username: "me@evil.test", password: "x" } };
   c.scripting = { executeScript: async (i: { args?: unknown[] }) => [{ frameId: 3, documentId: "d", result: { value: answers[i.args?.[0] as string] } }] };
   const saved = [{ id: "a", type: 1, name: "evil.test", sub: "me@evil.test", readOnly: false }];
   try {
-    session["inline:1"] = { frameId: 3, url: "https://evil.test/change", kind: "login", nonce: "w1", signup: true };
+    session["inline:1"] = { frameId: 3, url: "https://evil.test/change", kind: "login", fieldId: 1, formId: 1, nonce: "w1", signup: true };
     tabMessages.length = 0;
     const generating = handleFrame(parseFrameRequest({ type: "inlineGenerate", nonce: "w1" }), 1);
     for (let i = 0; i < 200 && !matched; i++) await new Promise((r) => setTimeout(r, 5));
@@ -440,7 +486,7 @@ test("Use a strong password: a sign-up whose account box is still empty asks to 
   const c = chrome as unknown as { runtime: { sendMessage: (m: { req: { op: string } }) => Promise<unknown> }; scripting?: unknown };
   const worker = c.runtime.sendMessage;
   c.runtime.sendMessage = async (m) => (m.req.op === "generate" ? { ok: true, value: "Gen-pw" } : m.req.op === "encryptText" ? { ok: true, value: ["2.e|e|e"] } : worker(m));
-  const field = { ...password, autoCompleteType: "new-password", visible: true, viewable: true };
+  const field = { ...password, autocompleteType: "new-password" };
   const read = { url: "https://evil.test/signup", username: "", password: "x", accountBox: true };
   const answers: Record<string, unknown> = { collect: { origin: "https://evil.test", forms: [{ formId: 1 }], fields: [field], buttons: [] }, execute: { filled: true }, readFocusedLogin: read };
   c.scripting = { executeScript: async (i: { args?: unknown[] }) => [{ frameId: 3, documentId: "d", result: { value: answers[i.args?.[0] as string] } }] };
@@ -449,7 +495,7 @@ test("Use a strong password: a sign-up whose account box is still empty asks to 
     { id: "b", type: 1, name: "evil.test", sub: "old@evil.test", readOnly: false },
   ];
   const generate = async (nonce: string) => {
-    session["inline:1"] = { frameId: 3, url: "https://evil.test/signup", kind: "login", nonce, signup: true };
+    session["inline:1"] = { frameId: 3, url: "https://evil.test/signup", kind: "login", fieldId: 1, formId: 1, nonce, signup: true };
     tabMessages.length = 0;
     matched = undefined;
     const generating = handleFrame(parseFrameRequest({ type: "inlineGenerate", nonce }), 1);

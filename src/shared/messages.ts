@@ -357,7 +357,7 @@ const dataAttributesField: Validator<Record<string, string>> = (v, p) => {
 
 const fieldDetails = obj({
   fieldId: num, formId: opt(num), type: capped(32), htmlId: pageString, htmlName: pageString, htmlClass: pageString,
-  autocompleteType: pageString, placeholder: pageString, maxLength: opt(num), minLength: opt(num), tabIndex: opt(num),
+  autocompleteType: pageString, inputMode: pageString, placeholder: pageString, maxLength: opt(num), minLength: opt(num), tabIndex: opt(num),
   title: pageString, passwordRules: pageString, dataAttributes: dataAttributesField,
   isActive: opt(bool), isChecked: opt(bool), isHidden: opt(bool), isMasked: opt(bool), isReadOnly: opt(bool),
   isDisabled: opt(bool), isAriaDisabled: opt(bool), isAriaHasPopup: opt(bool), isAriaHidden: opt(bool),

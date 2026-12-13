@@ -9,7 +9,7 @@ away from being silently undone, and several are covered by unit tests.
 | Context | Trust | Holds |
 | --- | --- | --- |
 | Web page (any origin, http and https) | **untrusted** | nothing of ours; can read anything we inject into its DOM |
-| Content scripts (`page.js`, `content.js`, `passkey-relay.js`) | semi-trusted, page-adjacent | the page URL the browser reports, a per-document nonce |
+| Content scripts (`page.js`, `content.js`, `passkey-relay.js`) | semi-trusted, page-adjacent | the browser-reported URL and a fresh nonce for each menu opening |
 | MAIN-world shim (`passkey-page.js`) | **untrusted** — it *is* page code | nothing; it only forwards `navigator.credentials` calls |
 | `menu.html` / `bar.html` frames | trusted extension page, but framed by a page | item names/usernames for the current origin only |
 | Service worker | trusted | encrypted cache, tokens, policy |
@@ -37,14 +37,22 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
    official client; `fill` with `anyway`, sent by extension pages only). A popup fill names the tab and origin
    the popup showed and is refused once either changed, dialog or not. `page.js` re-checks
    `location.origin` inside the frame both when it collects and when it writes (`src/autofill/page.ts`,
-   `executor/fill.ts`), and the inline menu fills exactly the frame that asked (`frameIds: [ctx.frameId]`).
+   `executor/fill.ts`). An inline pick rechecks the active field id, form owner, menu kind and
+   registration and code status. Login and identity fills stay in that frame and form. For fields
+   without a form, the planner uses shared ancestor blocks. Split card checkouts may also fill
+   same-origin sibling frames when the original frame still has a valid plan.
    A same-tab navigation or a tab switch between the click and the fill therefore cannot fill another
    site. Popup and gesture fills try the top frame first and, only when it has no form, every frame of the
    tab: the same origin check runs in each one, so a cross-origin iframe returns before it reads a single
    field. A write also re-checks that its field is still on screen, so a field hidden after collection
    gets nothing; a hidden password of a two-step form is only recognised, never filled.
 
-   **The autofill engine is separate from the keys.** `src/autofill/{clues,classify,plan,safe-regex}.ts` parses
+   Before writing text, the executor rechecks editability, visibility, input type and form ownership
+   after focus and keyboard events. Cancelling `beforeinput` prevents the write. Autosubmit requires
+   a single visible password field, a successful write for each operation and the expected password
+   still present after blur. A new-password or registration flow is never submitted by the planner.
+
+   **The autofill engine is separate from the keys.** `src/autofill/{clues,classify,otp,plan,safe-regex}.ts` parses
    page-controlled text in pure TypeScript inside the service worker, never in the offscreen worker. It
    receives field details and the *names* of the values an item has (custom field names included, where `regex=`
    patterns run through the non-backtracking, budget-capped linear-time Thompson NFA in `safe-regex.ts`), and
@@ -59,6 +67,14 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
    comes back from the page is a name and an input type, both capped; only a picker the worker started in
    that tab can receive one, and it lands in an editor the user still has to save.
 
+   **Inline unlock.** Opening the locked vault from the inline menu clears any pending fill and
+   opens the popup. Filling requires a separate selection. An explicit fill shortcut or context
+   menu request can still resume after unlock.
+
+   **Inline verification codes.** A code selection requests only a TOTP after the normal item and reprompt
+   checks. The newly collected plan must still target a focused standalone code. A split code requires as
+   many characters as there are cells. No custom fields or submit action accompany it.
+
    **Rules that change what a page can trigger.** A password field a page adds later offers the page-load fill
    as well, once per document: a page's script could already have added it before load. The page-load fill goes
    into the top frame or a frame of the tab's own origin only: any page can frame another site's login form and hide
@@ -70,9 +86,9 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
    can see anyway from the value appearing.
 
 4. **An iframe of ours is not an authority.** `menu.html`/`bar.html` are web-accessible, so any site can
-   frame them. Both carry a per-document secret (menu: from `content.js` via the URL fragment, inside a
-   closed shadow root; bar: issued by `showBar`): without it the worker refuses, so a copy the page
-   frames itself cannot read the list or drive a fill/save.
+   frame them. Each menu opening gets a fresh nonce from `content.js` in the URL fragment inside a
+   closed shadow root. A previous menu cannot act on the next field. Each save bar has its own
+   token from `showBar`. The worker rejects requests without the current secret.
 
    A frame too small for the menu (a payment form's one-field iframe) has the top frame draw it (`inlineRemote`,
    `src/background/inline.ts`). The nonce goes from the worker to the top frame's content script over
@@ -431,7 +447,7 @@ short on purpose. Either way the reason is given here or in Known gaps.
   decision: with exactly one matching passkey `openConditional` (`src/background/passkey.ts`) asserts
   right away. Several passkeys (a choice to make) or a `reprompt`-flagged item open the approval
   window instead, so the flag is never bypassed by this path. The request is still tied to the
-  frame's per-document nonce and the browser-reported origin (invariants 1 and 4).
+  current menu nonce and the browser-reported origin (invariants 1 and 4).
 
 - **Third parties are reached only on an explicit click or an opt-in setting.** There are four: the data breach
   check and OpenStreetMap (this entry), the icon service the server may redirect to (website icons, off by default)

@@ -118,13 +118,7 @@ let drawnAbove: HTMLInputElement | undefined;
 /** Child frame: the last such field, which Escape in the top frame's menu focuses again. */
 let lastAbove: HTMLInputElement | undefined;
 let dismissed: HTMLInputElement | undefined;
-/**
- * Per-document secret handed to the menu frame it opens. The menu is inside a closed shadow root, so
- * the page cannot read this; a menu the page frames itself does not have it and is refused.
- * (crypto.getRandomValues, not randomUUID: content scripts also run on plain-http pages.)
- */
-const nonce = crypto.getRandomValues(new Uint8Array(16)).toHex();
-/** Focus generation: an in-flight open() must not reopen the menu after a newer focus or close. */
+/** An in-flight open() must not reopen the menu after a newer focus or close. */
 let gen = 0;
 /** Last login field focused, also when the menu had nothing to offer: a later passkey request reopens it. */
 let focusedLogin: HTMLInputElement | undefined;
@@ -279,15 +273,20 @@ async function showInTopFrame(el: HTMLInputElement, height: number): Promise<boo
 }
 
 async function show(el: HTMLInputElement, mine: number, details: ReturnType<typeof api.collectActive>) {
+  // A fading frame must not act on the next field, even in the same document.
+  const nonce = crypto.getRandomValues(new Uint8Array(16)).toHex();
   const r = parseFocusReply(await chrome.runtime.sendMessage({ type: "inlineFocus", nonce, details }).catch(() => undefined));
-  if (r?.kind === "login") api.setFocused((focusedLogin = el)); // read by the fill
-  if (mine !== gen) return;
+  if (mine !== gen || active() !== el) return;
+  if (r?.kind) {
+    api.setFocused(el);
+    if (r.kind === "login") focusedLogin = el;
+  }
   // rows = 0: nothing to offer (no matches, not logged in, not a field we fill), so stay out of the way.
   if (!r?.rows) {
     if (el !== anchor) close();
     return;
   }
-  if (active() !== el || Date.now() < quietUntil) return;
+  if (Date.now() < quietUntil) return;
   close();
   // Row metrics come from the menu's own CSS (popup.css, body.frame): 44 px rows, 4 px frame padding, a 45 px footer.
   const height = Math.min(r.rows, 5) * 44 + 8 + (r.footer ? 45 : 0);
@@ -518,7 +517,7 @@ const COMMANDS: Record<string, (msg: Record<string, unknown>) => void> = {
   inlineHide: () => { if (window === top && remote && document.activeElement !== host) close(); },
   inlineMenuFocus: () => { if (window === top && remote) frame?.focus(); },
   inlineBack: () => { if (lastAbove) { dismissed = lastAbove; lastAbove.focus(); } },
-  inlineClose: () => { stopPicker(); quietUntil = Date.now() + 1000; close(); }, // also how a lock reaches every tab
+  inlineClose: (m) => { stopPicker(); if (m.quiet !== false) quietUntil = Date.now() + 1000; close(); },
   pickerStop: () => stopPicker(),
   passkeyAvailable: refreshPasskeyMenu,
   barShow: (m) => { if (window === top) showBar(typeof m.token === "string" ? m.token : ""); },

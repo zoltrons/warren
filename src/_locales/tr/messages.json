@@ -865,9 +865,6 @@
   "inlineMenuOpened": {
     "message": "Warren önerileri var. Birini seçmek için aşağı oka bas."
   },
-  "unlockToFill": {
-    "message": "Doldurmak için kilidi aç"
-  },
   "generatorType": {
     "message": "Tür"
   },

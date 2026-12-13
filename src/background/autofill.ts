@@ -334,7 +334,7 @@ export async function readPageLogin(tabId: number, origin: string): Promise<Page
 const RESUME_MS = 2 * 60_000;
 
 /** Remembers a fill asked for while locked, for `resumeFill` after the unlock. */
-export async function rememberLockedFill(tab: chrome.tabs.Tab | undefined, itemId?: string): Promise<void> {
+async function rememberLockedFill(tab: chrome.tabs.Tab | undefined, itemId?: string): Promise<void> {
   const origin = httpUrl(tab)?.origin;
   if (tab?.id !== undefined && origin) await updateSession({ resume: { tabId: tab.id, origin, ...(itemId ? { itemId } : {}), at: Date.now() } });
 }

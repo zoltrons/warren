@@ -126,8 +126,10 @@ export const hasWeakWord = (f: FieldDetails, words: ReadonlySet<string>): boolea
 
 /** A bare "Code" box with no other visible text field in its form is a one-time code; elsewhere "code" is too vague. */
 export const isLoneCode = (f: FieldDetails, visible: readonly FieldDetails[]): boolean =>
-  f.formId !== undefined && !f.isHidden && OTP_TYPES.has(f.type) && RE.bareCode.test(displayText(f).trim()) &&
-  !visible.some((o) => o !== f && o.formId === f.formId && TEXTLIKE.has(o.type));
+  !f.isHidden && OTP_TYPES.has(f.type) && !RE.skip.test(fieldHint(f)) &&
+  ((f.formId !== undefined && RE.bareCode.test(displayText(f).trim())) ||
+    (RE.standaloneOtp.test(weakCodeText(f)) && (f.inputMode === "numeric" || f.maxLength === 6))) &&
+  !visible.some((o) => o !== f && o.formId === f.formId && (TEXTLIKE.has(o.type) || o.type === "number"));
 
 export const isAvoided = (f: FieldDetails): boolean => {
   const h = fieldHint(f);

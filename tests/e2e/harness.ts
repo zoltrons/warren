@@ -300,6 +300,7 @@ export const pages: Record<string, string> = {
   // Fills the form and fires submit on load, with no user gesture at all.
   "/forge": `${LOGIN_FORM}<script>onload = () => { document.getElementById("u").value = "forged-user"; document.getElementById("p").value = "forged-guess"; document.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); };</script>`,
   "/change": `<form onsubmit="return false"><input id="u" autocomplete="username"><input id="cur" type="password" autocomplete="current-password"><input id="new" type="password" autocomplete="new-password"><input id="rep" type="password"><button>Change</button></form>`,
+  "/two-logins": `<form><input id="first" type="email" autocomplete="email"><button>Sign up or sign in</button></form>${LOGIN_FORM}`,
   "/register": `<form onsubmit="return false"><input id="u" type="email"><input id="p" type="password" autocomplete="new-password"><button>Go</button></form>`,
   // A sign-up with no <form>, a name box nearest the password, the e-mail after it and a button no submit heuristic knows.
   "/signup-spa": `<div><input id="name" name="fullname" autocomplete="name"><input id="p" type="password" autocomplete="new-password"><input id="rep" type="password" autocomplete="new-password"><input id="em" type="email" name="email"><div role="button" id="go">Get started</div></div>`,
@@ -313,6 +314,7 @@ export const pages: Record<string, string> = {
   "/decoy": `<input id="decoy" type="password" style="position:absolute;width:0;height:0;opacity:0;border:0">${LOGIN_FORM}`,
   // A single-page app that renders its login long after load.
   "/late-login": `<div id="app"></div><script>setTimeout(() => { document.getElementById("app").innerHTML = ${JSON.stringify(LOGIN_FORM)}; }, 1200);</script>`,
+  "/split-code": `<form>${Array.from({ length: 6 }, (_, i) => `<input id="digit${i}" inputmode="numeric" maxlength="1">`).join("")}</form>`,
   "/otp": `<form onsubmit="return false"><label for="code">Verification code</label><input id="code" autocomplete="off"><button>Verify</button></form>`,
   "/autosubmit": `<form onsubmit="window.submitted = true; return false"><input id="u" name="username"><input id="p" type="password" name="password"><button>Sign in</button></form>`,
   "/custom": `<form onsubmit="return false"><input id="u" name="username"><input id="p" type="password" name="password"><input id="member" name="member_no"><input id="alias" name="alias"><input type="checkbox" id="terms" name="terms"></form>`,

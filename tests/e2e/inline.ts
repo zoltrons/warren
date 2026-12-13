@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { call } from "../../src/transport/http.ts";
 import { type Page } from "playwright-core";
-import { BASE, step, poll, apiSession, frameOf, SITE, ctx, sw, page, popupUrl, fill, unlockIfLocked, rows } from "./harness.ts";
+import { TOTP_KEY, wasm, totpNow, BASE, step, poll, apiSession, frameOf, SITE, ctx, sw, page, popupUrl, fill, unlockIfLocked, rows } from "./harness.ts";
 import { vaultUser } from "./vault-fixture.ts";
 import { loginPage, reopenPopup, fieldValues } from "./autofill.ts";
 export { frameOf };
@@ -23,6 +23,14 @@ await step("inline menu: focusing the username lists site matches; picking one f
   await loginPage.locator("warren-menu").waitFor({ state: "detached" });
   await loginPage.waitForTimeout(100);
   assert.equal(await loginPage.locator("warren-menu").count(), 0, "menu reopened after the fill");
+});
+
+await step("inline menu: an email-first sign-in does not fill a different login form", async () => {
+  await loginPage.goto(`${SITE}/two-logins`);
+  await loginPage.click("#first");
+  await (await frameOf(loginPage, "menu.html")).getByRole("option", { name: /, Local app$/ }).click();
+  await loginPage.waitForFunction(() => (document.getElementById("first") as HTMLInputElement).value !== "");
+  assert.deepEqual(await values(loginPage, ["first", "u", "p"]), ["local-user", "", ""]);
 });
 
 await step("inline menu: ArrowDown enters the list, ArrowUp returns to the field, Enter fills", async () => {
@@ -211,6 +219,27 @@ await step("inline menu: a site without a login offers Create account, which ope
   await page.getByRole("button", { name: "New item" }).waitFor();
 });
 
+// Keep the native popup probe above independent of the unlock popup, which Playwright cannot close.
+await step("inline menu: unlocking leaves the form empty until an account is picked", async () => {
+  await page.evaluate(() => chrome.runtime.sendMessage({ type: "lock" }));
+  await loginPage.goto(`${SITE}/login`);
+  await loginPage.bringToFront();
+  await loginPage.click("#u");
+  const locked = await frameOf(loginPage, "menu.html");
+  await locked.getByRole("button", { name: /Unlock/ }).click();
+  await loginPage.locator("warren-menu").waitFor({ state: "detached" });
+  assert.equal(await sw.evaluate(async () => !!(await chrome.storage.session.get("session")).session.resume), false);
+  await unlockIfLocked();
+  await loginPage.bringToFront();
+  await loginPage.click("#u");
+  const choice = (await frameOf(loginPage, "menu.html")).getByRole("option", { name: /, Local app$/ });
+  await choice.waitFor();
+  assert.deepEqual(await fieldValues(), ["", ""]);
+  await choice.click();
+  await loginPage.waitForFunction(() => (document.getElementById("p") as HTMLInputElement).value !== "");
+  assert.deepEqual(await fieldValues(), ["local-user", "local-pass-2"]);
+});
+
 await step("inline menu: a site with a login only offers Create account on a registration form", async () => {
   await loginPage.bringToFront();
   await loginPage.goto(`${SITE}/login`);
@@ -272,12 +301,15 @@ await step("inline menu: it opens right under its field, also on a page taller t
 await step("inline menu: Escape closes it for this visit to the field; coming back with Tab opens it again", async () => {
   await loginPage.goto(`${SITE}/login`);
   await loginPage.click("#u");
+  const initialUrl = (await frameOf(loginPage, "menu.html")).url();
   await (await frameOf(loginPage, "menu.html")).getByRole("option", { name: /, Local app$/ }).waitFor();
   await loginPage.keyboard.press("Escape");
   await loginPage.locator("warren-menu").waitFor({ state: "detached" });
   // ArrowDown brings it back from the keyboard; a second one enters it.
   await loginPage.keyboard.press("ArrowDown");
-  await (await frameOf(loginPage, "menu.html")).getByRole("option", { name: /, Local app$/ }).waitFor();
+  const reopened = await frameOf(loginPage, "menu.html");
+  assert.ok(reopened.url() !== initialUrl, "a new menu must have a fresh nonce");
+  await reopened.getByRole("option", { name: /, Local app$/ }).waitFor();
   await loginPage.keyboard.press("Escape");
   await loginPage.locator("warren-menu").waitFor({ state: "detached" });
   await loginPage.keyboard.type("x");
@@ -400,10 +432,23 @@ await step("page load: a login rendered long after load is still filled, once", 
   }
 });
 
+await step("inline menu: a middle cell fills the whole verification code in order", async () => {
+  await loginPage.goto(`${SITE}/split-code`);
+  await loginPage.click("#digit3");
+  const menu = await frameOf(loginPage, "menu.html");
+  const option = menu.getByRole("option", { name: /Verification code · Local app$/ });
+  await option.waitFor();
+  assert.equal(await menu.getByRole("option").count(), 1, "logins without a TOTP must stay out of the code menu");
+  await option.click();
+  await loginPage.waitForFunction(() => [...document.querySelectorAll("input")].every((el) => /^\d$/.test(el.value)));
+  const code = (await values(loginPage, Array.from({ length: 6 }, (_, i) => `digit${i}`))).join("");
+  assert.ok([totpNow().code, JSON.parse(wasm.totp(TOTP_KEY, Date.now() - 30_000)).code].includes(code));
+});
+
 await step("inline menu: autocomplete=off on a lone code box offers the logins and fills the code", async () => {
   await loginPage.goto(`${SITE}/otp`);
   await loginPage.click("#code");
-  await (await frameOf(loginPage, "menu.html")).getByRole("option", { name: /, Local app$/ }).click();
+  await (await frameOf(loginPage, "menu.html")).getByRole("option", { name: /Verification code · Local app$/ }).click();
   await loginPage.waitForFunction(() => /^\d{6}$/.test((document.getElementById("code") as HTMLInputElement).value));
 });
 

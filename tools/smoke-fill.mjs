@@ -43,6 +43,16 @@ const fixtures = {
     <form onsubmit="return false"><input id="p" type="password" placeholder="Confirm your password"><button>Unlock</button></form>`,
   modal: `<div><input id="news" placeholder="Your email for our newsletter"></div>
     <div class="dialog"><input id="u" placeholder="Email"><input id="p" type="password"><button>Sign in</button></div>`,
+  combinedLogin: `<form><input id="u" name="email" inputmode="email" autocomplete="email"><button>Sign up or sign in</button></form>`,
+  splitCode: `<form>${Array.from({ length: 6 }, (_, i) => `<input id="d${i}" inputmode="numeric" maxlength="1">`).join("")}</form>`,
+  pasteSplitCode: `<form>${Array.from({ length: 6 }, (_, i) => `<input id="d${i}" inputmode="numeric" maxlength="${i === 0 ? 6 : 1}">`).join("")}</form><script>
+    document.getElementById("d0").addEventListener("paste", (e) => {
+      e.preventDefault();
+      const text = e.clipboardData.getData("text/plain");
+      window.pasted = text;
+      for (let i = 0; i < 6; i++) document.getElementById("d" + i).value = text[i] || "";
+    });
+  </script>`,
   emailFirst: `<form onsubmit="return false"><input id="u" autocomplete="email" aria-label="Email"><button type="submit">Continue with email</button></form>`,
   shadow: `<div id="host"></div><script>
     document.getElementById("host").attachShadow({ mode: "open" }).innerHTML =
@@ -71,6 +81,9 @@ const fixtures = {
   </script>`,
   dark: `<body style="background:#111"><form onsubmit="return false"><input id="u" name="username" style="background:transparent"><input id="p" type="password" style="background:#fff"></form>`,
   twoStep: `<form onsubmit="return false"><input id="u" name="username"><div id="step2" style="display:none"><input id="p" type="password" name="password"></div><button>Next</button></form>`,
+  disabledGroup: `<form><fieldset disabled><input id="u" autocomplete="username"><input id="p" type="password"></fieldset></form>`,
+  rejects: `<form onsubmit="window.sent=true;return false"><input type="password" id="p"><button>Sign in</button></form>`,
+  isolatedSave: `<form><input type="email" value="other@example.org"></form><div><input type="password" value="typed"></div>`,
   autosubmit: `<form onsubmit="return false"><input id="u" name="username"><input id="p" type="password" name="password">
     <button type="button" id="show">Show password</button><button id="go" onclick="window.submitted='button'">Sign in</button></form>`,
   autosubmitEnter: `<form onsubmit="window.submitted='enter';return false"><input id="u" name="username"><input id="p" type="password" name="password"></form>`,
@@ -198,6 +211,27 @@ scenario("a lone email box that continues is a login step, and takes the usernam
   assert.equal((await values(page)).u, "user@example.com");
 });
 
+scenario("combined sign-up and sign-in offers logins", "combinedLogin", async (page) => {
+  assert.equal((await analyzed(page, "u")).menu, "login");
+  await fill(page);
+  assert.equal((await values(page)).u, "user@example.com");
+});
+scenario("the middle cell of a numeric challenge opens the code menu", "splitCode", async (page) => {
+  const cell = await analyzed(page, "d3");
+  assert.equal(cell.menu, "login");
+  assert.equal(cell.designation.autofillType, "OneTimeCode");
+});
+scenario("a paste-aware split code widget receives the full code via paste", "pasteSplitCode", async (page) => {
+  await focusOn(page, "d0");
+  const plan = planFill(await collect(page), { kind: "login", hasTotp: true });
+  const code = "482910";
+  const ops = plan.ops.map((o, i) => ({ fieldId: o.fieldId, value: code[i] }));
+  assert.deepEqual(await page.evaluate(({ ops, code }) => warren.execute({ origin: location.origin, ops, pasteCode: code }), { ops, code }), { filled: true });
+  assert.equal(await page.evaluate(() => window.pasted), code);
+  const v = await values(page);
+  assert.equal(Array.from({ length: 6 }, (_, i) => v[`d${i}`]).join(""), code);
+});
+
 // Security / origin / truncation / post-collection visibility invariants (checked by tools/mutate.mjs).
 scenario("a frame on another origin is refused", "decoy", async (page) => {
   assert.deepEqual(await fill(page, { origin: "https://elsewhere.example", username: "u", password: "p" }), { filled: false, reason: "origin" });
@@ -311,6 +345,29 @@ scenario("a change-password form reports the new password", "change", async (pag
 scenario("a revealed password (type=text + current-password) fills and reads back", "revealedPass", async (page) => {
   assert.deepEqual(await fill(page), { filled: true });
   assert.deepEqual([(await read(page)).username, (await read(page)).password], ["user@example.com", "pa55word"]);
+});
+scenario("a disabled fieldset cannot receive credentials", "disabledGroup", async (page) => {
+  assert.equal((await fill(page)).filled, false);
+  assert.deepEqual(await values(page), { u: "", p: "" });
+});
+scenario("an unrelated email is not saved with a form-less password", "isolatedSave", async (page) => {
+  const saved = await read(page);
+  assert.deepEqual([saved.username, saved.usernames, saved.accountBox], ["", [], false]);
+});
+scenario("a password hidden by its own focus handler stays empty", "rejects", async (page) => {
+  await page.evaluate(() => document.getElementById("p").onfocus = (e) => { e.target.hidden = true; });
+  assert.equal((await fill(page, { autosubmit: true })).filled, false);
+  assert.equal((await values(page)).p, "");
+});
+scenario("a cancelled beforeinput is not filled or submitted", "rejects", async (page) => {
+  await page.evaluate(() => document.addEventListener("beforeinput", (e) => e.preventDefault()));
+  assert.equal((await fill(page, { autosubmit: true })).filled, false);
+  assert.equal(await page.evaluate(() => !!window.sent), false);
+});
+scenario("a password rejected on blur is not submitted", "rejects", async (page) => {
+  await page.evaluate(() => document.getElementById("p").onblur = (e) => { e.target.value = ""; });
+  assert.equal((await fill(page, { autosubmit: true })).filled, false);
+  assert.equal(await page.evaluate(() => !!window.sent), false);
 });
 scenario("autosubmit clicks the login button", "autosubmit", async (page) => {
   await fill(page, { autosubmit: true });
