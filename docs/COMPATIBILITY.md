@@ -274,7 +274,8 @@ the e2e `vectors` group (registration, login, list, edit) on every server that c
   requirement wins. Each recipient must match a domain or subdomain in every applicable `allowedDomains` list.
   The server enforces the current policies on save, including Send type and lifetime limits.
   An admin saves policy 21 with `PUT /api/organizations/<id>/policies/21` and `{ policy: { enabled, data } }`. The
-  server mirrors it into types 6 and 7, and sync lists all three. With mail disabled it refuses `whoCanAccess` 2,
+  server mirrors it into types 6 and 7, and sync lists all three in both `policies` and `policiesNew`. With
+  `disableSend` false, 6 stays disabled and 7 carries `disableHideEmail`. With mail disabled it refuses `whoCanAccess` 2,
   and `allowedDomains` requires 2. The `vault-collab` e2e group checks a member under a password and shown-email
   policy, from the controls after sync to the Send screen's refusals.
 

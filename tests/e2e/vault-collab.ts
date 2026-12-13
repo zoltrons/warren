@@ -298,6 +298,7 @@ await step("Send policies: an organization's rules reach the Send screen through
   try {
     await sync();
     const list = await page.evaluate(() => chrome.runtime.sendMessage({ type: "sendList" }));
+    assert.ok(list.ok, list.error);
     assert.deepEqual(list.data.controls, { access: type === 21 ? 1 : 0, domains: [], disabled: false, noHide: true });
     await open();
     await expectUnlocked();
