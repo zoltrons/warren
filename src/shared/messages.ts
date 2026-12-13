@@ -1,7 +1,7 @@
 // Schema-first typed message bus. Every message crossing a context boundary is defined once and validated on receipt.
 //   popup --Request--> service worker --CoreRequest--> offscreen document
 import { ALIAS_VENDORS } from "./alias.ts";
-import { validRecipients } from "./send-access.ts";
+import { sendControlsSchema, validRecipients } from "./send-access.ts";
 import { AUTO_LOCK_CHOICES, CLEAR_CLIPBOARD_CHOICES, EXPORT_FORMATS, MAX_UPLOAD_BYTES, URI_MATCH_CHOICES } from "./constants.ts";
 import { MAX_BLOCK_PATH, MAX_BUTTONS, MAX_DATA_ATTRS, MAX_FIELDS, MAX_FORM_TEXT, MAX_FORMS, MAX_PAGE_STRING, MAX_USERNAME_CHOICES } from "./page-limits.ts";
 import {
@@ -267,7 +267,7 @@ const coreRequestSchema = taggedUnion(
     loadVault: {
       ciphers: arr(unknownValue), folders: arr(unknownValue), sends: arr(unknownValue), orgKeys: strRecord,
       collections: arr(unknownValue), orgs: arr(obj({ id: str, name: str })),
-      sendControls: opt(obj({ access: u32, domains: arr(arr(str)), disabled: bool, noHide: bool })),
+      sendControls: opt(sendControlsSchema),
     },
     upsertCipher: { cipher: record },
     listVault: {},

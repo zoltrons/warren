@@ -1,5 +1,5 @@
 import type { SendItem } from "./types.ts";
-import { asString, ci } from "./validate.ts";
+import { arr, asString, bool, ci, type Infer, obj, str, u32 } from "./validate.ts";
 
 export type SendList = { items: SendItem[]; controls?: SendControls; createdId?: string };
 export type PreviousAccess = { previousEmails?: string; hadPassword?: boolean; removePassword?: boolean };
@@ -10,12 +10,10 @@ export function sendAccessChanged(current: unknown, previous: PreviousAccess): b
   return previous.previousEmails !== emails || previous.hadPassword !== Boolean(ci(current, "password"));
 }
 
-export interface SendControls {
-  access: number; // Policy values: 0 any, 1 password, 2 specific people (different from authType).
-  domains: string[][];
-  disabled: boolean;
-  noHide: boolean;
-}
+// The worker's loadVault check uses this schema, so a new field cannot be dropped on the way.
+// access holds policy values: 0 any, 1 password, 2 specific people (different from authType).
+export const sendControlsSchema = obj({ access: u32, domains: arr(arr(str)), disabled: bool, noHide: bool });
+export type SendControls = Infer<typeof sendControlsSchema>;
 
 const entries = (value: string) => value.split(",").map((s) => s.trim().toLowerCase());
 
