@@ -40,13 +40,14 @@ function classifyPassword(f: FieldDetails, h: string): { kind: LoginKind; weight
   return fresh ? { kind: "new", weight, ty: "NewPassword" } : { kind: "pass", weight, ty: "CurrentPassword" };
 }
 
+const nonAccount = (f: FieldDetails, ty: AutofillType, w: number) => !ACCOUNT_TYPES.has(ty) && (AC_TOKENS.has(effectiveAutocompleteToken(f) ?? "") || !w);
+
 function classifyNonPassword(f: FieldDetails, h: string, code: string): { kind: LoginKind; weight: number; ty: AutofillType } {
-  const ty = declaredType(f, h);
-  if (!TEXTISH.has(f.type) || !ACCOUNT_TYPES.has(ty)) return { kind: "none", weight: 0, ty };
+  const [ty, uw] = [declaredType(f, h), userTextWeight(f, code)];
+  if (!TEXTISH.has(f.type) || nonAccount(f, ty, uw)) return { kind: "none", weight: 0, ty };
   const weight = (hasAutocomplete(f, "username") ? W.acUsername : 0) + (hasAutocomplete(f, "email") ? W.acEmail : 0) +
-    (ty === "Email" ? W.typeEmail : 0) + userTextWeight(f, code) + (f.type === "tel" ? W.typeTel : 0);
-  if (weight >= 1) return { kind: "user", weight, ty: ty === "None" ? "Username" : ty };
-  return { kind: "text", weight: 0, ty };
+    (ty === "Email" ? W.typeEmail : 0) + uw + (f.type === "tel" ? W.typeTel : 0);
+  return weight >= 1 ? { kind: "user", weight, ty: ty === "None" || !ACCOUNT_TYPES.has(ty) ? "Username" : ty } : { kind: "text", weight: 0, ty };
 }
 
 function classifyField(f: FieldDetails): { kind: LoginKind; weight: number; ty: AutofillType } {

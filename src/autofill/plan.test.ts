@@ -374,6 +374,8 @@ test("a manual fill confines custom fields to the chosen login and skips persona
   assert.deepEqual(planFill(p, { kind: "login", customFields: ["token"] }).ops, [{ fieldId: 3, source: "password" }]);
   const identity = page([field(1, "text", "full-name", { autocompleteType: "family-name" })]);
   assert.deepEqual(planFill(identity, { kind: "form", keys: ["name"] }).ops, []);
+  const userName = page([field(1, "text", "login", { placeholder: "User name" }), field(2, "password", "password")]);
+  assert.deepEqual(planFill(userName, { kind: "login" }).ops, [{ fieldId: 1, source: "username" }, { fieldId: 2, source: "password" }]);
 });
 
 test("autosubmit stays off for sign-up and password changes", () => {

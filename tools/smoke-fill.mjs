@@ -44,6 +44,9 @@ const fixtures = {
   modal: `<div><input id="news" placeholder="Your email for our newsletter"></div>
     <div class="dialog"><input id="u" placeholder="Email"><input id="p" type="password"><button>Sign in</button></div>`,
   combinedLogin: `<form><input id="u" name="email" inputmode="email" autocomplete="email"><button>Sign up or sign in</button></form>`,
+  disabledSubmit: `<form onsubmit="return false"><input id="u" type="email" autocomplete="email"><button id="go" disabled onclick="window.submitted='button'">Continue</button></form><script>
+    document.getElementById("u").addEventListener("input", () => { document.getElementById("go").disabled = false; });
+  </script>`,
   splitCode: `<form>${Array.from({ length: 6 }, (_, i) => `<input id="d${i}" inputmode="numeric" maxlength="1">`).join("")}</form>`,
   pasteSplitCode: `<form>${Array.from({ length: 6 }, (_, i) => `<input id="d${i}" inputmode="numeric" maxlength="${i === 0 ? 6 : 1}">`).join("")}</form><script>
     document.getElementById("d0").addEventListener("paste", (e) => {
@@ -215,6 +218,12 @@ scenario("combined sign-up and sign-in offers logins", "combinedLogin", async (p
   assert.equal((await analyzed(page, "u")).menu, "login");
   await fill(page);
   assert.equal((await values(page)).u, "user@example.com");
+});
+scenario("a disabled continue button still recognizes an email-first login step", "disabledSubmit", async (page) => {
+  assert.equal((await analyzed(page, "u")).menu, "login");
+  await fill(page);
+  assert.equal((await values(page)).u, "user@example.com");
+  assert.equal(await page.evaluate(() => document.getElementById("go").disabled), false);
 });
 scenario("the middle cell of a numeric challenge opens the code menu", "splitCode", async (page) => {
   const cell = await analyzed(page, "d3");

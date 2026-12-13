@@ -45,7 +45,7 @@ function readLogin(form?: HTMLFormElement | null): PageLogin | null {
   // `form`: the one submitted; a filled but unsent form next to it (a password change) is not read.
   const styles = new Map<Element, CSSStyleDeclaration>();
   const inputs = deepFields().filter((el): el is HTMLInputElement => el instanceof HTMLInputElement && isElementVisible(el, styles) && (!form || el.form === form));
-  const isPass = (i: HTMLInputElement) => passwordField(i, styles) && !otpBox(i);
+  const isPass = (i: HTMLInputElement) => passwordField(i, styles) && !otpBox(i) && i.maxLength !== 1;
   const filled = inputs.filter((i) => isPass(i) && i.value);
   const editable = filled.filter((i) => !i.readOnly);
   const passwords = editable.length ? editable : filled;

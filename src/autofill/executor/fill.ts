@@ -68,7 +68,8 @@ function fillFieldWithEvents(el: Field, value: string, onlyEmpty = false): boole
     el.dispatchEvent(new KeyboardEvent("keypress", key));
     if (!ready()) return false;
     const event = new InputEvent("beforeinput", { bubbles: true, composed: true, cancelable: true, inputType: "insertText", data: value });
-    if (!el.dispatchEvent(event) || !ready()) return false;
+    if (!el.dispatchEvent(event)) return el.value === value;
+    if (!ready()) return false;
     setNativeValue(el, value);
   }
   el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: value }));
@@ -119,7 +120,9 @@ function resolveOpValue(el: Field, op: ExecuteFill["ops"][number], onlyEmpty: bo
 }
 
 function buttonForm(button: HTMLElement): HTMLFormElement | null {
-  return button instanceof HTMLButtonElement || button instanceof HTMLInputElement ? button.form : button.closest("form");
+  if ((button instanceof HTMLButtonElement || button instanceof HTMLInputElement) && button.form) return button.form;
+  for (let n: Element | null = button; n; n = up(n)) if (n instanceof HTMLFormElement) return n;
+  return null;
 }
 
 /** Recheck the password after input, change and blur handlers have run. */

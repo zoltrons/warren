@@ -250,7 +250,7 @@ function extractButton(el: HTMLElement): ButtonDetails {
     formId: form ? idOf(form) : undefined,
     text: cap(text.trim(), MAX_PAGE_STRING),
     isSubmit: flag(Element.prototype.matches.call(el, SUBMITS)),
-    isHidden: flag(unavailable(el) || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })),
+    isHidden: flag(!!el.closest("[inert]") || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })),
     blockPath: blockPath(el),
   };
 }
