@@ -38,7 +38,10 @@ function mergeControls(result: SendControls, data: unknown) {
   const access = ci(data, "whoCanAccess");
   if (access === 1 || access === 2) result.access = Math.max(result.access, access);
   const domains = ci(data, "allowedDomains");
-  if (access === 2 && typeof domains === "string") result.domains.push(entries(domains).filter(Boolean).map(host));
+  if (access === 2 && typeof domains === "string") {
+    const list = entries(domains).filter(Boolean).map(host);
+    if (list.length) result.domains.push(list);
+  }
 }
 
 function host(domain: string): string {

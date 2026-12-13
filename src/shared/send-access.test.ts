@@ -55,4 +55,9 @@ test("Send controls exempt owners and admins and apply every domain list to ever
   for (const bad of ["a@other.org", "a@evilteam.example.org", "a@team.example.org,b@example.org"]) {
     assert.equal(allowedRecipients(bad, controls.domains), false);
   }
+  const blank = sendControls([policy("a", { whoCanAccess: 2, allowedDomains: " , " })], []);
+  assert.deepEqual(blank.domains, []);
+  assert.ok(allowedRecipients("a@anywhere.example", blank.domains));
+  const malformed = sendControls([policy("a", { whoCanAccess: 2, allowedDomains: "bad/host" })], []);
+  assert.equal(allowedRecipients("a@anywhere.example", malformed.domains), false);
 });

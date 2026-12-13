@@ -81,12 +81,20 @@ export function resetSend(): void {
   Object.assign(sd, { controls: undefined, list: undefined, loading: false, busy: false, error: undefined, draft: undefined, draftAtOpen: "", confirmDelete: "" });
 }
 
+function applyControls(controls?: SendControls) {
+  if (!sd.draft || sd.draft.id || controls?.access !== 2 || draftSnapshot(sd.draft) !== sd.draftAtOpen) return;
+  sd.draft.specific = true;
+  sd.draftAtOpen = draftSnapshot(sd.draft);
+}
+
 async function load(ctx: Ctx) {
   sd.loading = true;
   const r = await send<SendList>({ type: "sendList" });
   sd.loading = false;
-  if (r.ok) Object.assign(sd, { list: r.data.items, controls: r.data.controls });
-  else sd.error = r.error;
+  if (r.ok) {
+    Object.assign(sd, { list: r.data.items, controls: r.data.controls });
+    applyControls(r.data.controls);
+  } else sd.error = r.error;
   ctx.rerender();
 }
 

@@ -159,7 +159,7 @@ export function vaultCache(r: Awaited<ReturnType<typeof fullSync>>, revision: nu
   const orgKeys = Object.fromEntries(memberships.flatMap((o) => (o.key ? [[o.id, o.key]] : [])));
   const orgs = memberships.map((o) => ({ id: o.id, name: o.name ?? "" }));
   const next: VaultCache = { revision, ciphers: r.ciphers, folders: r.folders, sends: r.sends ?? [], orgKeys, collections: r.collections ?? [], orgs };
-  const policies = r.policiesNew ?? r.policies;
+  const policies = r.policiesNew?.length ? r.policiesNew : r.policies;
   if (policies?.length) next.sendControls = sendControls(policies, memberships);
   return next;
 }
