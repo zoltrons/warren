@@ -273,7 +273,8 @@ the e2e `vectors` group (registration, login, list, edit) on every server that c
   and admins. Policy 21 uses `whoCanAccess` 0 for any, 1 for password and 2 for specific people. The strongest
   requirement wins. Each recipient must match a domain or subdomain in every applicable `allowedDomains` list.
   The server enforces the current policies on save, including Send type and lifetime limits.
-  An admin saves policy 21 with `PUT /api/organizations/<id>/policies/21` and `{ policy: { enabled, data } }`. The
+  An admin saves policy 21 with `PUT /api/organizations/<id>/policies/21` and `{ policy: { enabled, data } }`
+  (1.37.5 takes the same body, has no type 21 and keeps Send Options in type 7; both pass the e2e step). The
   server mirrors it into types 6 and 7, and sync lists all three in both `policies` and `policiesNew`. With
   `disableSend` false, 6 stays disabled and 7 carries `disableHideEmail`. With mail disabled it refuses `whoCanAccess` 2,
   and `allowedDomains` requires 2. The `vault-collab` e2e group checks a member under a password and shown-email

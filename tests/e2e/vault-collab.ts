@@ -287,13 +287,12 @@ await step("Send policies: an organization's rules reach the Send screen through
   const owner = await register("sendpolicyowner", [0, 600000, 0, 0]);
   const o = await createOrg(owner, "Team Send", "Shared");
   await addOrgMember(o, vaultUser, { readOnly: false, hidePasswords: false });
-  const put = (type: number, json: object) => call(BASE, "PUT", `/api/organizations/${o.orgId}/policies/${type}`, { token: o.token, json });
-  // Vaultwarden main takes { policy } and Send controls (21), mirrored into types 6 and 7. The latest release takes
-  // the older body and has Send Options (7) only. Mail is off here, so 21 cannot require recipients or domains.
-  const controls = (enabled: boolean) => put(21, { policy: { enabled, data: { whoCanAccess: 1, disableHideEmail: true } } });
-  const options = (enabled: boolean) => put(7, { type: 7, enabled, data: { disableHideEmail: true } });
-  const type = await controls(true).then(() => 21, () => 7);
-  if (type === 7) await options(true);
+  const put = (type: number, enabled: boolean, data: object) =>
+    call(BASE, "PUT", `/api/organizations/${o.orgId}/policies/${type}`, { token: o.token, json: { policy: { enabled, data } } });
+  // Vaultwarden main has Send controls (21), mirrored into types 6 and 7; the latest release has Send Options (7)
+  // only. Mail is off here, so 21 cannot require recipients or domains.
+  const type = await put(21, true, { whoCanAccess: 1, disableHideEmail: true }).then(() => 21, () => 7);
+  if (type === 7) await put(7, true, { disableHideEmail: true });
   const sync = () => page.evaluate(() => chrome.runtime.sendMessage({ type: "sync", force: true }));
   try {
     await sync();
@@ -323,7 +322,7 @@ await step("Send policies: an organization's rules reach the Send screen through
       await page.getByRole("alert").filter({ hasText: "requires a Send password" }).waitFor();
     }
   } finally {
-    await (type === 21 ? controls(false) : options(false));
+    await put(type, false, {});
     await sync();
     await open();
     await expectUnlocked();
