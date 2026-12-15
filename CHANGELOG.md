@@ -26,6 +26,22 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - Organization policies apply: password generator rules and the maximum vault timeout with its action.
 - Administrators can preset the server address through managed storage (`managed_schema.json`).
 - Import from Proton Pass JSON and Dashlane JSON exports.
+- The vault report shows a security score, and lists logins whose site had a password breach after you last
+  changed the password. The breach list is Have I Been Pwned's public catalogue, fetched once a week without an
+  API key; your sites and usernames never leave the device.
+- Bank accounts, driver's licenses, passports and SSH public keys fill into matching forms, and the inline menu
+  offers them there. The vault list gets an SSH key filter.
+- Drag websites and custom fields into order in the editor.
+- Passkeys support the WebAuthn `prf` extension, so sites that encrypt data with a passkey work with Warren's
+  passkeys.
+- A site that says a saved passkey is no longer valid gets an in-app notice for that item; the editor can remove the
+  passkey.
+
+### Changed
+
+- The password strength meter and the weak-password report rate passwords by the patterns an attacker tries first
+  (common words, keyboard walks, dates, sequences, the item's own name and username), not only by length and
+  character classes.
 
 ### Fixed
 

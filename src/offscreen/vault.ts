@@ -20,7 +20,7 @@ export {
   decryptAttachment, encryptAttachment, encryptSendFile, exportVault, generate,
   getSend, listSends, prepareImport, prepareSend, removeSend, sendEdit, upsertSend, withAuthType,
 } from "./io.ts";
-export { passkeyAssert, passkeyCandidates, passkeyCreate, passkeyDetails } from "./passkeys.ts";
+export { passkeyAssert, passkeyCandidates, passkeyCreate, passkeyDetails, passkeyStale } from "./passkeys.ts";
 export { breachedSites, checkLookalike, formExists } from "./vault-check.ts";
 import { documentFormValues } from "./vault-check.ts";
 

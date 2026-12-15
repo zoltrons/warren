@@ -13,6 +13,7 @@ import {
   buildItem,
   dropTarget,
   moveButtons,
+  passkeyEditor,
   pickFromPage,
   scanPageQr,
   scanQr,
@@ -361,6 +362,7 @@ export function editView(ctx: Ctx, isNew: boolean): HTMLElement {
     // The worker keeps a hidden password and puts it back on save: there is nothing here to edit.
     ...visibleSpecs.map((f) => specField(ctx, d, f)),
     ...(d.type === 1 ? uriEditor(ctx, d) : []),
+    ...passkeyEditor(ctx, d),
     autoPageLoadField(d),
     sectionTitle(t("customFields")),
     ...d.fields.map((f, i) => customFieldRow(ctx, d, f, i)),

@@ -39,7 +39,7 @@ function parseResult(v: unknown): Result {
  * One call over the relay. `signal` mirrors the page's AbortSignal: aborting drops the pending
  * request in the service worker (and closes its approval window).
  */
-function ask(kind: "create" | "get" | "details", options: unknown, { conditional = false, signal, immediate = false }: AskOpts = {}): Promise<Answer> {
+function ask(kind: "create" | "get" | "details" | "signal", options: unknown, { conditional = false, signal, immediate = false }: AskOpts = {}): Promise<Answer> {
   return new Promise<Answer>((resolve, reject) => {
     const id = `${Date.now()}-${++nextId}`;
     const finish = (fn: () => void) => {
@@ -94,12 +94,45 @@ function getResponse(r: Record<string, unknown>) {
   return response;
 }
 
+const isBuffer = (v: unknown): v is BufferSource => v instanceof ArrayBuffer || ArrayBuffer.isView(v);
+type PrfIn = { first: string; second?: string };
+const prfIn = (v: unknown): PrfIn | undefined =>
+  isRecord(v) && isBuffer(v.first) ? { first: b64u(v.first), ...(isBuffer(v.second) ? { second: b64u(v.second) } : {}) } : undefined;
+
+/** The PRF extension's inputs, base64url: `eval`, and per credential id for a sign-in (`evalByCredential`). */
+function prfOf(ext: unknown, get: boolean) {
+  const prf: unknown = isRecord(ext) ? ext.prf : undefined;
+  if (!isRecord(prf)) return undefined;
+  const ev = prfIn(prf.eval);
+  const byCred = get && isRecord(prf.evalByCredential) ? Object.entries(prf.evalByCredential).flatMap(([id, v]) => {
+    const e = prfIn(v);
+    return e ? [{ id, eval: e }] : [];
+  }).slice(0, 64) : [];
+  return { ...(ev ? { eval: ev } : {}), ...(byCred.length ? { byCredential: byCred } : {}) };
+}
+
+/** PRF outputs as the page reads them: ArrayBuffers from getClientExtensionResults(), base64url in toJSON(). */
+function prfOut(prf: unknown, asJson: boolean) {
+  if (!isRecord(prf)) return undefined;
+  const r = isRecord(prf.results) ? prf.results : undefined;
+  const conv = (v: unknown) => (asJson ? str(v) : buf(str(v)));
+  const results = r ? { first: conv(r.first), ...(typeof r.second === "string" ? { second: conv(r.second) } : {}) } : undefined;
+  return { ...(prf.enabled === true ? { enabled: true } : {}), ...(results ? { results } : {}) };
+}
+
+function extensionResults(kind: "create" | "get", credProps: unknown, prf: unknown, asJson: boolean): Record<string, unknown> {
+  const out: Record<string, unknown> = kind === "create" && credProps ? { credProps } : {};
+  const p = prfOut(prf, asJson);
+  if (p) out.prf = p;
+  return out;
+}
+
 // Plain objects with the right prototypes: own data properties shadow the native getters.
 function credential(r: Record<string, unknown>, kind: "create" | "get"): PublicKeyCredential {
-  const { id: rawId, credProps, ...json } = r;
+  const { id: rawId, credProps, prf, ...json } = r;
   const id = str(rawId);
   const response = kind === "create" ? createResponse(r) : getResponse(r);
-  const extensions = kind === "create" && credProps ? { credProps } : {};
+  const extensions = extensionResults(kind, credProps, prf, false);
   const cred: unknown = Object.setPrototypeOf(
     {
       id,
@@ -108,7 +141,7 @@ function credential(r: Record<string, unknown>, kind: "create" | "get"): PublicK
       authenticatorAttachment: "platform",
       response,
       getClientExtensionResults: () => extensions,
-      toJSON: () => ({ id, rawId: id, type: "public-key", authenticatorAttachment: "platform", clientExtensionResults: extensions, response: json }),
+      toJSON: () => ({ id, rawId: id, type: "public-key", authenticatorAttachment: "platform", clientExtensionResults: extensionResults(kind, credProps, prf, true), response: json }),
     },
     PublicKeyCredential.prototype,
   );
@@ -121,6 +154,7 @@ const requestOptions = (pk: PublicKeyCredentialRequestOptions) => ({
   challenge: b64u(pk.challenge),
   allow: (pk.allowCredentials ?? []).map((x) => b64u(x.id)),
   userVerification: pk.userVerification ?? "preferred",
+  prf: prfOf(pk.extensions, true),
 });
 
 /**
@@ -198,6 +232,7 @@ function createOptions(pk: PublicKeyCredentialCreationOptions, algs: (-7 | -35)[
     discoverable: pk.authenticatorSelection?.residentKey !== "discouraged",
     userVerification: pk.authenticatorSelection?.userVerification ?? "preferred",
     algs,
+    prf: prfOf(pk.extensions, false),
   };
 }
 
@@ -213,7 +248,7 @@ function patchCapabilityGetters(): void {
     }
   }
   // Sites newer than those two functions ask getClientCapabilities() (WebAuthn L3) before offering passkeys: report what
-  // Warren adds on top of the browser's answer. Nothing it does not do (prf).
+  // Warren adds on top of the browser's answer, nothing it does not do.
   const capabilities: unknown = Reflect.get(PublicKeyCredential, "getClientCapabilities");
   if (!isCapabilitiesFn(capabilities)) return;
   try {
@@ -224,6 +259,7 @@ function patchCapabilityGetters(): void {
         conditionalCreate: true,
         conditionalGet: true,
         "extension:credProps": true,
+        "extension:prf": true,
         passkeyPlatformAuthenticator: true,
         relatedOrigins: true,
         userVerifyingPlatformAuthenticator: true,
@@ -236,10 +272,39 @@ function patchCapabilityGetters(): void {
   }
 }
 
+type SignalFn = (o: Record<string, unknown>) => Promise<undefined>;
+const isSignalFn = (v: unknown): v is SignalFn => typeof v === "function";
+
+/** What Warren hears of a signal: the credential the site no longer knows, or every one it accepts for an account. */
+function staleOptions(name: string, o: unknown): Record<string, unknown> | undefined {
+  if (!isRecord(o)) return undefined;
+  if (name === "signalUnknownCredential") return { rpId: o.rpId, unknown: str(o.credentialId) };
+  const ids = Array.isArray(o.allAcceptedCredentialIds) ? o.allAcceptedCredentialIds.filter((x) => typeof x === "string").slice(0, 256) : undefined;
+  return ids ? { rpId: o.rpId, user: str(o.userId), accepted: ids } : undefined;
+}
+
+function patchStaleSignals(): void {
+  // The browser handles the call first (it checks the options and tells its other providers). Warren only notes which
+  // of its passkeys the site disowns; the user removes them (a page script could send these to hide passkeys).
+  for (const name of ["signalUnknownCredential", "signalAllAcceptedCredentials"]) {
+    const native: unknown = Reflect.get(PublicKeyCredential, name);
+    if (!isSignalFn(native)) continue;
+    try {
+      Reflect.set(PublicKeyCredential, name, async (o: Record<string, unknown>) => {
+        const r = await native.call(PublicKeyCredential, o);
+        const options = staleOptions(name, o);
+        if (options) void ask("signal", options).catch(() => undefined);
+        return r;
+      });
+    } catch {
+      // Read-only in this browser.
+    }
+  }
+}
+
 function patchSignalDetails(): void {
   // Signal API: the site renamed an account. The browser's own handling runs first (it validates the options and
-  // tells its other providers); Warren's passkeys for that account then take the new name. signalUnknownCredential and
-  // signalAllAcceptedCredentials are left to the browser: a page script could use them to hide vault passkeys.
+  // tells its other providers); Warren's passkeys for that account then take the new name.
   const details: unknown = Reflect.get(PublicKeyCredential, "signalCurrentUserDetails");
   if (!isSignalDetailsFn(details)) return;
   try {
@@ -341,6 +406,7 @@ function init(): void {
   const get = c.get.bind(c);
   patchCapabilityGetters();
   patchSignalDetails();
+  patchStaleSignals();
 
   const createHook = (opts?: CredentialCreationOptions) => {
     const pk = opts?.publicKey;

@@ -90,6 +90,7 @@ const ops: HandlerMap = {
   passkeyCandidates: ({ rpId, origin, ids, relatedOrigin }) => vault.passkeyCandidates(rpId, origin, ids, relatedOrigin),
   passkeyAssert: (r) => vault.passkeyAssert(r),
   passkeyDetails: (r) => vault.passkeyDetails(r),
+  passkeyStale: (r) => vault.passkeyStale(r),
   passkeyCreate: ({ input, itemId }) => vault.passkeyCreate(input, itemId),
 };
 

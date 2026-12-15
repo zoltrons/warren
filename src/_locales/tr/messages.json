@@ -3260,5 +3260,27 @@
   },
   "dragToReorder": {
     "message": "Sıralamak için sürükleyin"
+  },
+  "removePasskey": {
+    "message": "Passkey'i kaldır"
+  },
+  "passkeyCreatedOn": {
+    "message": "$P1$ tarihinde oluşturuldu",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noticePasskeyStale": {
+    "message": "$P1$ artık bu passkey'i kabul etmiyor",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noticePasskeyStaleSub": {
+    "message": "Site bunu bildirdi; kaldırmak için öğeyi açın."
   }
 }

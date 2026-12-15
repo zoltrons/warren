@@ -241,7 +241,7 @@ Could be built:
 | Attachments | No delete |
 | Blocked / excluded domains | No editor for "blocked interaction" sites; never-save hosts can only be removed |
 | Inline menu | No SSH key entries (logins, cards and identities only) |
-| Passkey extensions | No `prf` (WebAuthn PRF) for vault passkeys: Bitwarden's `fido2Credentials` model has no field for a per-credential secret, so the official apps could not produce the same output and data a site encrypts with it would be lost. Also no `largeBlob`. Only `credProps`. Of the Signal API only `signalCurrentUserDetails`: a site's "unknown" or "all accepted" credential lists are not applied (SECURITY 11c) |
+| Passkey extensions | `prf` is derived from the passkey's private key (SECURITY 11d, unit test "PRF: ..." in `fido2.test.ts`); the official apps return none for vault passkeys, so a site's PRF-encrypted data opens only in Warren. No `largeBlob`: the Bitwarden model has no field for it. Signal API: "unknown" and "all accepted" lists become an in-app notice per item and the user removes the passkey in the editor (SECURITY 11c, unit test "passkeys: a site signal ..."), never an automatic delete |
 | Appearance | No extension width, compact mode, badge-counter toggle, animation toggle |
 | Change-password page | No "/.well-known/change-password" shortcut for a login |
 | Account operations | Change master password, rotate the account key, manage 2FA, delete account: web vault only |

@@ -87,6 +87,8 @@ export interface VaultItem {
 /** What an in-app notice is about. Ids and server data only, never a decrypted name: the popup looks those up. */
 export type NoticeBody =
   | { kind: "passkeyUpgraded"; itemId: string; rpId: string }
+  /** The site said (Signal API) it no longer accepts a passkey of this item: the user decides whether it goes. */
+  | { kind: "passkeyStale"; itemId: string; rpId: string }
   | { kind: "exposed"; itemIds: string[] }
   | { kind: "emergency"; who: string; waitDays: number };
 export type Notice = NoticeBody & { id: string; at: number };

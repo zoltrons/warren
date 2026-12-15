@@ -304,7 +304,18 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
 11c. **A page's Signal API call changes names only.** `signalCurrentUserDetails` (no gesture, no window) renames
     the passkeys of the page's own RP ID (checked like any call) for that user handle, in editable items of an
     unlocked vault: `userName` and `userDisplayName`, nothing else. `signalUnknownCredential` and
-    `signalAllAcceptedCredentials` reach only the browser: they would let any page script remove or hide passkeys.
+    `signalAllAcceptedCredentials` never delete or hide a passkey (any page script could call them): the worker,
+    after the same RP ID check, names the items whose passkey for that RP ID the site disowns, and Warren adds an
+    in-app notice per item (no system notification, at most one open notice per item, rate-limited like renames).
+    The user opens the item and removes the passkey in the editor, or ignores it. Locked: nothing happens.
+
+11d. **PRF output is derived, never stored, and stays Warren's.** The Bitwarden `fido2Credentials` model has no
+    per-credential secret, so the `prf` extension's key is HMAC-SHA-256 of the passkey's own private key with a fixed
+    label (`offscreen/fido2.ts:prfResults`), then HMAC of SHA-256("WebAuthn PRF" ‖ 0 ‖ input) as the spec's
+    hmac-secret salt. The output reveals nothing about the private key, is the same on every Warren install that
+    syncs the item, and is only computed for a request that already passed the assertion checks (RP ID, user
+    presence, re-prompt). The official Bitwarden apps return no PRF for vault passkeys: a site that encrypts data
+    under a Warren PRF result gets no result there (it sees `prf` unsupported, never a wrong key).
 
 12. **Rendered data is text, not markup.** No `innerHTML` anywhere; the `h()` helper sets properties
     from static keys and `textContent` for values, so vault, server and page strings cannot become

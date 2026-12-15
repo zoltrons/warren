@@ -53,6 +53,10 @@ const userId: Validator<string> = (v, p) => {
 const passkeyUser = obj({ id: userId, name: capped(1024), displayName: capped(1024) });
 const credIdList = bounded(64, capped(1024));
 const ancestorList = opt(bounded(16, capped(300)));
+/** WebAuthn PRF inputs (base64url), as the page gave them for this credential. */
+const prfEval = obj({ first: capped(2048), second: opt(capped(2048)) });
+const prfCreate = opt(obj({ eval: opt(prfEval) }));
+const prfGet = opt(obj({ eval: opt(prfEval), byCredential: opt(bounded(64, obj({ id: capped(1024), eval: prfEval }))) }));
 const passkeyCredential = { id: b64u, rawId: b64u, type: literal("public-key") };
 const passkeyAssertion = obj({ ...passkeyCredential, response: obj({ authenticatorData: b64u, clientDataJSON: b64u, signature: b64u, userHandle: opt(b64u) }) });
 const passkeyAttestation = obj({ ...passkeyCredential, response: obj({ attestationObject: capped(64 * 1024), clientDataJSON: b64u }) });
@@ -245,6 +249,7 @@ const passkeyCreateInput = obj({
   user: passkeyUser, discoverable: bool, uv: bool, up: opt(bool), topOrigin: opt(str), relatedOrigin: opt(bool),
   /** ES384 (P-384) instead of ES256: the site accepts it and the server turned on `p384-passkeys`. */
   p384: opt(bool),
+  prf: prfCreate,
 });
 export type PasskeyCreateInput = Infer<typeof passkeyCreateInput>;
 
@@ -310,8 +315,9 @@ const coreRequestSchema = taggedUnion(
     removeSend: { id: str },
     passkeyCandidates: { rpId: str, origin: str, ids: arr(str), relatedOrigin: opt(bool) },
     passkeyDetails: { rpId: str, origin: str, userHandle: str, name: capped(1024), displayName: capped(1024), relatedOrigin: opt(bool) },
-    passkeyAssert: { itemId: str, credentialId: str, rpId: str, origin: str, challenge: str, uv: bool, topOrigin: opt(str), relatedOrigin: opt(bool) },
+    passkeyAssert: { itemId: str, credentialId: str, rpId: str, origin: str, challenge: str, uv: bool, topOrigin: opt(str), relatedOrigin: opt(bool), prf: opt(prfEval) },
     passkeyCreate: { input: passkeyCreateInput, itemId: opt(str) },
+    passkeyStale: { rpId: str, origin: str, relatedOrigin: opt(bool), unknown: opt(str), userHandle: opt(str), accepted: opt(arr(str)) },
     writeClipboard: { text: str },
     clearClipboard: { hash: opt(str) },
     readClipboard: {},
@@ -336,15 +342,18 @@ const passkeyCallSchema = taggedUnion("kind", {
       rpId: opt(rpIdField), rpName: capped(1024), user: passkeyUser, challenge: challengeField, exclude: credIdList, discoverable: bool, userVerification: uvField,
       /** The site's pubKeyCredParams Warren can make (ES256 -7, ES384 -35), in the site's order. */
       algs: bounded(2, literal(-7, -35)),
+      prf: prfCreate,
     }),
   },
   get: {
     conditional: bool,
     immediate: opt(bool),
     ancestors: ancestorList,
-    options: obj({ rpId: opt(rpIdField), challenge: challengeField, allow: credIdList, userVerification: uvField }),
+    options: obj({ rpId: opt(rpIdField), challenge: challengeField, allow: credIdList, userVerification: uvField, prf: prfGet }),
   },
   details: { options: obj({ rpId: opt(rpIdField), user: passkeyUser }) },
+  /** signalUnknownCredential (`unknown`) or signalAllAcceptedCredentials (`user` + `accepted`). */
+  signal: { options: obj({ rpId: opt(rpIdField), unknown: opt(capped(1024)), user: opt(userId), accepted: opt(bounded(256, capped(1024))) }) },
 });
 
 export type PasskeyCall = Infer<typeof passkeyCallSchema>;

@@ -2,7 +2,7 @@
 import { moveTo } from "./list-order.ts";
 import { URI_MATCH, URI_MATCH_ADVANCED } from "../shared/constants.ts";
 import { linkedIdFor, linkedKey } from "../shared/linked-fields.ts";
-import { type Child, enter, h, inPanel, inputVal, isRecord, leave, rowOf, send, t, withChevron } from "./dom.ts";
+import { type Child, enter, h, inPanel, inputVal, isRecord, leave, rowOf, send, t, when, withChevron } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { SCHEMA, strength } from "./vault-schema.ts";
 import { type Ctx, type EditDraft, iconButton, type Json, obj, open, refreshPageMatches, sectionTitle, settingsOf, st, str, toast } from "./vault-shared.ts";
@@ -349,3 +349,31 @@ export const moveButtons = (ctx: Ctx, list: unknown[], i: number, reset?: () => 
   i > 0 ? iconButton("arrowUp", t("moveUp"), () => (moveItem(list, i, -1), reset?.(), ctx.rerender()), { class: "icon-btn sm up" }) : null,
   i < list.length - 1 ? iconButton("arrowUp", t("moveDown"), () => (moveItem(list, i, 1), reset?.(), ctx.rerender()), { class: "icon-btn sm down" }) : null,
 ];
+
+/**
+ * The login's passkey, with Remove: the draft drops it and the save takes it off the item (Cancel keeps it). The popup
+ * never holds the private key (invariant 11), so there is nothing else to clear here.
+ */
+export function passkeyEditor(ctx: Ctx, d: EditDraft): Child[] {
+  const login = obj(d.base.login);
+  const creds = Array.isArray(login?.fido2Credentials) ? login.fido2Credentials.filter(isRecord) : [];
+  const first = creds[0];
+  if (d.type !== 1 || !login || !first) return [];
+  const created = str(first.creationDate);
+  const site = str(first.rpId);
+  const remove = (e: Event) => leave(rowOf(e, ".field-card"), () => ((d.base = { ...d.base, login: { ...login, fido2Credentials: [] } }), ctx.rerender()));
+  return [
+    sectionTitle(t("passkey")),
+    h(
+      "div",
+      { class: "field-card", "data-row": "passkey" },
+      h(
+        "div",
+        { class: "field-card-top" },
+        icon("key"),
+        h("span", { class: "name" }, [site, created ? t("passkeyCreatedOn", when(created)) : ""].filter(Boolean).join(" · ")),
+        iconButton("trash", t("removePasskey"), remove, { class: "icon-btn sm" }),
+      ),
+    ),
+  ];
+}

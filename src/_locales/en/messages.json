@@ -3261,5 +3261,27 @@
   },
   "dragToReorder": {
     "message": "Drag to reorder"
+  },
+  "removePasskey": {
+    "message": "Remove passkey"
+  },
+  "passkeyCreatedOn": {
+    "message": "created $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noticePasskeyStale": {
+    "message": "$P1$ no longer accepts this passkey",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noticePasskeyStaleSub": {
+    "message": "The site says so; open the item to remove it."
   }
 }

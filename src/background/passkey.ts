@@ -23,7 +23,7 @@ import { getLocal, getSettings, getTabState, setTabState } from "./store.ts";
 import { isBlocked } from "./private.ts";
 import { ensureLoaded, isUnlocked, putCipher, requireUnlocked, sync } from "./vault.ts";
 import {
-  candidates, conditionalCreate, curveInput, handleDetailsSignal, NOT_ALLOWED, passkeyError, resolveRpId, type RpScope, withChosenAlg,
+  candidates, conditionalCreate, curveInput, handleDetailsSignal, handleStaleSignal, NOT_ALLOWED, passkeyError, resolveRpId, type RpScope, withChosenAlg,
 } from "./passkey-rp.ts";
 
 export { parseRelatedOrigins, publicSuffixes } from "./passkey-rp.ts";
@@ -37,7 +37,7 @@ const PASSKEY_WIDTH = 400;
 interface Pending {
   id: string;
   /** A signal ("details") never waits: it is done before a request is registered. */
-  call: Exclude<PasskeyCall, { kind: "details" }>;
+  call: Exclude<PasskeyCall, { kind: "details" | "signal" }>;
   origin: string;
   rpId: string;
   /** True only when `origin` was verified via `https://<rpId>/.well-known/webauthn` (Related Origin Request). */
@@ -106,7 +106,7 @@ interface PortContext {
   setMine: (p: Pending) => void;
 }
 
-function registerPending(ctx: PortContext, call: Exclude<PasskeyCall, { kind: "details" }>, rp: RpScope, clearSeq: () => void): Pending {
+function registerPending(ctx: PortContext, call: Exclude<PasskeyCall, { kind: "details" | "signal" }>, rp: RpScope, clearSeq: () => void): Pending {
   const conditional = call.kind === "get" && call.conditional;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const p: Pending = {
@@ -173,7 +173,7 @@ function startCondSeq(ctx: PortContext, conditional: boolean): { stale: () => bo
   };
 }
 
-async function activatePending(ctx: PortContext, call: Exclude<PasskeyCall, { kind: "details" }>, rp: RpScope, clearSeq: () => void): Promise<void> {
+async function activatePending(ctx: PortContext, call: Exclude<PasskeyCall, { kind: "details" | "signal" }>, rp: RpScope, clearSeq: () => void): Promise<void> {
   const conditional = call.kind === "get" && call.conditional;
   // Only modal calls open a window on their own: one per tab, checked before any await.
   if (!conditional && [...pending.values()].some((p) => p.tabId === ctx.tabId && !p.conditional))
@@ -201,6 +201,7 @@ async function handlePasskeyCall(ctx: PortContext, call: PasskeyCall): Promise<v
   if (seq.stale()) return bail(passkeyError("AbortError", "This passkey request was replaced by a newer one"));
   const rp: RpScope = { rpId, origin: ctx.origin, ...(rpRes.relatedOrigin ? { relatedOrigin: true } : {}) };
   if (call.kind === "details") return ctx.reply(await handleDetailsSignal(call, ctx.tabId, rp));
+  if (call.kind === "signal") return ctx.reply(await handleStaleSignal(call, ctx.tabId, rp));
   if (call.kind === "get") return activatePending(ctx, call, rp, seq.clear);
   if (call.conditional) return ctx.reply(await upgrade(ctx, call, rp));
   // A modal create came with a user gesture (passkey-relay.ts), so a page cannot repeat the server request at will.
@@ -257,7 +258,7 @@ export function onPasskeyPort(port: chrome.runtime.Port): void {
       return port.disconnect();
     }
     // A frame's ancestors end at the tab's own origin (the browser's word for it); the top frame has none.
-    const ancestors = call.kind === "details" ? [] : (call.ancestors ?? []);
+    const ancestors = ancestorsOf(call);
     if (info.frameId === 0 ? ancestors.length : ancestors.at(-1) !== info.topOrigin) return port.disconnect();
     // WebAuthn's crossOrigin: not same-origin with every ancestor. Then clientDataJSON names the top origin.
     const topOrigin = ancestors.some((a) => a !== info.origin) ? info.topOrigin : undefined;
@@ -265,6 +266,9 @@ export function onPasskeyPort(port: chrome.runtime.Port): void {
     void handlePasskeyCall(ctx, call);
   });
 }
+
+/** A signal carries no ancestors: it changes nothing the frame's origin chain would have to vouch for. */
+const ancestorsOf = (call: PasskeyCall): readonly string[] => ("ancestors" in call ? (call.ancestors ?? []) : []);
 
 async function openWindow(p: Pending): Promise<void> {
   if (p.windowId !== undefined) {
@@ -401,6 +405,13 @@ const guardPendingSave = (p: Pending, epoch: number) => () => {
   assertEpoch(epoch);
 };
 
+/** WebAuthn PRF: the inputs the page gave for this credential, else its general ones. */
+const prfFor = (call: Extract<PasskeyCall, { kind: "get" }>, credentialId: string) => {
+  const prf = call.options.prf;
+  const ev = prf?.byCredential?.find((x) => x.id === credentialId)?.eval ?? prf?.eval;
+  return ev ? { prf: ev } : {};
+};
+
 async function decidePasskeyGet(p: Pending, call: Extract<PasskeyCall, { kind: "get" }>, itemId: string | undefined, credentialId: string | undefined, epoch: number): Promise<void> {
   const c = (await candidates(p, call.options.allow)).find((x) => x.itemId === itemId && x.credentialId === credentialId);
   if (!c) throw new UserError("invalid", msg("errChooseOneOfThePasskeys"));
@@ -409,7 +420,7 @@ async function decidePasskeyGet(p: Pending, call: Extract<PasskeyCall, { kind: "
   const { cipher, ...credential } = await coreCall<{ cipher?: Record<string, unknown>; [key: string]: unknown }>({
     op: "passkeyAssert", itemId: c.itemId, credentialId: c.credentialId,
     rpId: p.rpId, origin: p.origin, challenge: call.options.challenge, uv: true,
-    ...(p.topOrigin ? { topOrigin: p.topOrigin } : {}), ...(p.relatedOrigin ? { relatedOrigin: true } : {}),
+    ...(p.topOrigin ? { topOrigin: p.topOrigin } : {}), ...(p.relatedOrigin ? { relatedOrigin: true } : {}), ...prfFor(call, c.credentialId),
   });
   // An imported passkey's raised sign counter (offscreen/vault.ts passkeyAssert) is saved before the site gets it.
   if (cipher) await putCipher(cipher, guardPendingSave(p, epoch));
@@ -436,6 +447,7 @@ async function decidePasskeyCreate(p: Pending, call: Extract<PasskeyCall, { kind
     op: "passkeyCreate",
     input: {
       origin: p.origin, rpId: p.rpId, rpName: o.rpName, challenge: o.challenge, user: o.user, discoverable: o.discoverable, uv: true, ...curveInput(call),
+      ...(o.prf ? { prf: o.prf } : {}),
       ...(p.topOrigin ? { topOrigin: p.topOrigin } : {}), ...(p.relatedOrigin ? { relatedOrigin: true } : {}),
     },
     ...(itemId ? { itemId } : {}),
