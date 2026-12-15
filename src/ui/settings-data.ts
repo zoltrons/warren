@@ -2,6 +2,7 @@
 import { EXPORT_FORMATS } from "../shared/constants.ts";
 import { onePuxToExport } from "../shared/import-1password.ts";
 import type { Imported } from "../shared/import-csv.ts";
+import { foreignJsonToExport } from "../shared/import-json.ts";
 import { keepassXmlToExport } from "../shared/import-keepass.ts";
 import type { ExportFormat, Request } from "../shared/messages.ts";
 import { type Child, errMsg, firstFile, h, inputVal, isRecord, type Props, send, sessionNow, t, withChevron, withReveal, wordsStartWith } from "./dom.ts";
@@ -246,7 +247,9 @@ const asBitwardenJson = ({ folders, items, attachmentsLeft = [] }: Imported) => 
 async function foreignToBitwardenJson(file: File): Promise<{ text: string; attachmentsLeft: string[] }> {
   if (file.name.toLowerCase().endsWith(".1pux")) return asBitwardenJson(await onePuxToExport(new Uint8Array(await file.arrayBuffer())));
   const text = await file.text();
-  return text.trimStart().startsWith("<") && text.includes("<KeePassFile") ? asBitwardenJson(keepassXmlToExport(text)) : { text, attachmentsLeft: [] };
+  if (text.trimStart().startsWith("<") && text.includes("<KeePassFile")) return asBitwardenJson(keepassXmlToExport(text));
+  const foreignJson = foreignJsonToExport(text);
+  return foreignJson ? asBitwardenJson(foreignJson) : { text, attachmentsLeft: [] };
 }
 
 function isProtectedJson(text: string): boolean {

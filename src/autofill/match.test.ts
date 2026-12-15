@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { loadPsl, MATCH, Psl, uriMatches } from "./match.ts";
+import { buildEquivMap, loadPsl, MATCH, Psl, uriMatches } from "./match.ts";
 
 // Needs dist/psl.json (node tools/fetch-psl.mjs).
 const psl = new Psl(JSON.parse(readFileSync(new URL("../../dist/psl.json", import.meta.url), "utf8")) as string[]);
@@ -81,4 +81,18 @@ test("a suffix list that is empty or malformed is refused, and read again next t
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test("equivalent domains match under Domain strategy only, never downgrade https, and reject public suffixes", () => {
+  const map = buildEquivMap([["google.com", "youtube.com", "co.uk", "github.io"], ["apple.com", "icloud.com"]], psl);
+  const googleEquiv = map.get("youtube.com");
+  assert.ok(googleEquiv?.has("google.com"));
+  assert.ok(!googleEquiv?.has("co.uk"));
+  assert.ok(!googleEquiv?.has("github.io"));
+  assert.ok(uriMatches("https://accounts.google.com", null, page("https://www.youtube.com/signin"), psl, MATCH.Domain, undefined, "youtube.com", googleEquiv));
+  // HTTPS downgrade protection still holds across equivalent domains.
+  assert.ok(!uriMatches("https://google.com", null, page("http://youtube.com"), psl, MATCH.Domain, undefined, "youtube.com", googleEquiv));
+  // Host and Exact strategies are never widened by equivalent domains.
+  assert.ok(!uriMatches("https://google.com", MATCH.Host, page("https://youtube.com"), psl, MATCH.Domain, undefined, "youtube.com", googleEquiv));
+  assert.ok(!uriMatches("https://google.com", MATCH.Exact, page("https://youtube.com"), psl, MATCH.Domain, undefined, "youtube.com", googleEquiv));
 });

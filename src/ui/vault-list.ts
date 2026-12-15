@@ -5,6 +5,7 @@ import { type Child, chipRow, h, inputVal, plural, pruneNear, setUiPref, t, uiPr
 import { icon, type IconName } from "./icons.ts";
 import { newItem } from "./vault-edit.ts";
 import { bindRowEvents, itemRow, matches, saveFromPage, searchable, sortItems, suggestionRow } from "./vault-list-rows.ts";
+import { siteNoticeNodes } from "./vault-site-actions.ts";
 import { bellButton } from "./notices.ts";
 import { TYPE_LABEL } from "./vault-schema.ts";
 import { clearOpened, type Ctx, errorBox, firstGrapheme, iconButton, loadOpened, menu, open, recentShown, sectionTitle, SORT_KEY, SORTS, st, syncNow, topBar } from "./vault-shared.ts";
@@ -60,10 +61,12 @@ function siteNodes(ctx: Ctx, page: PageMatches, items: VaultItem[], browsing: bo
   const ids = new Set(page.items.filter((i) => i.type === 1).map((i) => i.id));
   const site = items.filter((i) => ids.has(i.id));
   for (const i of site) shownAbove.add(i.id);
+  const notices = siteNoticeNodes(page);
   // An empty vault leads with its own empty state: no site heading over nothing.
-  if (!items.length || (!site.length && !browsing)) return [];
+  if (!items.length || (!site.length && !notices.length && !browsing)) return [];
   return [
     sectionTitle(t("onThisSite", host)),
+    ...notices,
     site.length ? h("div", { class: "group", role: "list" }, ...site.map(suggestionRow)) : null,
     browsing ? h("button", { type: "button", class: "btn text small add-page", onclick: () => void saveFromPage(ctx) }, icon("plus"), t("saveFromPage")) : null,
   ];

@@ -4,7 +4,7 @@ import { httpUrl } from "../shared/url.ts";
 import { coreShutdown } from "./core.ts";
 import { UserError, msg } from "./errors.ts";
 import { revokeReprompts } from "./reprompt.ts";
-import { clearPendingSaves, getSettings, updateSession } from "./store.ts";
+import { clearPendingSaves, getLocal, getSettings, updateSession } from "./store.ts";
 
 export const AUTOLOCK_ALARM = "autolock";
 
@@ -79,15 +79,18 @@ export async function lockNow(): Promise<number> {
 
 /** Called on unlock and on every popup interaction while unlocked. `e`: the epoch the unlock or request began in. */
 export async function touchAutoLock(e = epoch): Promise<void> {
-  const { autoLockMinutes } = await getSettings();
+  const [{ autoLockMinutes }, policy] = await Promise.all([getSettings(), getLocal("orgPolicy")]);
   // A lock that came meanwhile cleared the timer: a vault that is not open gets none back.
   if (e !== epoch) return;
-  if (autoLockMinutes < 0) {
+  const cap = policy?.maxTimeoutMinutes;
+  let effective = autoLockMinutes;
+  if (cap !== undefined) effective = effective < 0 ? cap : Math.min(effective, cap);
+  if (effective < 0) {
     // "On browser restart": storage.session and the offscreen document die with the browser.
     await Promise.all([chrome.alarms.clear(AUTOLOCK_ALARM), updateSession({ unlockedUntil: undefined })]);
     return;
   }
-  const minutes = Math.max(autoLockMinutes, 0.5);
+  const minutes = Math.max(effective, 0.5);
   // Both sent in this tick, so a lock after the check above clears them again.
   await Promise.all([updateSession({ unlockedUntil: Date.now() + minutes * 60_000 }), chrome.alarms.create(AUTOLOCK_ALARM, { delayInMinutes: minutes })]);
 }

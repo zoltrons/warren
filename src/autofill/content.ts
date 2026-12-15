@@ -3,6 +3,9 @@
 // inline menu, an extension iframe (menu.html) the page cannot read; what a field is, the list and the fill
 // come from the service worker. It also reports submitted logins so Warren can offer to save or update
 // them (bar.html, top frame only). Bundled as a classic script and kept small.
+import { clickedSubmitForm, readSubmittedForm } from "./form-capture.ts";
+import { detectSsoClick } from "./sso-detect.ts";
+import { containerOf, fadeRemove, mountOverlay, mountTriggerIcon, type TriggerIcon } from "./inline-trigger.ts";
 import { watchForPasswordField } from "./collector/field-watcher.ts";
 import { deepAll, shadowOf, up } from "./collector/shadow-dom.ts";
 import type { PageApi } from "./page.ts";
@@ -21,8 +24,6 @@ if (!isPageApi(rawApi)) throw new Error("warren page API missing");
 const api = rawApi;
 
 const MENU_TYPES = ["text", "email", "tel", "", "search", "number", "password"];
-const SUBMIT_BTN_RE = /log.?in|sign.?(in|up)|regist|create|continue|next|submit|giri[sş]|kay[iı]t|devam/;
-const HOST_BASE_CSS = "all:initial!important;position:fixed!important;z-index:2147483647!important;display:block!important;opacity:1!important;transform:none!important;filter:none!important;";
 
 /** Fast skip for plain search boxes with no autofill autocomplete token, avoiding SW wakeups on search bars. */
 const isPlainSearch = (el: HTMLInputElement) => el.type === "search" && /^(?:|on|off)$/i.test(el.getAttribute("autocomplete")?.trim() ?? "");
@@ -54,61 +55,9 @@ function targetOf(e: Event): Element | undefined {
 
 // ---------- inline menu ----------
 
-/**
- * Where the menu goes: inside the modal the field is in, or the page. A modal <dialog> makes everything outside it inert,
- * and focus-trapping modals pull focus back from anything outside them, so a menu next to them takes no click or key.
- */
-function containerOf(el: Element): Element {
-  for (let n: Element | null = el; n; n = up(n))
-    if (n.matches('dialog:modal, [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]')) return n;
-  return document.documentElement;
-}
-
-/**
- * The top layer: above modals, popovers and fullscreen elements, and positioned against the viewport whatever the
- * page sets on its ancestors (a transform or filter on <html> would otherwise move a fixed element).
- */
-function raise(el: HTMLElement) {
-  try {
-    if (el.isConnected && !el.matches(":popover-open")) el.showPopover();
-  } catch {
-    // The page removed the popover attribute: the menu stays where z-index puts it.
-  }
-}
-
-/** Chrome's own autofill dropdown and bubbles fade in/out; nothing animates when the user asked for less motion. */
-const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-const appear = (el: HTMLElement) => {
-  if (!reducedMotion()) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 100, easing: "cubic-bezier(.2,0,0,1)" });
-};
-
-function fadeRemove(h: HTMLElement | undefined, f: HTMLIFrameElement | undefined) {
-  if (!h || !f || reducedMotion()) return h?.remove();
-  f.style.pointerEvents = "none";
-  f.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: "cubic-bezier(.3,0,.8,.15)" }).finished.then(
-    () => h.remove(),
-    () => h.remove(),
-  );
-}
-
-function mountOverlay(opts: { tag: string; hostCss: string; src: string; frameCss: string; container: Element; allow?: string }) {
-  const el = document.createElement(opts.tag);
-  el.popover = "manual";
-  el.style.cssText = HOST_BASE_CSS + opts.hostCss;
-  const f = document.createElement("iframe");
-  f.src = opts.src;
-  if (opts.allow) f.allow = opts.allow;
-  f.style.cssText = opts.frameCss;
-  const shadow = el.attachShadow({ mode: "closed" });
-  shadow.append(f);
-  opts.container.append(el);
-  raise(el);
-  appear(f);
-  return { host: el, frame: f, shadow };
-}
-
 let host: HTMLElement | undefined;
 let frame: HTMLIFrameElement | undefined;
+let triggerIcon: TriggerIcon | undefined;
 /** The field the menu is under; in the top frame, for a menu drawn for a child frame, that frame's <iframe>. */
 let anchor: HTMLElement | undefined;
 /** Top frame only: the field's box inside `anchor` (that frame's own coordinates), for a menu drawn for it. */
@@ -161,6 +110,7 @@ const isBoxOffscreen = (r: Box) => !r.width || r.bottom < 0 || r.top > innerHeig
 const hostMoved = (h: HTMLElement, top: string, left: string) => Boolean(h.style.top && (h.style.top !== top || h.style.left !== left));
 
 function place() {
+  if (triggerIcon && !triggerIcon.reposition()) return close();
   const [h, a] = [host, anchor];
   if (!h || !a) return;
   // The page cleared its DOM (a single-page app re-rendering): no menu to move, and its field may be gone.
@@ -200,6 +150,8 @@ if (window === top) {
 
 function close() {
   gen++;
+  triggerIcon?.remove();
+  triggerIcon = undefined;
   if (drawnAbove) void toTop({ op: "hide" });
   drawnAbove = undefined;
   fadeRemove(host, frame);
@@ -236,7 +188,7 @@ let opening: HTMLInputElement | undefined;
 
 async function open(el: HTMLInputElement) {
   if (anchor === el && !host?.isConnected) close(); // the page removed the menu: this focus opens a new one
-  if (anchor === el || drawnAbove === el || opening === el || dismissed === el || Date.now() < quietUntil) return;
+  if (anchor === el || drawnAbove === el || triggerIcon?.el === el || opening === el || dismissed === el || Date.now() < quietUntil) return;
   const mine = ++gen;
   const details = api.collectActive(el);
   opening = el;
@@ -247,9 +199,13 @@ async function open(el: HTMLInputElement) {
   }
 }
 
-function parseFocusReply(raw: unknown): { rows: number; footer?: boolean; kind?: string } | undefined {
+function parseFocusReply(raw: unknown): { rows: number; footer?: boolean; kind?: string; trigger?: "focus" | "icon" } | undefined {
   if (!isRecord(raw) || !isRecord(raw.data) || typeof raw.data.rows !== "number") return undefined;
-  return { rows: raw.data.rows, footer: raw.data.footer === true, kind: typeof raw.data.kind === "string" ? raw.data.kind : undefined };
+  return {
+    rows: raw.data.rows, footer: raw.data.footer === true,
+    kind: typeof raw.data.kind === "string" ? raw.data.kind : undefined,
+    trigger: raw.data.trigger === "icon" ? "icon" : undefined,
+  };
 }
 
 /** A frame too small for the menu (a payment form's one-field iframes) has the top frame draw it over the page. */
@@ -290,8 +246,21 @@ async function show(el: HTMLInputElement, mine: number, details: ReturnType<type
   close();
   // Row metrics come from the menu's own CSS (popup.css, body.frame): 44 px rows, 4 px frame padding, a 45 px footer.
   const height = Math.min(r.rows, 5) * 44 + 8 + (r.footer ? 45 : 0);
-  if (await showInTopFrame(el, height)) return;
-  draw(el, height, nonce);
+  const present = async () => {
+    triggerIcon?.remove();
+    triggerIcon = undefined;
+    if (await showInTopFrame(el, height)) return;
+    draw(el, height, nonce);
+  };
+  if (r.trigger === "icon") {
+    triggerIcon = mountTriggerIcon(el, containerOf(el), () => void present());
+    follow.observe(el);
+    follow.observe(document.documentElement);
+    addEventListener("scroll", place, true);
+    addEventListener("resize", place);
+    return;
+  }
+  await present();
 }
 
 /**
@@ -331,38 +300,51 @@ addEventListener("focusout", () =>
   setTimeout(() => {
     // Not when focus went to a field whose menu is on its way (Tab): that open() must not be cancelled.
     const now = active();
-    if (document.activeElement !== host && now !== anchor && now !== opening) close();
+    if (document.activeElement !== host && now !== anchor && now !== opening && now !== triggerIcon?.el) close();
   }), true);
 
-function handleArrowDown(e: KeyboardEvent, field: Element | undefined): boolean {
-  if (!e.isTrusted || e.altKey) return false;
-  if (frame && field === anchor) { e.preventDefault(); frame.focus(); return true; }
-  if (drawnAbove && field === drawnAbove) { e.preventDefault(); void toTop({ op: "focus" }); return true; }
-  // ArrowDown in a field without its menu (closed with Escape) opens it, as it does Chrome's dropdown.
-  if (!host && !drawnAbove && askable(field) && active() === field) { dismissed = undefined; void open(field); return true; }
+function focusOpenMenu(e: KeyboardEvent, field: Element | undefined): boolean {
+  if (frame && field === anchor) return (e.preventDefault(), frame.focus(), true);
+  if (drawnAbove && field === drawnAbove) return (e.preventDefault(), void toTop({ op: "focus" }), true);
+  if (triggerIcon && field === triggerIcon.el) return (e.preventDefault(), triggerIcon.open(), true);
   return false;
 }
 
+function handleArrowDown(e: KeyboardEvent, field: Element | undefined): boolean {
+  if (!e.isTrusted || e.altKey) return false;
+  if (focusOpenMenu(e, field)) return true;
+  if (host || drawnAbove || !askable(field) || active() !== field) return false;
+  dismissed = undefined;
+  void open(field);
+  return true;
+}
+
+const activeField = (): HTMLInputElement | undefined =>
+  drawnAbove ?? triggerIcon?.el ?? (anchor instanceof HTMLInputElement ? anchor : undefined);
+
 addEventListener("keydown", (e) => {
   if (picking()) return;
-  if (e.key === "Escape" && (host || drawnAbove)) {
-    dismissed = drawnAbove ?? (anchor instanceof HTMLInputElement ? anchor : undefined);
+  if (e.key === "Escape" && (host || drawnAbove || triggerIcon)) {
+    dismissed = activeField();
     close();
   }
   const field = targetOf(e);
-  // ArrowDown moves into the open menu, like a native autocomplete list; its first row takes focus (menu.ts).
   if (e.key === "ArrowDown" && handleArrowDown(e, field)) return;
-  // The form Enter submits, like a click or a submit event: not a filled form next to it (a password change).
   if (e.key === "Enter" && field instanceof HTMLInputElement && api.isPasswordField(field)) report(field.form);
 }, true);
 
 // Typing hides the menu so it does not cover the form, as Bitwarden's does; emptying the field brings it back. Only the
 // user's own typing: a fill's input events are not trusted. (No filtering by what was typed: a page could measure the
 // menu shrink letter by letter and spell out a saved username.)
+let typedPass: { el: HTMLInputElement; at: number } | undefined;
+const hasOpenUi = (el: HTMLInputElement) => el === anchor || el === drawnAbove || el === triggerIcon?.el;
+
 addEventListener("input", (e) => {
   const el = targetOf(e);
-  if (!e.isTrusted || picking() || !askable(el) || el === dismissed) return;
-  if (el.value) { if (el === anchor || el === drawnAbove) close(); }
+  if (!e.isTrusted || picking()) return;
+  if (el instanceof HTMLInputElement && api.isPasswordField(el) && el.value) typedPass = { el, at: Date.now() };
+  if (!askable(el) || el === dismissed) return;
+  if (el.value) { if (hasOpenUi(el)) close(); }
   else if (active() === el) void open(el);
 }, true);
 
@@ -384,24 +366,23 @@ addEventListener("message", (e) => {
   el?.focus();
 });
 
-function maybeReportButtonClick(el: Element): void {
-  // Submit buttons (a <button> without a type is one), and the plain buttons single-page apps use when
-  // they say what they do; not "show password" toggles and the like. The click may land on a child.
-  const b = el.closest("button,input[type=submit],[role=button]");
-  if (!b) return;
-  const ctrl = b instanceof HTMLButtonElement || b instanceof HTMLInputElement ? b : undefined;
-  const btnText = (b.textContent || ctrl?.value || "").toLowerCase().replace(/\u0307/g, "");
-  if (ctrl?.type === "submit" || SUBMIT_BTN_RE.test(btnText)) setTimeout(() => report(ctrl?.form ?? b.closest("form")));
+function reopenOnClick(el: Element): void {
+  if (!askable(el) || triggerIcon?.el === el) return;
+  if (el === dismissed) { dismissed = undefined; void open(el); }
+  else if ((el !== anchor || !host?.isConnected) && active() === el) void open(el);
 }
 
-// A click reopens a menu that was dismissed with Escape.
 addEventListener("click", (e) => {
   if (picking()) return;
   const el = targetOf(e);
   if (!el) return;
-  if (e.isTrusted && el === dismissed) { dismissed = undefined; if (askable(el)) void open(el); }
-  else if (e.isTrusted && (el !== anchor || !host?.isConnected) && askable(el) && active() === el) void open(el); // focused by the page (autofocus): the user's click opens it
-  maybeReportButtonClick(el);
+  if (e.isTrusted) {
+    reopenOnClick(el);
+    const provider = detectSsoClick(el);
+    if (provider) notify({ type: "ssoClicked", provider });
+  }
+  const hit = clickedSubmitForm(el, typedPass);
+  if (hit) setTimeout(() => report(hit.form));
 }, true);
 
 addEventListener("submit", (e) => {
@@ -428,19 +409,19 @@ let reported = "";
 let lastReport = 0;
 
 function report(form?: HTMLFormElement | null) {
-  // A page can fire submit events itself, and whether the bar appears tells it if a guessed password
-  // matches the saved one: only a real gesture counts, and only one guess per REPORT_GAP_MS.
   if (!navigator.userActivation.isActive) return;
-  const login = api.readLogin(form) ?? api.readIdentifier(form);
-  if (!login) return;
-  const key = `${login.username}\n${login.password}`;
-  // An account name alone shows no bar, so it is no oracle and must not hold back the password step after it.
-  if (login.password) {
+  const login = api.readLogin(form);
+  if (login) {
+    const key = `${login.username}\n${login.password}`;
     if (key === reported || Date.now() - lastReport < REPORT_GAP_MS) return;
     reported = key;
     lastReport = Date.now();
+    return notify({ type: "loginSubmitted", username: login.username, password: login.password, usernames: login.usernames ?? [] });
   }
-  notify({ type: "loginSubmitted", username: login.username, password: login.password, usernames: login.usernames ?? [] });
+  const payload = Date.now() - lastReport >= REPORT_GAP_MS ? readSubmittedForm(form) : undefined;
+  if (payload) { lastReport = Date.now(); return notify(payload); }
+  const ident = api.readIdentifier(form);
+  if (ident) notify({ type: "loginSubmitted", username: ident.username, password: "", usernames: [] });
 }
 
 // ---------- "Copy custom field name" ----------
@@ -545,7 +526,7 @@ chrome.runtime.onMessage.addListener((msg: unknown, _sender, reply: (r: string |
 addEventListener("pagehide", (e) => {
   if (!e.persisted) return;
   const h = host;
-  if (h) close();
+  if (h || triggerIcon) close();
   h?.remove(); // now, not after the fade: an animation in a cached page would finish only on its return
   bar?.remove();
   bar = barFrame = undefined;

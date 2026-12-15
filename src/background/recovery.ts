@@ -33,8 +33,8 @@ const notify = (title: string, message: string) => chrome.notifications.create({
 
 /** The site's one login the user can change, or none when there is no such login or several (which account?). */
 function onlyEditable(logins: VaultItem[]): VaultItem | undefined {
-  // Never one matched only through a regular expression: such a page may be any site (as in save-bar.ts).
-  const editable = logins.filter((i) => i.type === 1 && !i.readOnly && !i.regexOnly && !repromptPending(i));
+  // Never one matched only through a regular expression or an equivalent domain: such a page may be any site (as in save-bar.ts).
+  const editable = logins.filter((i) => i.type === 1 && !i.readOnly && !i.regexOnly && !i.equivOnly && !repromptPending(i));
   return editable.length === 1 ? editable[0] : undefined;
 }
 

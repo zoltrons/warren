@@ -50,7 +50,7 @@ by role, tightest where a cost is paid most often:
 | Small page scripts | `passkey-page.js` 16, `passkey-relay.js` 8, `sso-callback.js` 8 KiB | Same, and they do one thing. |
 | In-page frames | `menu.js` 48, `bar.js` 32 KiB | Open on field focus or after a login; must feel instant. |
 | Popup | `popup.js` 256, `popup.css` 96 KiB | Also guarded by the e2e step "popup first render < 100 ms". |
-| Service worker | `background.js` 192 KiB | Restarts often (MV3). |
+| Service worker | `background.js` 208 KiB | Restarts often (MV3). |
 | Offscreen | `offscreen.js` 32, `worker.js` 128 KiB | Loaded when the offscreen document starts (`worker.js` includes `core-wasm` JS glue). |
 | WASM | `core_wasm_bg.wasm` 1.5 MiB | Instantiated once; grows with sdk-internal. |
 | Data | `psl.json` 256, `common-words.json` 160, `totp-sites.json` 64, `identity-data.json` 96, `messages.json` 96 KiB | Grow with upstream lists and strings. |

@@ -5,7 +5,9 @@
 //   session (memory): unlock flag, access token, pending 2FA login, in-app notices. Cleared on browser restart.
 import { CLEAR_CLIPBOARD_MS } from "../shared/constants.ts";
 import { DEFAULT_SETTINGS } from "../shared/settings.ts";
+import { enforceGeneratorPolicy, extractOrgPolicy, type OrgPolicy } from "../shared/org-policy.ts";
 import { sendControls, type SendControls } from "../shared/send-access.ts";
+import { asObject, asString } from "../shared/validate.ts";
 import type { fullSync } from "../transport/vault.ts";
 import type { HistoryEntry, KdfParams, Notice, Settings, TwoFactorChallenge } from "../shared/messages.ts";
 import type { InlineContext, PendingSave } from "./inline.ts";
@@ -152,6 +154,36 @@ export interface VaultCache {
   collections?: unknown[];
   orgs?: { id: string; name: string }[];
   sendControls?: SendControls;
+  orgPolicy?: OrgPolicy;
+  /** User and non-excluded global equivalent domain groups from /api/sync. */
+  equivalentDomains?: string[][];
+}
+
+const MAX_EQUIV_GROUPS = 500;
+const MAX_EQUIV_MEMBERS = 256;
+const isWebDomainEntry = (raw: string): boolean => !raw.includes("://") || /^https?:\/\//i.test(raw);
+
+function normalizeEquivGroup(raw: readonly string[] | undefined): string[] | undefined {
+  if (!raw?.length) return undefined;
+  const clean = [
+    ...new Set(raw.map((d) => d.trim().toLowerCase().replace(/\.$/, "")).filter((d) => Boolean(d) && isWebDomainEntry(d))),
+  ].slice(0, MAX_EQUIV_MEMBERS);
+  return clean.length >= 2 ? clean : undefined;
+}
+
+export function extractEquivalentDomains(domains: Awaited<ReturnType<typeof fullSync>>["domains"]): string[][] {
+  if (!domains) return [];
+  const raw: (readonly string[] | undefined)[] = [
+    ...(domains.equivalentDomains ?? []),
+    ...(domains.globalEquivalentDomains ?? []).filter((g) => !g.excluded).map((g) => g.domains),
+  ];
+  const out: string[][] = [];
+  for (const g of raw) {
+    const clean = normalizeEquivGroup(g);
+    if (clean) out.push(clean);
+    if (out.length >= MAX_EQUIV_GROUPS) break;
+  }
+  return out;
 }
 
 export function vaultCache(r: Awaited<ReturnType<typeof fullSync>>, revision: number): VaultCache {
@@ -160,7 +192,13 @@ export function vaultCache(r: Awaited<ReturnType<typeof fullSync>>, revision: nu
   const orgs = memberships.map((o) => ({ id: o.id, name: o.name ?? "" }));
   const next: VaultCache = { revision, ciphers: r.ciphers, folders: r.folders, sends: r.sends ?? [], orgKeys, collections: r.collections ?? [], orgs };
   const policies = r.policiesNew?.length ? r.policiesNew : r.policies;
-  if (policies?.length) next.sendControls = sendControls(policies, memberships);
+  if (policies?.length) {
+    next.sendControls = sendControls(policies, memberships);
+    const orgPolicy = extractOrgPolicy(policies, memberships);
+    if (orgPolicy) next.orgPolicy = orgPolicy;
+  }
+  const equivalentDomains = extractEquivalentDomains(r.domains);
+  if (equivalentDomains.length) next.equivalentDomains = equivalentDomains;
   return next;
 }
 
@@ -171,6 +209,8 @@ type StoredSettings = Partial<Omit<Settings, "neverSave" | "blocked" | "clearCli
 
 interface LocalSchema {
   vault: VaultCache;
+  /** `vault.orgPolicy` on its own: read on every popup request (auto-lock), so never through the whole vault. */
+  orgPolicy: OrgPolicy;
   /** When the last sync finished (epoch ms), kept apart so a sync that finds nothing new does not rewrite the vault. */
   syncedAt: number;
   deviceId: string;
@@ -264,6 +304,26 @@ export function updateSettings(change: (s: Settings) => Partial<Settings>): Prom
   const result = settingsWrites.then(write, write);
   settingsWrites = result.catch(() => undefined);
   return result;
+}
+
+export async function effectiveTimeoutAction(): Promise<"lock" | "logout"> {
+  const [settings, policy] = await Promise.all([getSettings(), getLocal("orgPolicy")]);
+  return settings.timeoutAction === "logout" || policy?.timeoutAction === "logout" ? "logout" : "lock";
+}
+
+export async function applyOrgGenPolicy(options: Record<string, unknown>, forcePassword = false): Promise<Record<string, unknown>> {
+  const base = forcePassword && options.type !== "passphrase" ? { ...options, type: "password" } : options;
+  return enforceGeneratorPolicy(base, (await getLocal("orgPolicy"))?.generator);
+}
+
+/** Reads an enterprise/MDM-preconfigured server URL from `chrome.storage.managed` when available. */
+export async function getManagedServerUrl(): Promise<string | undefined> {
+  const managed: unknown = Reflect.get(chrome.storage, "managed");
+  if (!managed || typeof managed !== "object" || !("get" in managed)) return undefined;
+  const raw = await chrome.storage.managed.get(["environment", "serverUrl"]).catch(() => undefined);
+  const rec = asObject(raw);
+  const url = asString(asObject(rec?.environment)?.base) || asString(rec?.serverUrl);
+  return url.trim() || undefined;
 }
 
 export async function getDeviceId(): Promise<string> {

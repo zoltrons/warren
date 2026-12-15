@@ -39,8 +39,13 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
    `location.origin` inside the frame both when it collects and when it writes (`src/autofill/page.ts`,
    `executor/fill.ts`). An inline pick rechecks the active field id, form owner, menu kind and
    registration and code status. Login and identity fills stay in that frame and form. For fields
-   without a form, the planner uses shared ancestor blocks. Split card checkouts may also fill
-   same-origin sibling frames when the original frame still has a valid plan.
+   without a form, the planner uses shared ancestor blocks. Split card checkouts (explicit user-initiated
+   card fills only, never logins, identities or custom fields) may fill HTTPS sibling payment iframes
+   (e.g. Stripe/Adyen/Braintree) scoped to `cc-*` fields only, binding each frame's `collect` and
+   `execute` to its own `documentId` and `location.origin`; non-HTTPS cross-origin frames are refused, except the
+   frame the user picked the card in (still `cc-*` fields only).
+   Page-load autofill also refuses any login form whose `action` targets another site or downgrades
+   `https:` to `http:`.
    A same-tab navigation or a tab switch between the click and the fill therefore cannot fill another
    site. Popup and gesture fills try the top frame first and, only when it has no form, every frame of the
    tab: the same origin check runs in each one, so a cross-origin iframe returns before it reads a single
@@ -113,7 +118,9 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
    protected user key, the wrapped PIN, an encrypted generator history, encrypted alias settings and the refresh token
    sealed with the user key (`storeRefreshToken`). The 2FA remember tokens are the exception, see Known gaps. Access tokens, and a typed password waiting in the
    save bar until it expires (5 minutes; 30 for one Warren generated into the page) or the vault locks (one typed while
-   locked waits for the unlock the same way, and is matched against the vault only after it), and the password and
+   locked waits for the unlock the same way, and is matched against the vault only after it), a submitted payment card
+   (number and security code) or address waiting in the same save bar (`save:<tabId>`, 5 minutes, offered only while
+   unlocked, `src/background/save-form.ts`), and the password and
    username the open inline menu suggests (`suggest:<tabId>`, tied to that menu's nonce, used once, cleared by a lock) live in
    `storage.session` (memory only), as does the username a
    two-step sign-in's first page took (`ident:<tabId>`, 5 minutes, also while locked; no password); the decrypted
@@ -246,6 +253,11 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
     is still listed in the popup and the context menu for the user to pick, but the inline menu (which the page
     opens), page-load autofill, "fill the first match" (shortcut, context menu parent entry), the save/update bar and
     the passkey upgrade after a fill never use it. The other match types cannot reach another site (StartsWith ends at a URL boundary).
+    Server-supplied equivalent domains (`domains` in `/api/sync`) are also sent in plaintext without a MAC. A login
+    matched only through an equivalent domain (`equivOnly`, `loginMatch` in `src/offscreen/vault.ts`) is therefore
+    restricted to explicit user picks (popup, context menu, inline menu): zero-click page-load autofill, "fill the first
+    match" shortcuts, HTTP Basic Auth, the save/update bar, passkey upgrades, and lookalike-warning suppression never
+    trust it.
 
 10b. **A V2 account's state is verified, and cannot be downgraded.** As the SDK's `set_to_context`: a V2
     (XAES-256-GCM) user key opens a session only with its signing key, signed public key and signed security state,
@@ -369,7 +381,7 @@ short on purpose. Either way the reason is given here or in Known gaps.
 | Cheat sheet | Status | How Warren meets it, or why not |
 | --- | --- | --- |
 | Browser Extension Vulnerabilities: insecure message passing | Meets | Every listener checks `sender.id === chrome.runtime.id` and takes URL, tab and frame from `sender` (invariant 1). Every message type is allow-listed and validated (invariant 2). Content scripts count as less trusted than extension pages. |
-| Browser Extension Vulnerabilities: permissions overreach | Gap | `https://*/*` and `http://*/*` are needed to autofill any site (Known gaps). `privacy` is optional. `activeTab` only for the QR scan of the visible tab (ARCHITECTURE.md). No `tabs`, no `externally_connectable`. `incognito: spanning`: private windows only once the user turns on "Allow in Incognito", and then they share the one unlocked session (no second copy of the keys). |
+| Browser Extension Vulnerabilities: permissions overreach | Gap | `https://*/*` and `http://*/*` are needed to autofill any site (Known gaps). `privacy` (default manager) and `webRequest` + `webRequestAuthProvider` (opt-in HTTP Basic/Digest auth on HTTPS and loopback only, never proxies, `basic-auth.ts`) are optional permissions requested only when the user enables their setting. `activeTab` only for the QR scan of the visible tab (ARCHITECTURE.md). No `tabs`, no `externally_connectable`. `incognito: spanning`: private windows only once the user turns on "Allow in Incognito", and then they share the one unlocked session (no second copy of the keys). |
 | Browser Extension Vulnerabilities: XSS, code injection | Meets | No `innerHTML`, `eval` or remote code. The extension-page CSP is `script-src 'self' 'wasm-unsafe-eval'` with required Trusted Types (invariant 12). DOMPurify is not needed because no HTML is ever built from data. |
 | Browser Extension Vulnerabilities: CSP | Meets | `content_security_policy.extension_pages` is `script-src 'self' 'wasm-unsafe-eval'; object-src 'none'` plus required Trusted Types. `'wasm-unsafe-eval'` allows compiling the bundled WASM only, never eval of JS. |
 | Browser Extension Vulnerabilities: insecure storage | Meets | Secrets in `storage.local` are encrypted. Short-lived ones are in `storage.session`, restricted to `TRUSTED_CONTEXTS` (invariants 6, 6a). The exceptions are listed in Known gaps. |

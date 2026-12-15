@@ -41,6 +41,8 @@ function submitSetup(e: Event) {
 }
 
 export function setupView(): HTMLElement {
+  const managed = getState()?.managedServerUrl;
+  if (managed && !draft.server) draft.server = managed;
   return h(
     "form",
     { class: "page center", onsubmit: submitSetup, novalidate: true },

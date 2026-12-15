@@ -82,10 +82,35 @@ const jsRegexTest: RegexTest = (pattern, text) => {
   }
 };
 
-function matchesDomain(saved: string, page: URL, psl: Psl, pageBase?: string): boolean {
+function linkEquivGroup(map: Map<string, Set<string>>, bases: readonly string[]): void {
+  for (const b of bases) {
+    let peers = map.get(b);
+    if (!peers) map.set(b, (peers = new Set()));
+    for (const other of bases) if (other !== b) peers.add(other);
+  }
+}
+
+/** Builds a symmetric base-domain lookup for equivalent domain groups, skipping public suffixes and invalid entries. */
+export function buildEquivMap(groups: readonly (readonly string[])[], psl: Psl): Map<string, Set<string>> {
+  const map = new Map<string, Set<string>>();
+  for (const group of groups) {
+    const bases = [...new Set(group.flatMap((raw) => {
+      const host = parseUri(raw)?.hostname;
+      // A public suffix (co.uk, github.io) maps to itself and would join every site under it.
+      const base = host ? psl.baseDomain(host) : "";
+      return base && !psl.isPublicSuffix(base) ? [base] : [];
+    }))];
+    if (bases.length >= 2) linkEquivGroup(map, bases);
+  }
+  return map;
+}
+
+function matchesDomain(saved: string, page: URL, psl: Psl, pageBase?: string, equiv?: ReadonlySet<string>): boolean {
   const s = parseUri(saved);
   if (!s?.hostname) return false;
-  return s.hostname === page.hostname || psl.baseDomain(s.hostname) === (pageBase ?? psl.baseDomain(page.hostname));
+  if (s.hostname === page.hostname) return true;
+  const savedBase = psl.baseDomain(s.hostname);
+  return savedBase === (pageBase ?? psl.baseDomain(page.hostname)) || Boolean(equiv?.has(savedBase));
 }
 
 function matchesStartsWith(saved: string, page: URL): boolean {
@@ -94,10 +119,16 @@ function matchesStartsWith(saved: string, page: URL): boolean {
   return page.href.startsWith(saved) && (saved.endsWith("/") || "/?#".includes(page.href[saved.length] ?? "/"));
 }
 
-function matchByStrategy(strategy: number, saved: string, page: URL, psl: Psl, opts: { regexTest: RegexTest; pageBase?: string }): boolean {
+function matchByStrategy(
+  strategy: number,
+  saved: string,
+  page: URL,
+  psl: Psl,
+  opts: { regexTest: RegexTest; pageBase?: string; equiv?: ReadonlySet<string> },
+): boolean {
   switch (strategy) {
     case MATCH.Domain:
-      return matchesDomain(saved, page, psl, opts.pageBase);
+      return matchesDomain(saved, page, psl, opts.pageBase, opts.equiv);
     case MATCH.Host:
       return parseUri(saved)?.host === page.host;
     case MATCH.StartsWith:
@@ -116,11 +147,11 @@ export function uriMatches(
   match: number | null | undefined,
   page: URL,
   psl: Psl,
-  ...rest: [defaultMatch?: number, regexTest?: RegexTest, pageBase?: string]
+  ...rest: [defaultMatch?: number, regexTest?: RegexTest, pageBase?: string, equiv?: ReadonlySet<string>]
 ): boolean {
   if (page.protocol !== "https:" && page.protocol !== "http:") return false;
   // A login saved for https must not be offered on a cleartext page (downgrade / SSL stripping).
   if (page.protocol === "http:" && /^https:\/\//i.test(saved) && !isLoopback(page.hostname)) return false;
-  const [defaultMatch = MATCH.Domain, regexTest = jsRegexTest, pageBase] = rest;
-  return matchByStrategy(match ?? defaultMatch, saved, page, psl, { regexTest, pageBase });
+  const [defaultMatch = MATCH.Domain, regexTest = jsRegexTest, pageBase, equiv] = rest;
+  return matchByStrategy(match ?? defaultMatch, saved, page, psl, { regexTest, pageBase, equiv });
 }

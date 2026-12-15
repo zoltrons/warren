@@ -13,7 +13,7 @@ import { lockEpoch } from "./lock.ts";
 import { generatorPrefs, withWordlist } from "./private.ts";
 import { repromptPending, REPROMPT_MESSAGE } from "./reprompt.ts";
 import { awaitChangeSubmit } from "./save-bar.ts";
-import { getTabState, setTabState } from "./store.ts";
+import { applyOrgGenPolicy, getTabState, setTabState } from "./store.ts";
 import { isUnlocked } from "./vault.ts";
 import { addGeneratorHistory } from "./seal.ts";
 
@@ -66,7 +66,7 @@ export async function continuePasswordChange(tabId: number, tab: chrome.tabs.Tab
   const item = await changeableLogin(pending.itemId);
   const epoch = lockEpoch();
   const { options } = await generatorPrefs();
-  const fresh = await coreCall<string>({ op: "generate", options: await withWordlist(options.type === "passphrase" ? options : { ...options, type: "password" }) });
+  const fresh = await coreCall<string>({ op: "generate", options: await withWordlist(await applyOrgGenPolicy(options, true)) });
   const origin = url.origin;
   const hit = (await fillInFrames(tabId, { allFrames: true }, { mode: "form", origin, values: { "new-password": fresh }, epoch })).find((r) => r.result.filled);
   // No change form on this page yet (a sign-in first): wait for the next one.

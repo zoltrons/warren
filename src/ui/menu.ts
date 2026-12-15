@@ -61,7 +61,12 @@ async function render() {
   const d = r.data;
   if (d.locked)
     return app.replaceChildren(h("div", { class: "group" }, row(icon("lock"), t("unlock"), t("appName"), () => void ask({ type: "inlineOpen", nonce }))));
+  const notices: HTMLElement[] = [
+    ...(d.suspiciousAction ? [h("div", { class: "note", role: "alert" }, icon("error"), t("warnCrossSiteForm", d.suspiciousAction))] : []),
+    ...(d.ssoHint ? [h("div", { class: "note info" }, icon("info"), t("ssoSignedInWith", d.ssoHint))] : []),
+  ];
   app.replaceChildren(
+    ...notices,
     h(
       "div",
       { class: "group", role: "listbox", "aria-label": t("appName") },

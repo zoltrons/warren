@@ -55,8 +55,8 @@ test("clear-text data of older builds moves in, then goes", async () => {
 });
 
 test("damaged entries are dropped", () => {
-  const d = sanitize({ neverSave: ["x", 3, "x", ""], blocked: 5, lastUsed: { a: 1, b: "2" }, opened: { a: { n: 1, at: 2 }, b: { n: "1" } }, generator: { email: 4, wordlist: -3, options: { length: 20, type: "passphrase", wordlist: ["a"], email: "x", "bad key": 1, nested: {} } }, watch: { leakAt: "1", exposed: ["a", 2], emergencyAt: 5, seen: null } });
-  assert.deepEqual(d, { neverSave: ["x"], blocked: [], lastUsed: { a: 1 }, opened: { a: { n: 1, at: 2 } }, generator: { options: { length: 20, type: "passphrase" }, email: "", domain: "", wordlist: 0 }, watch: { leakAt: 0, exposed: ["a"], emergencyAt: 5, seen: [] } });
+  const d = sanitize({ neverSave: ["x", 3, "x", ""], blocked: 5, lastUsed: { a: 1, b: "2" }, opened: { a: { n: 1, at: 2 }, b: { n: "1" } }, generator: { email: 4, wordlist: -3, options: { length: 20, type: "passphrase", wordlist: ["a"], email: "x", "bad key": 1, nested: {} } }, watch: { leakAt: "1", exposed: ["a", 2], emergencyAt: 5, seen: null }, ssoProviders: { "a.test": "Google", "b.test": 42 } });
+  assert.deepEqual(d, { neverSave: ["x"], blocked: [], lastUsed: { a: 1 }, opened: { a: { n: 1, at: 2 } }, generator: { options: { length: 20, type: "passphrase" }, email: "", domain: "", wordlist: 0 }, watch: { leakAt: 0, exposed: ["a"], emergencyAt: 5, seen: [] }, ssoProviders: { "a.test": "Google" } });
 });
 
 test("every exposed item is kept, so a large leak is not announced again each week", () => {

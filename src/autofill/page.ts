@@ -12,13 +12,15 @@ import type { FillResult, PageLogin } from "./types.ts";
 const TEXTISH = ["text", "email", "tel", "number", ""];
 const OTP_HINT = /one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification.?code|confirmation.?code|security.?code|captcha/;
 
+/** A card security code, by its own name or id: a masked CVV is no password, and the card reader must see the form. */
+const CSC_HINT = /(?:^|[^a-z])(?:cvv|cvc|csc|cvn)\d?(?:$|[^a-z])/;
 const ACCOUNT_HINT = /user|e-?mail|login|account|identifier|phone|kullan|hesap/;
 const PASS_HINT = /passw|passwd|password|pwd|parola|[sş]ifre|passwort|kennwort|mot.?de.?passe|contrase[nñ]a|senha|\bpass\b/;
 const norm = (s: string) => s.toLowerCase().replace(/\u0307/g, "");
 const autocompletes = (i: HTMLInputElement, token: string) => i.autocomplete.toLowerCase().split(/\s+/).includes(token);
 /** A password box, including one revealed by a "show password" toggle (`type=text` + password autocomplete) or `-webkit-text-security`. */
 const passwordField = (i: HTMLInputElement, styles?: Map<Element, CSSStyleDeclaration>) => {
-  if (autocompletes(i, "one-time-code") || autocompletes(i, "cc-csc")) return false;
+  if (autocompletes(i, "one-time-code") || autocompletes(i, "cc-csc") || CSC_HINT.test(`${i.name} ${i.id}`.toLowerCase())) return false;
   if (autocompletes(i, "current-password") || autocompletes(i, "new-password")) return true;
   if (i.maxLength === 1) return false;
   return i.type === "password" || (isMaskedInput(i, styles) && PASS_HINT.test(norm([i.name, i.id, i.placeholder, extractAriaLabel(i), extractExplicitLabels(i)].join(" "))));
@@ -91,6 +93,8 @@ export const api = {
     if (location.origin !== req.origin) return { filled: false, reason: "origin" };
     return collectFrame(focused?.isConnected ? focused : undefined, req.mode);
   },
+  /** The frame's own origin (isolated world), used to scope cross-origin HTTPS payment iframes on explicit card fills. */
+  frameOrigin: () => location.origin,
   /** What a focused field looks like to the engine. Only the content script calls this. */
   collectActive: (el: Element) => collectFrame(el, "ActiveFieldOnly"),
   setFocused(el: Element) {

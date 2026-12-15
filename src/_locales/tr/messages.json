@@ -618,6 +618,12 @@
   "cmdAutofill": {
     "message": "Bu sayfanın girişini doldur"
   },
+  "cmdAutofillCard": {
+    "message": "Ödeme kartı doldur"
+  },
+  "cmdAutofillIdentity": {
+    "message": "Kimlik bilgisi doldur"
+  },
   "cmdLock": {
     "message": "Warren'ı kilitle"
   },
@@ -883,6 +889,12 @@
   "barSaveTitle": {
     "message": "Bu giriş Warren'a kaydedilsin mi?"
   },
+  "barSaveCardTitle": {
+    "message": "Bu ödeme kartı Warren'a kaydedilsin mi?"
+  },
+  "barSaveIdentityTitle": {
+    "message": "Bu adres Warren'a kaydedilsin mi?"
+  },
   "barSaveGeneratedTitle": {
     "message": "Üretilen parola Warren'a kaydedilsin mi?"
   },
@@ -937,6 +949,12 @@
   },
   "defaultManagerHint": {
     "message": "Tarayıcının kendi parola kaydetmesini ve adres/kart otomatik doldurmasını kapatır"
+  },
+  "basicAuth": {
+    "message": "HTTP kimlik doğrulama pencerelerini doldur"
+  },
+  "basicAuthHint": {
+    "message": "HTTPS ve yerel sitelerdeki tarayıcı HTTP Basic/Digest giriş pencerelerini otomatik yanıtlar"
   },
   "typeCard": {
     "message": "Kart"
@@ -1727,6 +1745,30 @@
   },
   "inlineMenuIdentities": {
     "message": "Kimlikleri ekle"
+  },
+  "inlineMenuTrigger": {
+    "message": "Satır içi menüyü aç"
+  },
+  "inlineMenuTriggerFocus": {
+    "message": "Alana odaklanınca"
+  },
+  "inlineMenuTriggerIcon": {
+    "message": "Simgeye tıklayınca"
+  },
+  "warnCrossSiteForm": {
+    "message": "Bu form başka bir siteye gönderiliyor ($P1$)",
+    "placeholders": { "P1": { "content": "$1" } }
+  },
+  "warnPunycodeSite": {
+    "message": "Bu adres uluslararası punycode karakterleri içeriyor — alan adını dikkatle doğrulayın"
+  },
+  "warnLookalikeSite": {
+    "message": "Bu adres $P1$ alan adına çok benziyor — doğru sitede olduğunuzu doğrulayın",
+    "placeholders": { "P1": { "content": "$1" } }
+  },
+  "ssoSignedInWith": {
+    "message": "Bu siteye daha önce $P1$ ile giriş yaptınız",
+    "placeholders": { "P1": { "content": "$1" } }
   },
   "showCardsOnTab": {
     "message": "Açılır pencerede bu sayfa için kart öner"

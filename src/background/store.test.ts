@@ -124,3 +124,16 @@ test("a missing refresh token logs out only when it was meant to be in memory", 
   await assert.rejects(auth(), /log in again/);
   assert.equal(local.account, undefined);
 });
+
+test("extractEquivalentDomains drops app URIs before capping and skips excluded global groups", async () => {
+  const { extractEquivalentDomains } = await import("./store.ts");
+  const appNoise = Array.from({ length: 80 }, (_, i) => `androidapp://com.example.app${i}`);
+  const out = extractEquivalentDomains({
+    equivalentDomains: [["Example.COM.", "Example.NET"]],
+    globalEquivalentDomains: [
+      { excluded: true, domains: ["ignored1.com", "ignored2.com"] },
+      { excluded: false, domains: [...appNoise, "google.com", "youtube.com", "iosapp://com.google.ios"] },
+    ],
+  });
+  assert.deepEqual(out, [["example.com", "example.net"], ["google.com", "youtube.com"]]);
+});

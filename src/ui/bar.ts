@@ -48,15 +48,15 @@ const barHeader = (title: string, host: string) =>
     h("button", { type: "button", class: "icon-btn sm", "aria-label": t("close"), onclick: () => void act("close") }, icon("close")),
   );
 
-type UnlockedBar = Exclude<BarInfo, { kind: "locked" }>;
+type LoginBar = Extract<BarInfo, { kind: "add" | "update" }>;
 
-function barTitle(d: UnlockedBar): string {
+function barTitle(d: LoginBar): string {
   if (d.addUsername) return t("barAddUsernameTitle");
   if (d.kind === "update") return t("barUpdateTitle");
   return t(d.generated ? "barSaveGeneratedTitle" : "barSaveTitle");
 }
 
-function accountRow(d: UnlockedBar): HTMLElement | null {
+function accountRow(d: LoginBar): HTMLElement | null {
   if (d.choices) {
     choiceSelect = h("select", { class: "value" }, ...d.choices.map((c) => h("option", { value: c.id }, c.sub ? `${c.name} (${c.sub})` : c.name)));
     return h("label", { class: "row" }, h("span", { class: "label" }, t("barWhichLogin")), withChevron(choiceSelect));
@@ -83,6 +83,20 @@ void ask<BarInfo | null>({ type: "barInfo", token }).then((r) => {
   if (d.kind === "locked") {
     app.replaceChildren(
       h("div", { class: "bar" }, barHeader(t("barLockedTitle"), d.host), h("div", { class: "actions row-actions" }, h("button", { type: "button", class: "btn filled", onclick: () => void act("unlock") }, t("unlock")))),
+    );
+    return fit();
+  }
+  if (d.kind === "card" || d.kind === "identity") {
+    const title = t(d.kind === "card" ? "barSaveCardTitle" : "barSaveIdentityTitle");
+    const detail = d.kind === "card"
+      ? h("div", { class: "row" }, h("span", { class: "label" }, t("typeCard")), h("span", { class: "value ellipsis" }, d.label))
+      : h("div", { class: "row" }, h("span", { class: "label" }, d.label), h("span", { class: "value ellipsis" }, d.sub));
+    app.replaceChildren(
+      h("div", { class: "bar" }, barHeader(title, d.host), h("div", { class: "group" }, detail),
+        h("div", { class: "actions row-actions" },
+          h("button", { type: "button", class: "btn neutral", onclick: () => void act("never") }, t("barNever")),
+          h("button", { type: "button", class: "btn filled", onclick: () => void act("save") }, t("save")),
+        )),
     );
     return fit();
   }

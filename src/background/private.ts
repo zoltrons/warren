@@ -22,6 +22,8 @@ interface PrivateData {
   generator: { options: Record<string, string | number | boolean>; email: string; domain: string; wordlist: number };
   /** Background checks (watch.ts): when each last ran, the items last found exposed, the emergency requests seen. */
   watch: WatchState;
+  /** Third-party sign-in provider remembered per host (e.g. Google / Apple / GitHub / Microsoft). */
+  ssoProviders: Record<string, string>;
 }
 
 export interface WatchState { leakAt: number; exposed: string[]; emergencyAt: number; seen: string[] }
@@ -35,7 +37,7 @@ const MAX_IDS = 500;
 const MAX_EXPOSED = 20_000;
 
 const emptyWatch = (): WatchState => ({ leakAt: 0, exposed: [], emergencyAt: 0, seen: [] });
-const empty = (): PrivateData => ({ neverSave: [], blocked: [], lastUsed: {}, opened: {}, generator: { options: {}, email: "", domain: "", wordlist: 0 }, watch: emptyWatch() });
+const empty = (): PrivateData => ({ neverSave: [], blocked: [], lastUsed: {}, opened: {}, generator: { options: {}, email: "", domain: "", wordlist: 0 }, watch: emptyWatch(), ssoProviders: {} });
 
 const stamp = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const ids = (v: unknown, max = MAX_IDS): string[] => (Array.isArray(v) ? v.filter((x: unknown): x is string => typeof x === "string").slice(0, max) : []);
@@ -90,6 +92,21 @@ function sanitizeOpened(v: unknown): Record<string, { n: number; at: number }> {
   return newestEntries(out, (x) => x.at);
 }
 
+function sanitizeSsoProviders(v: unknown): Record<string, string> {
+  const rec = asObject(v);
+  if (!rec) return {};
+  const out: Record<string, string> = {};
+  for (const [host, p] of Object.entries(rec).slice(-MAX_NEVER_SAVE)) {
+    if (host.length <= 253 && typeof p === "string" && p.length <= 32) out[host] = p;
+  }
+  return out;
+}
+
+export function ssoProviderFor(priv: PrivateData | undefined, url: string): string | undefined {
+  const host = pageHost(url);
+  return host && priv && Object.hasOwn(priv.ssoProviders, host) ? priv.ssoProviders[host] : undefined;
+}
+
 /** Keeps only well-formed entries: the record is ours, but a damaged one must not break the callers. */
 export function sanitize(v: unknown): PrivateData {
   const d = empty();
@@ -101,6 +118,7 @@ export function sanitize(v: unknown): PrivateData {
   d.lastUsed = sanitizeLastUsed(rec.lastUsed);
   d.opened = sanitizeOpened(rec.opened);
   d.watch = sanitizeWatch(rec.watch);
+  d.ssoProviders = sanitizeSsoProviders(rec.ssoProviders);
   const gen = asObject(rec.generator);
   if (gen) {
     const n = gen.wordlist;

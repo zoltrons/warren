@@ -1,6 +1,7 @@
 // Schema-first typed message bus. Every message crossing a context boundary is defined once and validated on receipt.
 //   popup --Request--> service worker --CoreRequest--> offscreen document
 import { ALIAS_VENDORS } from "./alias.ts";
+import { SSO_PROVIDERS } from "../autofill/sso-detect.ts";
 import { sendControlsSchema, validRecipients } from "./send-access.ts";
 import { AUTO_LOCK_CHOICES, CLEAR_CLIPBOARD_CHOICES, EXPORT_FORMATS, MAX_UPLOAD_BYTES, URI_MATCH_CHOICES } from "./constants.ts";
 import { MAX_BLOCK_PATH, MAX_BUTTONS, MAX_DATA_ATTRS, MAX_FIELDS, MAX_FORM_TEXT, MAX_FORMS, MAX_PAGE_STRING, MAX_USERNAME_CHOICES } from "./page-limits.ts";
@@ -82,6 +83,7 @@ const setSettingsSchema = refine(
     autosubmit: opt(bool),
     inlineMenuCards: opt(bool),
     inlineMenuIdentities: opt(bool),
+    inlineMenuTrigger: opt(literal("focus", "icon")),
     signupUsernames: opt(literal("private", "usual", "off")),
     contextMenu: opt(bool),
     showCardsOnTab: opt(bool),
@@ -168,6 +170,7 @@ const requestSchema = taggedUnion(
     logout: {},
     setSettings: setSettingsSchema,
     setDefaultManager: { enabled: bool },
+    setBasicAuth: { enabled: bool },
     vaultList: { passive: opt(bool) },
     sync: { force: bool },
     getItem: { id: str },
@@ -268,6 +271,7 @@ const coreRequestSchema = taggedUnion(
       ciphers: arr(unknownValue), folders: arr(unknownValue), sends: arr(unknownValue), orgKeys: strRecord,
       collections: arr(unknownValue), orgs: arr(obj({ id: str, name: str })),
       sendControls: opt(sendControlsSchema),
+      equivalentDomains: opt(arr(arr(str))),
     },
     upsertCipher: { cipher: record },
     listVault: {},
@@ -283,6 +287,8 @@ const coreRequestSchema = taggedUnion(
     encryptText: { values: arr(str) },
     decryptText: { values: arr(str) },
     matchUri: { url: str, defaultMatch: num },
+    checkLookalike: { url: str },
+    formExists: { kind: literal("card", "identity"), key: str },
     fillData: { id: str },
     formValues: { id: str },
     customFieldValues: { id: str },
@@ -364,7 +370,7 @@ const fieldDetails = obj({
   label: pageString, labelAria: pageString, labelData: pageString, labelBefore: pageString, labelAfter: pageString,
   blockPath: blockPathField,
 });
-const formDetails = obj({ formId: num, htmlId: pageString, htmlName: pageString, action: pageString, text: opt(capped(MAX_FORM_TEXT)) });
+const formDetails = obj({ formId: num, htmlId: pageString, htmlName: pageString, action: pageString, target: opt(pageString), text: opt(capped(MAX_FORM_TEXT)) });
 const buttonDetails = obj({ fieldId: num, formId: opt(num), text: pageString, isSubmit: opt(bool), isHidden: opt(bool), blockPath: blockPathField });
 const collectedPageDetails = obj({
   origin: capped(MAX_FIELD), forms: bounded(MAX_FORMS, formDetails), fields: bounded(MAX_FIELDS, fieldDetails),
@@ -382,6 +388,12 @@ const pageRequestSchema = taggedUnion(
   {
     inlineFocus: { nonce: secret, details: collectedPageDetails },
     loginSubmitted: { username: field, password: field, usernames: opt(bounded(MAX_USERNAME_CHOICES, capped(MAX_PAGE_STRING))) },
+    cardSubmitted: { cardholderName: capped(128), number: capped(32), expMonth: capped(4), expYear: capped(8), code: capped(8) },
+    identitySubmitted: {
+      firstName: capped(128), lastName: capped(128), email: capped(200), phone: capped(64), company: capped(200),
+      address1: capped(200), address2: capped(200), city: capped(128), state: capped(128), postalCode: capped(32), country: capped(128),
+    },
+    ssoClicked: { provider: literal(...SSO_PROVIDERS) },
     pageLoad: {},
     fieldPicked: { name: capped(MAX_PAGE_STRING), fieldType: capped(32), label: pageString, details: opt(collectedPageDetails) },
     inlineRemote: { op: literal("show", "hide", "focus", "back"), token: opt(capped(32)), rect: opt(obj({ x: num, y: num, w: num, h: num })), height: opt(num) },

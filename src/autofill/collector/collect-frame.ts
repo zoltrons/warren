@@ -235,10 +235,32 @@ function visibleFormText(root: Element, max: number): string | undefined {
   return cap(parts.join(" "), max);
 }
 
+// URL properties read through their prototype getters (named inputs clobber `form.action`), resolved against <base>.
+const urlGetter = (proto: object | undefined, key: string) => (proto ? Object.getOwnPropertyDescriptor(proto, key) : undefined);
+const formActionDesc = urlGetter(typeof HTMLFormElement === "undefined" ? undefined : HTMLFormElement.prototype, "action");
+const buttonActionDesc = urlGetter(typeof HTMLButtonElement === "undefined" ? undefined : HTMLButtonElement.prototype, "formAction");
+const inputActionDesc = urlGetter(typeof HTMLInputElement === "undefined" ? undefined : HTMLInputElement.prototype, "formAction");
+const urlOf = (desc: PropertyDescriptor | undefined, el: Element): string => {
+  const v: unknown = desc?.get ? desc.get.call(el) : "";
+  return typeof v === "string" ? v : "";
+};
+const leavesHost = (u: string) => URL.parse(u)?.hostname !== location.hostname;
+
+/** Where the form really submits: its resolved action, or a submit button's `formaction` that leaves this host. */
+function formTarget(form: HTMLFormElement): string {
+  const own = urlOf(formActionDesc, form);
+  if (leavesHost(own)) return own;
+  for (const b of Element.prototype.querySelectorAll.call(form, "button[formaction],input[formaction]")) {
+    const u = urlOf(b instanceof HTMLButtonElement ? buttonActionDesc : inputActionDesc, b);
+    if (leavesHost(u)) return u;
+  }
+  return own;
+}
+
 function extractForm(form: HTMLFormElement): FormDetails {
   // Named inputs clobber form.id, form.innerText and the like: read attributes via prototypes and visible text via TreeWalker.
   const attr = (name: string) => cap(Element.prototype.getAttribute.call(form, name));
-  return { formId: idOf(form), htmlId: attr("id"), htmlName: attr("name"), action: attr("action"), text: visibleFormText(form, MAX_FORM_TEXT) };
+  return { formId: idOf(form), htmlId: attr("id"), htmlName: attr("name"), action: attr("action"), target: cap(formTarget(form)), text: visibleFormText(form, MAX_FORM_TEXT) };
 }
 
 function extractButton(el: HTMLElement): ButtonDetails {
