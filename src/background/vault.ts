@@ -143,7 +143,12 @@ function sendWaiting(server: unknown[], owner: number, epoch: number, conn: { ba
     // The queue, the account and the token must be one account's: another one's login empties the queue.
     if (!outbox?.length || !account?.userId || owner !== ownerEpoch()) return false;
     assertEpoch(epoch);
-    const r = await replay(outbox, server, (enc) => saveCipher(conn.base, conn.token, { ...enc, encryptedFor: account.userId }));
+    // Checked before every request: a lock or another login meanwhile stops the replay (the rest stays queued).
+    const r = await replay(outbox, server, (enc) => {
+      assertEpoch(epoch);
+      if (owner !== ownerEpoch()) throw new UserError("sessionExpired", msg("errPleaseLogInAgain"));
+      return saveCipher(conn.base, conn.token, { ...enc, encryptedFor: account.userId });
+    });
     if (!r.done.length && !r.refused.length) return false;
     changes++;
     await commit(epoch, (cache) => forgetSent(cache, r, epoch));
@@ -157,19 +162,29 @@ async function forgetSent(cache: VaultCache | undefined, r: Replayed, epoch: num
   const gone = [...r.done, ...r.refused];
   // By id and time: a save made since replaced its entry and still waits.
   await setLocal("outbox", ((await getLocal("outbox")) ?? []).filter((q) => !gone.some((d) => d.id === q.id && d.at === q.at)));
-  // A new item sent: the server's copy takes the place of the made-up id, even if the sync after this fails.
-  if (!cache || !r.created.length) return;
-  const next = { ...cache, ciphers: cache.ciphers.map((c) => r.created.find((x) => x.id === ci(c, "id"))?.saved ?? c) };
+  // A new item sent: the server's copy takes the place of the made-up id, even if the sync after this fails; an open
+  // editor still holding that id finds the new one (sentAs).
+  if (r.created.length) {
+    const ids: [string, string][] = [...Object.entries((await getLocal("outboxIds")) ?? {}), ...r.created.map((x): [string, string] => [x.id, String(ci(x.saved, "id"))])];
+    await setLocal("outboxIds", Object.fromEntries(ids.slice(-50)));
+  }
+  if (!cache || (!r.created.length && !r.refused.length)) return;
+  // A refused save still shows: revision 0 makes the next sync fetch the server's copy even if the one after this fails.
+  const next = { ...cache, ...(r.refused.length ? { revision: 0 } : {}), ciphers: cache.ciphers.map((c) => r.created.find((x) => x.id === ci(c, "id"))?.saved ?? c) };
   await setLocal("vault", next);
   await load(next, epoch).catch(() => undefined);
 }
 
+/** The server's id of an item made offline and sent since (`id` itself otherwise). */
+const sentAs = async (id: string): Promise<string> => (await getLocal("outboxIds"))?.[id] ?? id;
+
 /** A waiting item (outbox.ts) goes to the server first: a change on top of it must not race its own offline save. */
-async function settle(id: string): Promise<void> {
+async function settle(id: string): Promise<string> {
   const waits = async () => (await getLocal("outbox"))?.some((q) => q.id === id) ?? false;
-  if (!(await waits())) return;
+  if (!(await waits())) return sentAs(id);
   await sync(false).catch(() => undefined);
   if (await waits()) throw new UserError("invalid", msg("errItemWaitsForSync"));
+  return sentAs(id);
 }
 
 /** Puts a save the server could not be reached for in the queue, and the item in the vault as it will be. */
@@ -178,6 +193,8 @@ function queueSave(enc: Record<string, unknown>, epoch: number): Promise<void> {
     if (!cache) throw new UserError("invalid", msg("errTheVaultIsLocked"));
     const { outbox, entry } = enqueue((await getLocal("outbox")) ?? [], enc, Date.now());
     const ciphers = withOutbox(cache.ciphers, [entry]);
+    // After the read: a logout meanwhile removed both, and they must stay removed.
+    assertEpoch(epoch);
     await chrome.storage.local.set({ vault: { ...cache, ciphers }, outbox });
     // Queued is saved: a lock now must not read as a failure (a retry would queue a new item twice). Unlock reloads.
     await coreCall({ op: "upsertCipher", cipher: localCopy(entry, cache.ciphers.find((c) => ci(c, "id") === entry.id)) }, () => assertEpoch(epoch)).catch(() => undefined);
@@ -218,10 +235,11 @@ export async function list(): Promise<VaultList> {
   return { ...l, syncedAt: await getLocal("syncedAt"), opened: await readPrivate().then((d) => d.opened, () => ({})) };
 }
 
-/** A change to an item on the server: its own waiting offline save goes first, then the re-prompt check. */
-async function requireWritable(id: string, permission?: "canDelete" | "canRestore"): Promise<void> {
-  await settle(id);
+/** A change to an item on the server: its own waiting offline save goes first, then the re-prompt check. The id to use. */
+async function requireWritable(given: string, permission?: "canDelete" | "canRestore"): Promise<string> {
+  const id = await settle(given);
   await requireReprompt(id, permission);
+  return id;
 }
 
 async function requireReprompt(id: string, permission?: "canDelete" | "canRestore"): Promise<void> {
@@ -239,24 +257,26 @@ export async function readItemSecret(op: "getCipher" | "totp", id: string): Prom
   return coreCall({ op, id }, () => assertEpoch(epoch));
 }
 
-export async function save(item: Record<string, unknown>, collectionIds?: string[]): Promise<VaultList> {
-  const [epoch, existingId] = [lockEpoch(), ci(item, "id")];
-  if (typeof existingId === "string" && existingId) await requireReprompt(existingId);
+export async function save(edited: Record<string, unknown>, collectionIds?: string[]): Promise<VaultList> {
+  const [epoch, given] = [lockEpoch(), ci(edited, "id")];
+  const existingId = typeof given === "string" && given ? await sentAs(given) : undefined;
+  if (existingId) await requireReprompt(existingId);
+  const item = existingId ? { ...edited, id: existingId } : edited;
   return saveEncrypted(await coreCall<Record<string, unknown>>({ op: "prepareSave", item }), () => assertEpoch(epoch), collectionIds);
 }
 
-export async function moveToOrg(id: string, organizationId: string, collectionIds: string[]): Promise<VaultList> {
+export async function moveToOrg(given: string, organizationId: string, collectionIds: string[]): Promise<VaultList> {
   const epoch = lockEpoch();
-  await requireWritable(id);
+  const id = await requireWritable(given);
   const account = await getLocal("account");
   if (!account?.userId) throw new UserError("sessionExpired", msg("errPleaseLogInAgain"));
   const enc = await coreCall<Record<string, unknown>>({ op: "prepareShare", id, organizationId }, () => assertEpoch(epoch));
   return thenSync((b, t) => shareCipher(b, t, id, { ...enc, encryptedFor: account.userId }, collectionIds), epoch);
 }
 
-export async function setCollections(id: string, collectionIds: string[]): Promise<VaultList> {
+export async function setCollections(given: string, collectionIds: string[]): Promise<VaultList> {
   const epoch = lockEpoch();
-  await requireWritable(id);
+  const id = await requireWritable(given);
   const { base, token } = await auth();
   assertEpoch(epoch);
   const unavailable = await setCipherCollections(base, token, id, collectionIds);
@@ -336,17 +356,17 @@ async function thenSync(change: (base: string, token: string) => Promise<void>, 
   return list();
 }
 
-async function changeTrash(id: string, change: typeof trashCipher, permission: "canDelete" | "canRestore") {
+async function changeTrash(given: string, change: typeof trashCipher, permission: "canDelete" | "canRestore") {
   const epoch = lockEpoch();
-  await requireWritable(id, permission);
+  const id = await requireWritable(given, permission);
   return thenSync((b, t) => change(b, t, id), epoch);
 }
 export const trash = (id: string) => changeTrash(id, trashCipher, "canDelete");
 export const restore = (id: string) => changeTrash(id, restoreCipher, "canRestore");
 export const purge = (id: string) => changeTrash(id, purgeCipher, "canDelete");
-export async function archive(id: string, archived: boolean): Promise<VaultList> {
+export async function archive(given: string, archived: boolean): Promise<VaultList> {
   const epoch = lockEpoch();
-  await requireWritable(id);
+  const id = await requireWritable(given);
   return thenSync((b, t) => archiveCipher(b, t, id, archived), epoch);
 }
 export const deleteFolder = (id: string) => thenSync((b, t) => apiDeleteFolder(b, t, id));
@@ -383,9 +403,9 @@ export async function downloadAttachment(cipherId: string, attachmentId: string)
   );
 }
 
-export async function addAttachment(cipherId: string, file: { name: string; data: string }): Promise<VaultList> {
+export async function addAttachment(given: string, file: { name: string; data: string }): Promise<VaultList> {
   const epoch = lockEpoch();
-  await requireWritable(cipherId);
+  const cipherId = await requireWritable(given);
   const enc = await coreCall<{ key: string; fileName: string; data: string }>(
     { op: "encryptAttachment", cipherId, fileName: file.name, data: file.data },
     () => assertEpoch(epoch),
@@ -393,9 +413,9 @@ export async function addAttachment(cipherId: string, file: { name: string; data
   return thenSync((b, t) => apiAddAttachment(b, t, cipherId, { key: enc.key, fileName: enc.fileName }, Uint8Array.fromBase64(enc.data)), epoch);
 }
 
-export async function deleteAttachment(cipherId: string, attachmentId: string): Promise<VaultList> {
+export async function deleteAttachment(given: string, attachmentId: string): Promise<VaultList> {
   const epoch = lockEpoch();
-  await requireWritable(cipherId);
+  const cipherId = await requireWritable(given);
   return thenSync((b, t) => apiDeleteAttachment(b, t, cipherId, attachmentId), epoch);
 }
 

@@ -312,7 +312,7 @@ async function storeSsoAccount(base: string, t: TokenResponse, owner: number): P
   const mine = newOwner();
   await lockNow();
   assertOwner(mine);
-  await removeLocal("vault", "outbox", "syncedAt", "orgPolicy");
+  await removeLocal("vault", "outbox", "outboxIds", "syncedAt", "orgPolicy");
   assertOwner(mine);
   await setLocal("account", { email, userId: jwtSubject(t.access_token), kdf, protectedUserKey: t.Key, encryptedPrivateKey: accountKeysOf(t) });
   await storeRefreshToken(tokens.refreshToken, mine);

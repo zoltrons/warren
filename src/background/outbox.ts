@@ -64,8 +64,11 @@ const landed = (q: QueuedSave, server: readonly unknown[]): boolean => {
   return typeof name === "string" && server.some((c) => ci(c, "name") === name);
 };
 
-/** No answer, or a server error: try again at the next sync. */
-const offline = (e: unknown): boolean => unreachable(e) || (e instanceof ApiError && e.status >= 500);
+/**
+ * Try again at the next sync: no answer, a server error, an expired token or a rate limit, and anything that is not
+ * the server's answer at all (a lock meanwhile). Only a server's refusal drops a save.
+ */
+const offline = (e: unknown): boolean => !(e instanceof ApiError) || unreachable(e) || e.status >= 500 || [401, 408, 429].includes(e.status);
 
 /** The server changed or deleted the item since: Vaultwarden's "out of date" and "doesn't exist" refusals. */
 const conflict = (e: unknown): boolean => e instanceof ApiError && (e.status === 404 || (e.status === 400 && /out of date|doesn't exist|does not exist/i.test(e.message)));
@@ -79,7 +82,8 @@ const asNew = (q: QueuedSave): Record<string, unknown> => {
 /** What to send: an earlier save that reached the server after all (its name is there) is edited, never made twice. */
 function requestFor(q: QueuedSave, server: readonly unknown[]): Record<string, unknown> {
   const earlier = q.names?.length ? server.find((c) => q.names?.includes(String(ci(c, "name")))) : undefined;
-  if (earlier) return { ...asNew(q), id: ci(earlier, "id"), lastKnownRevisionDate: ci(earlier, "revisionDate") ?? null };
+  // Its name is still ours, so no device saved the item since; an archive does not re-encrypt it, so keep that state.
+  if (earlier) return { ...asNew(q), id: ci(earlier, "id"), lastKnownRevisionDate: ci(earlier, "revisionDate") ?? null, archivedDate: ci(earlier, "archivedDate") ?? null };
   return q.create ? asNew(q) : q.enc;
 }
 

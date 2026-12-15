@@ -70,16 +70,26 @@ test("replay: an earlier attempt that landed is edited, not made twice; refusals
   const create: QueuedSave = { id: "tmp", create: true, enc: { id: "tmp", name: "2.second" }, at: 1, names: ["2.first"] };
   const refused: QueuedSave = { id: "x", create: false, enc: { id: "x", name: "2.bad", lastKnownRevisionDate: "r" }, at: 2 };
   const later: QueuedSave = { id: "y", create: false, enc: { id: "y", name: "2.later", lastKnownRevisionDate: "r" }, at: 3 };
-  const r = await replay([create, refused, later], [{ id: "srv-1", name: "2.first", revisionDate: "r5" }], (enc) => {
+  const r = await replay([create, refused, later], [{ id: "srv-1", name: "2.first", revisionDate: "r5", archivedDate: "a1" }], (enc) => {
     sent.push(enc);
     if (enc.name === "2.bad") return Promise.reject(new ApiError(400, null, "invalid"));
     if (enc.name === "2.later") return Promise.reject(new ApiError(500, null, "boom"));
     return Promise.resolve({ ...enc });
   });
-  assert.deepEqual(sent[0], { id: "srv-1", name: "2.second", lastKnownRevisionDate: "r5" });
+  // Archived on another device meanwhile (that does not re-encrypt the name): the edit keeps it archived.
+  assert.deepEqual(sent[0], { id: "srv-1", name: "2.second", lastKnownRevisionDate: "r5", archivedDate: "a1" });
   assert.deepEqual(r.done.map((q) => q.id), ["tmp"]);
   assert.deepEqual(r.created.map((c) => [c.id, c.saved.id]), [["tmp", "srv-1"]]);
   assert.deepEqual(r.refused.map((q) => q.id), ["x"]);
   // A server error is not a refusal: "y" waits for the next sync.
   assert.equal(sent.length, 3);
 });
+
+test("replay: an expired token, a rate limit or a lock meanwhile keeps the save queued; only a server refusal drops it", async () => {
+  const q = (id: string): QueuedSave => ({ id, create: false, enc: { id, name: `2.${id}`, lastKnownRevisionDate: "r" }, at: 1 });
+  for (const e of [new ApiError(401, null, "expired"), new ApiError(429, null, "slow down"), new Error("The vault was locked meanwhile")]) {
+    const r = await replay([q("a"), q("b")], [], () => Promise.reject(e));
+    assert.deepEqual([r.done.length, r.refused.length], [0, 0], e.message);
+  }
+});
+

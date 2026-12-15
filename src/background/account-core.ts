@@ -159,7 +159,7 @@ export async function completeLogin(ctx: LoginContext, t: TokenResponse): Promis
   const owner = await checkEpoch(ctx.epoch, async () => {
     // Another account from here: a refresh, a sync or a hub begun for the one before must not write over this one.
     const mine = newOwner();
-    await removeLocal("vault", "outbox", "syncedAt", "orgPolicy"); // never show a previous account's cache
+    await removeLocal("vault", "outbox", "outboxIds", "syncedAt", "orgPolicy"); // never show a previous account's cache
     return mine;
   });
   await checkEpoch(ctx.epoch, () => setLocal("account", account));
@@ -333,7 +333,7 @@ export async function logout(): Promise<void> {
   newOwner();
   stopPush();
   await lockNow();
-  await removeLocal("account", "vault", "outbox", "syncedAt", "orgPolicy", "genHistory", "aliasSettings", "biometric", "private", "wordlist");
+  await removeLocal("account", "vault", "outbox", "outboxIds", "syncedAt", "orgPolicy", "genHistory", "aliasSettings", "biometric", "private", "wordlist");
   await chrome.storage.local.remove("lastUsed"); // clear-text stamps of older builds
   await clearPendingSaves(true);
   // An SSO login still waiting for its callback ends here too: a late one must not log an account back in.
