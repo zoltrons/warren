@@ -3331,6 +3331,14 @@
       }
     }
   },
+  "barReusedShort": {
+    "message": "Same as on $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
   "barReusedPassword": {
     "message": "This is the password of \"$P1$\" for $P2$. If this page is not $P2$, someone may be trying to steal it: change it on $P2$ now.",
     "placeholders": {

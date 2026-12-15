@@ -3330,6 +3330,14 @@
       }
     }
   },
+  "barReusedShort": {
+    "message": "$P1$ ile aynı",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
   "barReusedPassword": {
     "message": "Bu, $P2$ için \"$P1$\" öğesinin parolası. Bu sayfa $P2$ değilse biri onu çalmaya çalışıyor olabilir: hemen $P2$ üzerinde değiştirin.",
     "placeholders": {

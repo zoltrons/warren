@@ -77,6 +77,16 @@ function accountRow(d: LoginBar): HTMLElement | null {
   return d.username ? h("div", { class: "row" }, h("span", { class: "label" }, t("username")), h("span", { class: "value ellipsis" }, d.username)) : null;
 }
 
+/**
+ * The masked password, or one line naming the other site's login that holds it. One line either way: the frame's
+ * height reaches the page (fit), and it must not tell the page whether a typed password is in the vault.
+ */
+function passwordValue(d: { reusedFrom?: { name: string; site: string } }) {
+  if (!d.reusedFrom) return h("span", { class: "value", "aria-hidden": "true" }, "••••••••");
+  const full = t("barReusedPassword", d.reusedFrom.name, d.reusedFrom.site);
+  return h("span", { class: "value ellipsis reused", role: "alert", title: full, "aria-label": full }, icon("error"), " ", t("barReusedShort", d.reusedFrom.site));
+}
+
 void ask<BarInfo | null>({ type: "barInfo", token }).then((r) => {
   if (!r.ok || !r.data) return;
   const d = r.data;
@@ -106,8 +116,7 @@ void ask<BarInfo | null>({ type: "barInfo", token }).then((r) => {
       { class: "bar" },
       barHeader(barTitle(d), d.host),
       // What is saved, as in Chrome's bubble: the username and a masked password (its value stays in the worker).
-      h("div", { class: "group" }, accountRow(d), h("div", { class: "row" }, h("span", { class: "label" }, t("password")), h("span", { class: "value", "aria-hidden": "true" }, "••••••••"))),
-      d.reusedFrom ? h("p", { class: "error", role: "alert" }, icon("error"), t("barReusedPassword", d.reusedFrom.name, d.reusedFrom.site)) : null,
+      h("div", { class: "group" }, accountRow(d), h("div", { class: "row" }, h("span", { class: "label" }, t("password")), passwordValue(d))),
       h(
         "div",
         { class: "actions row-actions" },

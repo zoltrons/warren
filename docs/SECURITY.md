@@ -513,7 +513,9 @@ short on purpose. Either way the reason is given here or in Known gaps.
   before a site whose registrable name is confusable with a vault site (the worker's `checkLookalike`, the popup's
   check). A typed password that a login for another site holds makes the worker name that login and its site to the
   save bar (`passwordOwners`, `src/offscreen/vault-check.ts`): the bar frame gets a name and a domain, as it already
-  gets the choices of an update, never a password. Maps
+  gets the choices of an update, never a password. The bar shows it on the masked password's own line (one line,
+  ellipsized), because the frame's height reaches the page: a taller bar would tell a page that submits guessed
+  passwords which one the vault holds. Maps
   links go to OpenStreetMap only when the user opens them.
 - **In-app notices hold no decrypted vault data.** The bell's notices (`src/background/notices.ts`) live in
   `storage.session` (memory only, `TRUSTED_CONTEXTS`) and go at logout. They name items by id and sites by the
