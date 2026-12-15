@@ -296,15 +296,6 @@ export async function scanQr(file: File): Promise<string | undefined> {
 }
 
 /** Swap `list[i]` with its neighbour, for the editor's move up / down buttons. */
-export function moveItem(list: unknown[], i: number, by: -1 | 1) {
-  const j = i + by;
-  const a = list[i];
-  const b = list[j];
-  if (j < 0 || j >= list.length || a === undefined || b === undefined) return;
-  list[i] = b;
-  list[j] = a;
-}
-
 /** The card being dragged, by the list it belongs to: a drop on a card of another list does nothing. */
 let dragging: { list: unknown[]; from: number } | undefined;
 
@@ -346,34 +337,33 @@ export const dropTarget = (ctx: Ctx, list: unknown[], i: number, reset?: () => v
 
 export const moveButtons = (ctx: Ctx, list: unknown[], i: number, reset?: () => void): Child[] => [
   list.length > 1 ? dragGrip(list, i) : null,
-  i > 0 ? iconButton("arrowUp", t("moveUp"), () => (moveItem(list, i, -1), reset?.(), ctx.rerender()), { class: "icon-btn sm up" }) : null,
-  i < list.length - 1 ? iconButton("arrowUp", t("moveDown"), () => (moveItem(list, i, 1), reset?.(), ctx.rerender()), { class: "icon-btn sm down" }) : null,
+  i > 0 ? iconButton("arrowUp", t("moveUp"), () => (moveTo(list, i, i - 1), reset?.(), ctx.rerender()), { class: "icon-btn sm up" }) : null,
+  i < list.length - 1 ? iconButton("arrowUp", t("moveDown"), () => (moveTo(list, i, i + 1), reset?.(), ctx.rerender()), { class: "icon-btn sm down" }) : null,
 ];
 
 /**
- * The login's passkey, with Remove: the draft drops it and the save takes it off the item (Cancel keeps it). The popup
- * never holds the private key (invariant 11), so there is nothing else to clear here.
+ * The login's passkeys, each with Remove: the draft drops that one and the save takes it off the item (Cancel keeps
+ * it). The popup never holds the private keys (invariant 11), so there is nothing else to clear here.
  */
 export function passkeyEditor(ctx: Ctx, d: EditDraft): Child[] {
   const login = obj(d.base.login);
   const creds = Array.isArray(login?.fido2Credentials) ? login.fido2Credentials.filter(isRecord) : [];
-  const first = creds[0];
-  if (d.type !== 1 || !login || !first) return [];
-  const created = str(first.creationDate);
-  const site = str(first.rpId);
-  const remove = (e: Event) => leave(rowOf(e, ".field-card"), () => ((d.base = { ...d.base, login: { ...login, fido2Credentials: [] } }), ctx.rerender()));
-  return [
-    sectionTitle(t("passkey")),
-    h(
+  if (d.type !== 1 || !login || !creds.length) return [];
+  const card = (cred: Json, i: number) => {
+    const created = str(cred.creationDate);
+    const rest = creds.filter((_, j) => j !== i);
+    const remove = (e: Event) => leave(rowOf(e, ".field-card"), () => ((d.base = { ...d.base, login: { ...login, fido2Credentials: rest } }), ctx.rerender()));
+    return h(
       "div",
       { class: "field-card", "data-row": "passkey" },
       h(
         "div",
         { class: "field-card-top" },
         icon("key"),
-        h("span", { class: "name" }, [site, created ? t("passkeyCreatedOn", when(created)) : ""].filter(Boolean).join(" · ")),
+        h("span", { class: "name" }, [str(cred.rpId), str(cred.userName), created ? t("passkeyCreatedOn", when(created)) : ""].filter(Boolean).join(" · ")),
         iconButton("trash", t("removePasskey"), remove, { class: "icon-btn sm" }),
       ),
-    ),
-  ];
+    );
+  };
+  return [sectionTitle(t("passkey")), ...creds.map(card)];
 }
