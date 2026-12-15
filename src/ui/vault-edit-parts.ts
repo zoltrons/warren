@@ -295,7 +295,6 @@ export async function scanQr(file: File): Promise<string | undefined> {
   return (await new Reader({ formats: ["qr_code"] }).detect(await createImageBitmap(file)))[0]?.rawValue;
 }
 
-/** Swap `list[i]` with its neighbour, for the editor's move up / down buttons. */
 /** The card being dragged, by the list it belongs to: a drop on a card of another list does nothing. */
 let dragging: { list: unknown[]; from: number } | undefined;
 
@@ -305,14 +304,18 @@ let dragging: { list: unknown[]; from: number } | undefined;
  */
 function dragGrip(list: unknown[], i: number): HTMLElement {
   const grip = h("span", { class: "drag-grip", "aria-hidden": "true", title: t("dragToReorder") }, icon("grip"));
+  let held: AbortController | undefined;
   grip.addEventListener("pointerdown", () => {
     const card = grip.closest<HTMLElement>(".field-card");
     if (!card) return;
+    held?.abort();
+    const { signal } = (held = new AbortController());
     card.draggable = true;
-    const stop = () => ((card.draggable = false), card.classList.remove("dragging"));
-    grip.addEventListener("pointerup", stop, { once: true });
-    card.addEventListener("dragstart", (e) => ((dragging = { list, from: i }), e.dataTransfer?.setData("text/plain", ""), card.classList.add("dragging")), { once: true });
-    card.addEventListener("dragend", () => ((dragging = undefined), stop()), { once: true });
+    // A click with no drag ends here too: a later text drag inside the card must not move it.
+    const stop = () => ((card.draggable = false), card.classList.remove("dragging"), held?.abort());
+    grip.addEventListener("pointerup", stop, { signal });
+    card.addEventListener("dragstart", (e) => ((dragging = { list, from: i }), e.dataTransfer?.setData("text/plain", ""), card.classList.add("dragging")), { signal });
+    card.addEventListener("dragend", () => ((dragging = undefined), stop()), { signal });
   });
   return grip;
 }
