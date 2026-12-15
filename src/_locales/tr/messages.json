@@ -3230,5 +3230,32 @@
   },
   "emConfirmAction": {
     "message": "Onaylamak için tekrar dokun"
+  },
+  "reportScore": {
+    "message": "Güvenlik puanı"
+  },
+  "scorePoor": {
+    "message": "Zayıf"
+  },
+  "scoreFair": {
+    "message": "Orta"
+  },
+  "scoreGood": {
+    "message": "İyi"
+  },
+  "scoreExcellent": {
+    "message": "Mükemmel"
+  },
+  "reportScoreHint": {
+    "message": "Tam puan için aşağıdan açığa çıkmış parolaları kontrol edin."
+  },
+  "reportBreachedSites": {
+    "message": "Parola belirlendikten sonra ihlal edilen siteler"
+  },
+  "reportSitesNote": {
+    "message": "İhlal listesi Have I Been Pwned'den gelir ve bu cihazda kontrol edilir; kasanızla ilgili hiçbir şey gönderilmez. Bu parolaları değiştirin. Kaynak:"
+  },
+  "reportSitesFailed": {
+    "message": "İhlal edilen siteler listesi indirilemedi."
   }
 }

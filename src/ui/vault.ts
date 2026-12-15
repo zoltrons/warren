@@ -8,7 +8,8 @@ import { itemView, largeTypeView, qrView, repromptView } from "./vault-item.ts";
 import { listView } from "./vault-list.ts";
 import { noticesView } from "./notices.ts";
 import { closeMenu, type Ctx, type EditDraft, loadList, setCurrentCtx, st } from "./vault-shared.ts";
-import { foldersView, orgView, reportView } from "./vault-tools.ts";
+import { foldersView, orgView } from "./vault-tools.ts";
+import { reportView } from "./vault-report.ts";
 
 function editScreen(ctx: Ctx, d: EditDraft, isNew: boolean): HTMLElement {
   if (st.picking) {

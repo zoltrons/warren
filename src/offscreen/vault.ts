@@ -21,7 +21,7 @@ export {
   getSend, listSends, prepareImport, prepareSend, removeSend, sendEdit, upsertSend, withAuthType,
 } from "./io.ts";
 export { passkeyAssert, passkeyCandidates, passkeyCreate, passkeyDetails } from "./passkeys.ts";
-export { checkLookalike, formExists } from "./vault-check.ts";
+export { breachedSites, checkLookalike, formExists } from "./vault-check.ts";
 
 export const loaded = (): boolean => store.ciphers !== undefined;
 

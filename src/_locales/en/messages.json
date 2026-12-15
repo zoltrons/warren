@@ -3231,5 +3231,32 @@
   },
   "emConfirmAction": {
     "message": "Tap again to confirm"
+  },
+  "reportScore": {
+    "message": "Security score"
+  },
+  "scorePoor": {
+    "message": "Poor"
+  },
+  "scoreFair": {
+    "message": "Fair"
+  },
+  "scoreGood": {
+    "message": "Good"
+  },
+  "scoreExcellent": {
+    "message": "Excellent"
+  },
+  "reportScoreHint": {
+    "message": "Check for exposed passwords below for the full score."
+  },
+  "reportBreachedSites": {
+    "message": "Sites breached after the password was set"
+  },
+  "reportSitesNote": {
+    "message": "The list of breaches comes from Have I Been Pwned and is checked on this device; nothing about your vault is sent. Change these passwords. Source:"
+  },
+  "reportSitesFailed": {
+    "message": "The list of breached sites could not be downloaded."
   }
 }

@@ -61,6 +61,7 @@ const ops: HandlerMap = {
   cipherSummary: ({ id }) => vault.cipherSummary(id),
   securityReport: () => loadCommonWords().then(vault.securityReport),
   exposedRange: ({ prefix, body }) => vault.exposedFromRange(prefix, body),
+  breachedSites: ({ breaches }) => vault.breachedSites(breaches),
   prepareSave: ({ item }) => vault.prepareSave(item),
   prepareShare: ({ id, organizationId }) => vault.prepareShare(id, organizationId),
   preparePassword: ({ id, password, revisionDate, username }) => vault.preparePassword(id, password, revisionDate, username),

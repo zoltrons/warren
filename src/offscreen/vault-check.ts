@@ -1,6 +1,8 @@
 // Read-only vault checks run in the offscreen worker: lookalike domain check and card/identity duplicate check.
 import { parseUri, type Psl } from "../autofill/match.ts";
+import { onDomain, type SiteBreach } from "../shared/breach-catalog.ts";
 import { cardDedupKey, identityDedupKey } from "../shared/card.ts";
+import type { BreachedSite } from "../shared/types.ts";
 import { findLookalike, type LookalikeWarning } from "../shared/lookalike.ts";
 import { asObject as o, asString as s } from "../shared/validate.ts";
 import { getPsl, type Json, jsonList, store } from "./store-state.ts";
@@ -43,4 +45,21 @@ export async function checkLookalike(url: string): Promise<LookalikeWarning | nu
   const p = await getPsl();
   store.savedBases ??= collectSavedBases(p);
   return findLookalike(page.hostname, [...store.savedBases], p) ?? null;
+}
+
+/**
+ * Logins on a breached site whose password was last changed in the vault (or the item created) before the breach.
+ * The newest breach per login is reported.
+ */
+export function breachedSites(breaches: readonly SiteBreach[]): BreachedSite[] {
+  const out: BreachedSite[] = [];
+  for (const c of store.ciphers?.values() ?? []) {
+    const login = o(c.login);
+    if (c.failed || Number(c.type) !== 1 || !s(login?.password)) continue;
+    const changed = (s(login?.passwordRevisionDate) || s(c.creationDate)).slice(0, 10);
+    const hosts = jsonList(login?.uris).map((u) => parseUri(s(u.uri))?.hostname ?? "").filter(Boolean);
+    const hit = breaches.filter((b) => changed && changed < b.date && hosts.some((h) => onDomain(h, b.domain))).toSorted((a, b) => b.date.localeCompare(a.date))[0];
+    if (hit) out.push({ id: s(c.id), title: hit.title, date: hit.date });
+  }
+  return out;
 }

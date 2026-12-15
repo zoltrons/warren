@@ -9,11 +9,13 @@ import {
   arr, bool, bounded, capped, type Infer, literal, num, obj, opt, record, refine, str, strRecord, taggedUnion, u32,
   unknownValue, type Validator, ValidationError,
 } from "./validate.ts";
+import { MAX_BREACHES } from "./breach-catalog.ts";
 export * from "./types.ts";
 
 // ---------- shared bounded primitives ----------
 
 const MAX_FIELD = 8192;
+const siteBreaches = bounded(MAX_BREACHES, obj({ domain: capped(253), title: capped(200), date: capped(10) }));
 const MAX_IMPORT_CHARS = 16 * 1024 * 1024;
 const MAX_RANGE_CHARS = 512 * 1024;
 const field = capped(MAX_FIELD);
@@ -187,6 +189,7 @@ const requestSchema = taggedUnion(
     unarchiveItem: { id: str },
     securityReport: {},
     exposedRange: { prefix: hibpPrefix, body: capped(MAX_RANGE_CHARS) },
+    breachedSites: { breaches: siteBreaches },
     breachEmails: { emails: bounded(200, capped(254)) },
     purgeItem: { id: str },
     downloadAttachment: { cipherId: str, attachmentId: str },
@@ -279,6 +282,7 @@ const coreRequestSchema = taggedUnion(
     cipherSummary: { id: str },
     securityReport: {},
     exposedRange: { prefix: hibpPrefix, body: capped(MAX_RANGE_CHARS) },
+    breachedSites: { breaches: siteBreaches },
     prepareSave: { item: record },
     prepareShare: { id: str, organizationId: str },
     preparePassword: { id: str, password: str, revisionDate: opt(num), username: opt(str) },

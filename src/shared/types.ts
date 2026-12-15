@@ -97,6 +97,8 @@ export interface PageMatches {
 export interface Folder { id: string; name: string; }
 export interface Collection extends Folder { organizationId: string; readOnly: boolean; myItems?: true; }
 export interface BreachResults { unconfigured?: true; stopped?: true; results: { email: string; names: string[] }[]; }
+/** A login whose site had a breach with passwords after its password was last changed in the vault. */
+export interface BreachedSite { id: string; title: string; date: string }
 export interface SecurityReport { reused: string[]; weak: string[]; insecure: string[]; noTotp: string[]; prefixes: string[]; }
 export interface VaultList {
   items: VaultItem[]; folders: Folder[]; trash: VaultItem[]; archive: VaultItem[];

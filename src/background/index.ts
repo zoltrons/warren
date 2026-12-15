@@ -18,10 +18,7 @@ import {
 } from "./account.ts";
 import { replyToRequest, requestMode, toError } from "./reply.ts";
 import { msg } from "./errors.ts";
-import {
-  emergencyAction, emergencyConfirm, emergencyFingerprint, emergencyInvite,
-  emergencyItem, emergencyList, emergencyTakeover, emergencyView,
-} from "./emergency.ts";
+import { emergencyAction, emergencyConfirm, emergencyFingerprint, emergencyInvite, emergencyItem, emergencyList, emergencyTakeover, emergencyView } from "./emergency.ts";
 import { clearLoginNote, ensurePush, LOGIN_REQUEST_NOTE, PUSH_ALARM, setPushQueue, syncIfStale } from "./push.ts";
 import { repromptGranted } from "./reprompt.ts";
 import { coreAlive, coreCall } from "./core.ts";
@@ -248,6 +245,7 @@ const routes: { [K in Request["type"]]: (req: Extract<Request, { type: K }>) => 
   securityReport: withUnlocked(() => coreCall({ op: "securityReport" })),
   breachEmails: withUnlocked((r) => breachEmails(r.emails)),
   exposedRange: withUnlocked((r) => coreCall({ op: "exposedRange", prefix: r.prefix, body: r.body })),
+  breachedSites: withUnlocked((r) => coreCall({ op: "breachedSites", breaches: r.breaches })),
   downloadAttachment: withUnlocked((r) => downloadAttachment(r.cipherId, r.attachmentId)),
   addAttachment: withUnlocked((r) => addAttachment(r.cipherId, r.file)),
   deleteAttachment: withUnlocked((r) => deleteAttachment(r.cipherId, r.attachmentId)),

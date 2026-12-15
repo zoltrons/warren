@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { MATCH } from "../autofill/match.ts";
 import { invalidateCaches, store } from "./store-state.ts";
-import { checkLookalike, formExists } from "./vault-check.ts";
+import { breachedSites, checkLookalike, formExists } from "./vault-check.ts";
 
 const pslJson = readFileSync(new URL("../../dist/psl.json", import.meta.url), "utf8");
 
@@ -43,4 +43,21 @@ test("checkLookalike flags confusables and punycode without overwriting a non-Do
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test("breachedSites lists logins whose password predates a breach of their site, newest breach first", () => {
+  const login = (id: string, uri: string, changed: string, extra: object = {}) =>
+    [id, { id, type: 1, creationDate: "2010-01-01T00:00:00Z", login: { password: "pw", passwordRevisionDate: changed, uris: [{ uri }] }, ...extra }] as const;
+  store.ciphers = new Map([
+    login("old", "https://account.adobe.com/login", "2012-05-01T00:00:00Z"),
+    login("changed", "https://adobe.com", "2014-01-01T00:00:00Z"),
+    login("other", "https://notadobe.com", "2012-05-01T00:00:00Z"),
+    login("failed", "https://adobe.com", "2012-05-01T00:00:00Z", { failed: true }),
+    ["nopass", { id: "nopass", type: 1, creationDate: "2010-01-01T00:00:00Z", login: { uris: [{ uri: "https://adobe.com" }] } }],
+  ]);
+  const breaches = [
+    { domain: "adobe.com", title: "Adobe", date: "2013-10-04" },
+    { domain: "adobe.com", title: "Adobe 2", date: "2012-01-01" },
+  ];
+  assert.deepEqual(breachedSites(breaches), [{ id: "old", title: "Adobe", date: "2013-10-04" }]);
 });
