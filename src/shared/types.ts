@@ -5,7 +5,8 @@ import type { LookalikeWarning } from "./lookalike.ts";
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 export type SignupUsernames = "private" | "usual" | "off";
 export type InlineMenuTrigger = "focus" | "icon";
-export type FieldKind = "login" | "card" | "identity";
+/** `document`: bank account, driver's license, passport and SSH public key fields. */
+export type FieldKind = "login" | "card" | "identity" | "document";
 export type Phase = "setup" | "loggedOut" | "twoFactor" | "deviceLogin" | "locked" | "unlocked";
 
 export interface LoginRequest { id: string; fingerprint: string; device: string; ip: string; createdAt: number; }

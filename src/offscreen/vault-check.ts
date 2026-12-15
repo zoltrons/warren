@@ -63,3 +63,38 @@ export function breachedSites(breaches: readonly SiteBreach[]): BreachedSite[] {
   }
   return out;
 }
+
+const personKeys = (given: string, middle: string, family: string, dob: string): Record<string, string> => ({
+  name: [given, middle, family].filter(Boolean).join(" "), "given-name": given, "additional-name": middle, "family-name": family,
+  bday: dob, "doc-dob": dob,
+});
+
+const issued = (d: Json): Record<string, string> => ({
+  "doc-issuing-country": s(d.issuingCountry), "doc-issuing-authority": s(d.issuingAuthority), "doc-issue-date": s(d.issueDate), "doc-expiry": s(d.expirationDate),
+});
+
+/** Form values of a bank account (6), driver's license (7), passport (8) or SSH key (5, the public key only). */
+export function documentFormValues(type: number, c: Json): Record<string, string> | undefined {
+  if (type === 5) return { "doc-ssh-public": s(o(c.sshKey)?.publicKey) };
+  if (type === 6) {
+    const b = o(c.bankAccount) ?? {};
+    return {
+      "doc-bank-name": s(b.bankName), "doc-account-holder": s(b.nameOnAccount), "doc-account-number": s(b.accountNumber),
+      "doc-routing": s(b.routingNumber), "doc-branch": s(b.branchNumber), "doc-swift": s(b.swiftCode), "doc-iban": s(b.iban),
+    };
+  }
+  if (type === 7) {
+    const d = o(c.driversLicense) ?? {};
+    return {
+      ...personKeys(s(d.firstName), s(d.middleName), s(d.lastName), s(d.dateOfBirth)), ...issued(d),
+      "doc-license-number": s(d.licenseNumber), "doc-issuing-state": s(d.issuingState), "doc-license-class": s(d.licenseClass),
+    };
+  }
+  if (type !== 8) return undefined;
+  const d = o(c.passport) ?? {};
+  return {
+    ...personKeys(s(d.givenName), "", s(d.surname), s(d.dateOfBirth)), ...issued(d),
+    "doc-passport-number": s(d.passportNumber), "doc-national-id": s(d.nationalIdentificationNumber),
+    "doc-nationality": s(d.nationality), "doc-birth-place": s(d.birthPlace),
+  };
+}

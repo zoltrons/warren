@@ -56,6 +56,8 @@ export const RE = {
   loginStep: /log.?in|log.?on|sign.?in|continue|next|giri[sş]|devam|ileri|anmeld|einlogg|weiter|connexion|suivant|iniciar|siguiente|entrar|войти|далее|登录|ログイン/,
   changeEmail: /change.?e-?mail|new.?e-?mail|update.?e-?mail/,
   sshKey: /ssh.?key|public.?key/,
+  // Fields only a bank account, a driver's license, a passport or an SSH key fills: the inline menu offers those there.
+  menuDocument: /iban|swift|routing.?(num|no)|sort.?code|account.?(num|no)|hesap.?no|kontonummer|passport|pasaport|reisepass|passeport|pasaporte|licen[cs]e.?(num|no)|driver.?s?.?licen|ehliyet|f[uü]hrerschein|permis.?de.?conduire|ssh.?key|public.?key/,
   menuCard: /card.?num|cc.?num|cvc|cvv|csc|card.?holder|expir/,
   menuLogin: /user|login|e-?mail|account|kullan[iı]c[iı]|e-?posta|kimlik|tckn|tc.?no/,
 } as const;
@@ -81,6 +83,34 @@ export const FORM_RULES: readonly (readonly [string, RegExp])[] = [
   ["address-level1", /state|province|region|county/],
   ["postal-code", /zip|postal|postcode/],
   ["country", /country/],
+];
+
+/**
+ * Bank account, driver's license, passport and SSH key fields (keys `doc-*`, values from `formValues` in the worker).
+ * Only the keys an item has are tried, so these never compete with a card or an identity. A document's dates, places and
+ * issuer come before its number: "Passport expiry date" is a date.
+ */
+export const DOC_RULES: readonly (readonly [string, RegExp])[] = [
+  ["doc-iban", /iban/],
+  ["doc-swift", /swift|(^|\W)bic($|\W)/],
+  ["doc-routing", /routing|aba.?(num|no)|sort.?code|bankleitzahl|(^|\W)blz($|\W)|transit/],
+  ["doc-branch", /branch|[sş]ube|filiale|agencia|ag[eê]ncia/],
+  ["doc-account-holder", /account.?holder|name.?on.?(the.?)?account|hesap.?sahibi|kontoinhaber|titulaire|titular/],
+  ["doc-account-number", /account.?(num|no)|acct.?(num|no)|hesap.?(no|num)|kontonummer|num[eé]ro.?de.?compte|n[uú]mero.?de.?cuenta|conto/],
+  ["doc-bank-name", /bank.?name|banka.?ad|name.?der.?bank|nom.?de.?la.?banque|nombre.?del.?banco|(^|\W)bank($|\W)/],
+  ["doc-issuing-state", /issu\w*.?state|state.?of.?issu/],
+  ["doc-issuing-country", /issu\w*.?country|country.?of.?issu|veren.?[uü]lke|ausstellungsland|pays.?de.?d[eé]livrance|pa[ií]s.?de.?emisi/],
+  ["doc-issuing-authority", /issu\w*.?(authority|office)|authority|makam|beh[oö]rde/],
+  ["doc-expiry", /expir|valid.?(until|thru|to)|ge[cç]erlilik|g[uü]ltig.?bis|date.?d.?expiration|vencimiento|caducidad/],
+  ["doc-issue-date", /issu\w*.?date|date.?of.?issu|veril\w*.?tarih|ausstellungsdatum|date.?de.?d[eé]livrance|fecha.?de.?(emisi|expedici)/],
+  ["doc-birth-place", /place.?of.?birth|birth.?place|do[gğ]um.?yeri|geburtsort|lieu.?de.?naissance|lugar.?de.?nacimiento/],
+  ["doc-dob", /birth|(^|\W)dob($|\W)|do[gğ]um.?tarih|geburtsdatum|naissance|nacimiento/],
+  ["doc-nationality", /nationality|uyruk|nationalit|nacionalidad|staatsangeh/],
+  ["doc-license-class", /licen[cs]e.?(class|categor)|ehliyet.?s[iı]n[iı]f|f[uü]hrerscheinklasse/],
+  ["doc-national-id", /national.?id|tc.?kimlik|tckn|identity.?(num|no)|personalausweis|(^|\W)dni($|\W)/],
+  ["doc-passport-number", /passport|pasaport|reisepass|passnummer|passeport|pasaporte/],
+  ["doc-license-number", /licen[cs]e.?(num|no)|driver.?s?.?licen|ehliyet.?(no|num)|f[uü]hrerschein|permis.?de.?conduire|licencia|licen[cs]e/],
+  ["doc-ssh-public", /ssh|public.?key|(^|\W)key($|\W)/],
 ];
 
 export const WEAK_USER = new Set(["username", "email", "userid", "login"]);

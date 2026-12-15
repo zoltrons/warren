@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { MATCH } from "../autofill/match.ts";
 import { invalidateCaches, store } from "./store-state.ts";
-import { breachedSites, checkLookalike, formExists } from "./vault-check.ts";
+import { breachedSites, checkLookalike, documentFormValues, formExists } from "./vault-check.ts";
 
 const pslJson = readFileSync(new URL("../../dist/psl.json", import.meta.url), "utf8");
 
@@ -60,4 +60,16 @@ test("breachedSites lists logins whose password predates a breach of their site,
     { domain: "adobe.com", title: "Adobe 2", date: "2012-01-01" },
   ];
   assert.deepEqual(breachedSites(breaches), [{ id: "old", title: "Adobe", date: "2013-10-04" }]);
+});
+
+test("documentFormValues maps passports, licenses and bank accounts, and an SSH key only by its public key", () => {
+  const passport = documentFormValues(8, { passport: { givenName: "Ada", surname: "Lovelace", passportNumber: "U123", dateOfBirth: "1815-12-10", expirationDate: "2030-01-01" } });
+  assert.equal(passport?.["doc-passport-number"], "U123");
+  assert.equal(passport?.name, "Ada Lovelace");
+  assert.equal(passport?.bday, "1815-12-10");
+  assert.equal(passport?.["doc-expiry"], "2030-01-01");
+  assert.equal(documentFormValues(7, { driversLicense: { licenseNumber: "L9", issuingState: "CA" } })?.["doc-issuing-state"], "CA");
+  assert.equal(documentFormValues(6, { bankAccount: { iban: "TR00" } })?.["doc-iban"], "TR00");
+  assert.deepEqual(documentFormValues(5, { sshKey: { privateKey: "secret", publicKey: "ssh-ed25519 AAA" } }), { "doc-ssh-public": "ssh-ed25519 AAA" });
+  assert.equal(documentFormValues(2, {}), undefined);
 });

@@ -22,6 +22,7 @@ export {
 } from "./io.ts";
 export { passkeyAssert, passkeyCandidates, passkeyCreate, passkeyDetails } from "./passkeys.ts";
 export { breachedSites, checkLookalike, formExists } from "./vault-check.ts";
+import { documentFormValues } from "./vault-check.ts";
 
 export const loaded = (): boolean => store.ciphers !== undefined;
 
@@ -438,5 +439,7 @@ export function formValues(id: string): Record<string, string> {
   const type = Number(c.type);
   if (type === 3) return cardFormValues(o(c.card) ?? {});
   if (type === 4) return identityFormValues(o(c.identity) ?? {});
-  throw new Error("not a card or identity");
+  const doc = documentFormValues(type, c);
+  if (doc) return doc;
+  throw new Error("not a card, identity or document");
 }

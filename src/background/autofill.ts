@@ -155,7 +155,7 @@ async function resolveFillTarget(url: URL, id: string | undefined, anyway: boole
     // A login filled with "Fill anyway" (or via unauthenticated regex/equivalent-domain rules) must not count for passkey upgrades.
     return { kind: "login", id, matched: !!hit && !hit.regexOnly && !hit.equivOnly };
   }
-  if (cipher.type === 3 || cipher.type === 4) {
+  if ([3, 4, 5, 6, 7, 8].includes(cipher.type)) {
     return { kind: "form", id, values: await coreCall<Record<string, string>>({ op: "formValues", id }), isCard: cipher.type === 3 };
   }
   return { kind: "none" };

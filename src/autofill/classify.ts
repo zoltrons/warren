@@ -370,9 +370,12 @@ function textMenuKind(state: ResolvedPage, f: ScoredField, hasPass: boolean, ac:
   if (isExplicitLoginMenu(state, f, hasPass, ac)) return "login";
   if (isIdentityAc(ac, hasPass)) return "identity";
   if (d.type === "search" || isAvoided(d)) return undefined;
-  if (hasPass && (d.type === "email" || RE.menuLogin.test(h))) return "login";
-  return f.correctOff && f.kind !== "none" ? "login" : undefined;
+  if (!hasPass) return RE.menuDocument.test(h) ? "document" : looseLoginMenu(f);
+  return d.type === "email" || RE.menuLogin.test(h) ? "login" : looseLoginMenu(f);
 }
+
+/** A box the page switched autocomplete off on that still reads as an account box. */
+const looseLoginMenu = (f: ScoredField): FieldKind | undefined => (f.correctOff && f.kind !== "none" ? "login" : undefined);
 
 function menuKindOf(state: ResolvedPage, f: ScoredField, anyPassword: boolean, formPasswords: ReadonlySet<number>): FieldKind | undefined {
   const d = f.details;
