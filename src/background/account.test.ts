@@ -20,6 +20,8 @@ const area = (data: Record<string, unknown>) => ({
 let offscreen = false;
 /** The worker refuses every PIN while set. */
 let wrongPin = false;
+/** A lock closes the worker while it checks the PIN: it answers "locked". */
+let lockMidPin = false;
 let holdPinProtect: (() => void) | undefined;
 let pinProtectDeferred = false;
 const coreOps: string[] = [];
@@ -41,6 +43,7 @@ const noop = async () => undefined;
     sendMessage: async ({ req }: { req: { op: string } }) => {
       coreOps.push(req.op);
       if (req.op === "unlockPin" && wrongPin) return { ok: false, error: "wrong PIN" };
+      if (req.op === "unlockPin" && lockMidPin) return (await lockNow(), { ok: false, error: "locked" });
       if (req.op === "pinProtect" && pinProtectDeferred) {
         await new Promise<void>((r) => { holdPinProtect = r; });
         return { ok: true, value: "2.armed-pin" };
@@ -346,6 +349,18 @@ test("PIN-only: wrong PINs are counted on disk, so a browser restart does not re
   await assert.rejects(unlockWithPin("00000000a"), /Too many wrong PINs/);
   assert.equal(local.account, undefined, "logged out at the fifth");
   wrongPin = false;
+});
+
+test("a lock while the PIN is checked is not a wrong PIN: no attempt counted", async () => {
+  local.account = { email: "p@b.test", userId: "user-p", kdf: { type: 0, iterations: 600_000, memory: 0, parallelism: 0 }, protectedUserKey: "2.k|k|k", protectedPin: "2.p|p|p", pinKey: "2.pk|pk|pk" };
+  session.session = { unlocked: false };
+  lockMidPin = true;
+  try {
+    await assert.rejects(unlockWithPin("4826"), /locked meanwhile/);
+  } finally {
+    lockMidPin = false;
+  }
+  assert.equal((local.account as { pinAttempts?: number }).pinAttempts, undefined);
 });
 
 test("unlock does not wait for PIN Argon2id, and a lock drops stale background PIN arming without disturbing a later unlock", async () => {

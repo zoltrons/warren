@@ -30,6 +30,10 @@ All notable changes to Warren. Versions match the `v*` release tags.
 ### Fixed
 
 - The save prompt also appears for single-page apps whose sign-in button is not a form submit.
+- Settings show the Vaultwarden release (for example 1.37.5) as the server version, not the Bitwarden version it
+  reports for compatibility (2026.6.0), and the web vault row shows the hosted web vault build (for example
+  2026.11.2). Both refresh on an extension update and on browser start.
+- A lock that lands while a PIN is being checked no longer counts as a wrong PIN.
 
 ## 0.1.5 — 2026-12-13
 
