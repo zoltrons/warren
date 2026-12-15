@@ -43,6 +43,7 @@ function copyStatic() {
   cpSync(join(root, "src/ui/identity-data.json"), join(out, "identity-data.json"));
   cpSync(join(root, "src/shared/common-words.json"), join(out, "common-words.json"));
   cpSync(join(root, "src/shared/totp-sites.json"), join(out, "totp-sites.json"));
+  cpSync(join(root, "src/managed_schema.json"), join(out, "managed_schema.json"));
   cpSync(join(root, "src/_locales"), join(out, "_locales"), { recursive: true });
   cpSync(join(root, "src/icons"), join(out, "icons"), { recursive: true });
   cpSync(join(root, "src/ui/fonts"), join(out, "fonts"), { recursive: true });

@@ -91,6 +91,8 @@ export const api = {
     if (location.origin !== req.origin) return { filled: false, reason: "origin" };
     return collectFrame(focused?.isConnected ? focused : undefined, req.mode);
   },
+  /** The frame's own origin (isolated world), used to scope cross-origin HTTPS payment iframes on explicit card fills. */
+  frameOrigin: () => location.origin,
   /** What a focused field looks like to the engine. Only the content script calls this. */
   collectActive: (el: Element) => collectFrame(el, "ActiveFieldOnly"),
   setFocused(el: Element) {

@@ -50,23 +50,17 @@ const boolRow = (
   extra: Props = {},
 ) => row(t(titleKey), hintKey ? t(hintKey) : undefined, toggle(t(titleKey), settings[key], (b) => void act({ type: "setSettings", [key]: b.checked })), extra);
 
-function onDefaultManagerToggle(box: HTMLInputElement) {
-  if (!box.checked) return void act({ type: "setDefaultManager", enabled: false });
-  // The optional "privacy" permission must be requested inside the click.
-  chrome.permissions.request({ permissions: ["privacy"] }).then(
-    (granted) => {
-      if (granted) return void act({ type: "setDefaultManager", enabled: true });
-      box.checked = false;
-      ui.error = t("errPermissionDenied");
-      render();
-    },
-    (err: unknown) => {
-      box.checked = false;
-      ui.error = String(err);
-      render();
-    },
-  );
+function onOptionalPermToggle(permissions: chrome.runtime.ManifestPermission[], type: "setDefaultManager" | "setBasicAuth") {
+  return (box: HTMLInputElement) => {
+    if (!box.checked) return void act({ type, enabled: false });
+    chrome.permissions.request({ permissions }).then(
+      (granted) => (granted ? void act({ type, enabled: true }) : ((box.checked = false), (ui.error = t("errPermissionDenied")), render())),
+      (err: unknown) => ((box.checked = false), (ui.error = String(err)), render()),
+    );
+  };
 }
+const onDefaultManagerToggle = onOptionalPermToggle(["privacy"], "setDefaultManager");
+const onBasicAuthToggle = onOptionalPermToggle(["webRequest", "webRequestAuthProvider"], "setBasicAuth");
 
 const SIGNUP_LABELS: Record<SignupUsernames, [string, string]> = {
   private: ["signupUsernamesPrivate", "signupUsernamesPrivateHint"],
@@ -91,6 +85,21 @@ function autofillSection(s: Unlocked): HTMLElement {
       "div",
       { class: "group" },
       boolRow(cfg, "inlineMenu", "inlineMenu", "inlineMenuHint"),
+      cfg.inlineMenu
+        ? row(
+            t("inlineMenuTrigger"),
+            undefined,
+            withChevron(
+              h(
+                "select",
+                { "aria-label": t("inlineMenuTrigger"), onchange: (e: Event) => { const v = inputVal(e); if (v === "focus" || v === "icon") void act({ type: "setSettings", inlineMenuTrigger: v }); } },
+                h("option", { value: "focus", selected: cfg.inlineMenuTrigger === "focus" }, t("inlineMenuTriggerFocus")),
+                h("option", { value: "icon", selected: cfg.inlineMenuTrigger === "icon" }, t("inlineMenuTriggerIcon")),
+              ),
+            ),
+            { class: "row nested" },
+          )
+        : null,
       cfg.inlineMenu ? boolRow(cfg, "inlineMenuCards", "inlineMenuCards", undefined, { class: "row nested" }) : null,
       cfg.inlineMenu ? boolRow(cfg, "inlineMenuIdentities", "inlineMenuIdentities", undefined, { class: "row nested" }) : null,
       boolRow(cfg, "showCardsOnTab", "showCardsOnTab"),
@@ -107,6 +116,7 @@ function autofillSection(s: Unlocked): HTMLElement {
       ...cfg.neverSave.map((h0) => row(h0, undefined, iconButton("close", t("removeNeverSave", h0), (e) => leave(rowOf(e), () => void act({ type: "setSettings", removeNeverSave: h0 }))))),
       cfg.savePrompt ? hostForm(t("addNeverSave"), "addNeverSave") : null,
       row(t("defaultManager"), t("defaultManagerHint"), toggle(t("defaultManager"), cfg.defaultManager, onDefaultManagerToggle)),
+      row(t("basicAuth"), t("basicAuthHint"), toggle(t("basicAuth"), cfg.basicAuth, onBasicAuthToggle)),
       row(t("attentionBanner"), t("attentionBannerHint"), toggle(t("attentionBanner"), uiPref("attentionBanner") === "on", (b) => setUiPref("attentionBanner", b.checked ? "on" : "off"))),
       row(t("breachOnSave"), t("breachOnSaveHint"), toggle(t("breachOnSave"), uiPref("breachSave") === "on", (b) => setUiPref("breachSave", b.checked ? "on" : "off"))),
       boolRow(cfg, "leakWatch", "leakWatch", "leakWatchHint"),

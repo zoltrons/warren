@@ -1,0 +1,46 @@
+// Read-only vault checks run in the offscreen worker: lookalike domain check and card/identity duplicate check.
+import { parseUri, type Psl } from "../autofill/match.ts";
+import { cardDedupKey, identityDedupKey } from "../shared/card.ts";
+import { findLookalike, type LookalikeWarning } from "../shared/lookalike.ts";
+import { asObject as o, asString as s } from "../shared/validate.ts";
+import { getPsl, type Json, jsonList, store } from "./store-state.ts";
+
+const cipherFormKey = (kind: "card" | "identity", c: Json): string => {
+  if (kind === "card") return cardDedupKey(s(o(c.card)?.number));
+  const i = o(c.identity);
+  return identityDedupKey({ firstName: s(i?.firstName), lastName: s(i?.lastName), address1: s(i?.address1), postalCode: s(i?.postalCode) });
+};
+
+/** Checks whether a card (by digits) or identity (by normalized name + address1 + postalCode) already exists in one IPC. */
+export function formExists(kind: "card" | "identity", key: string): boolean {
+  if (!store.ciphers) return false;
+  const wantType = kind === "card" ? 3 : 4;
+  for (const c of store.ciphers.values()) {
+    if (!c.failed && Number(c.type) === wantType && Number(c.reprompt) !== 1 && cipherFormKey(kind, c) === key) return true;
+  }
+  return false;
+}
+
+function collectSavedBases(p: Psl): Set<string> {
+  const bases = new Set<string>();
+  for (const c of store.ciphers?.values() ?? []) {
+    if (Number(c.type) !== 1) continue;
+    for (const u of jsonList(o(c.login)?.uris)) {
+      const host = parseUri(s(u.uri))?.hostname;
+      if (host) bases.add(p.baseDomain(host));
+    }
+  }
+  return bases;
+}
+
+/**
+ * Checks if `url` is punycode or visually confusable with a saved login domain without disturbing `store.uriIndex`.
+ * Deliberately ignores server-supplied plaintext equivalent domains (Invariant 10a) so a hostile server cannot mute warnings.
+ */
+export async function checkLookalike(url: string): Promise<LookalikeWarning | null> {
+  const page = store.ciphers ? URL.parse(url) : null;
+  if (!page) return null;
+  const p = await getPsl();
+  store.savedBases ??= collectSavedBases(p);
+  return findLookalike(page.hostname, [...store.savedBases], p) ?? null;
+}

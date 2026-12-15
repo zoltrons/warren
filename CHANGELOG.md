@@ -2,6 +2,35 @@
 
 All notable changes to Warren. Versions match the `v*` release tags.
 
+## 0.1.6 — Unreleased
+
+### Security
+
+- Page-load autofill skips a login form that submits to another site or downgrades https to http, and the inline
+  menu warns about it.
+- The popup warns on punycode addresses and on sites whose name looks like one of your saved sites.
+
+### Added
+
+- Logins match across the server's equivalent domains (for example google.com and youtube.com). Such a match is
+  never filled automatically and never updated from the save bar.
+- Card fills reach split checkouts that put the card fields in HTTPS payment frames (Stripe, Adyen, Braintree).
+  Those frames get only the card fields.
+- Optional HTTP Basic/Digest sign-in for HTTPS and local sites (Settings → Autofill). It asks for the optional
+  `webRequest` and `webRequestAuthProvider` permissions when you turn it on.
+- Keyboard shortcuts to fill a card or an identity (unassigned by default).
+- The save bar offers to save a submitted payment card or address that is not in the vault yet.
+- The inline menu can open from an icon in the field instead of on focus (Settings → Autofill).
+- Warren remembers which "Sign in with Google / Apple / GitHub / Microsoft" button you used on a site and reminds
+  you there.
+- Organization policies apply: password generator rules and the maximum vault timeout with its action.
+- Administrators can preset the server address through managed storage (`managed_schema.json`).
+- Import from Proton Pass JSON and Dashlane JSON exports.
+
+### Fixed
+
+- The save prompt also appears for single-page apps whose sign-in button is not a form submit.
+
 ## 0.1.5 — 2026-12-13
 
 ### Security

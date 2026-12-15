@@ -52,3 +52,9 @@ export function groupCardNumber(n: string): string {
   if (!/^\d+$/.test(d)) return n;
   return /^3[47]/.test(d) && d.length === 15 ? `${d.slice(0, 4)} ${d.slice(4, 10)} ${d.slice(10)}` : (d.match(/.{1,4}/g) ?? []).join(" ");
 }
+
+/** Shared duplicate-detection keys for saved cards and identities across background and offscreen workers. */
+export const cardDedupKey = (number: string): string => number.replace(/\D/g, "");
+const normPart = (s: string) => s.trim().toLowerCase();
+export const identityDedupKey = (id: { firstName: string; lastName: string; address1: string; postalCode: string }): string =>
+  `${normPart(id.firstName)}|${normPart(id.lastName)}|${normPart(id.address1)}|${normPart(id.postalCode)}`;

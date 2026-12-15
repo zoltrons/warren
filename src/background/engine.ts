@@ -7,23 +7,36 @@ import type { PageApi } from "../autofill/page.ts";
 import { asObject } from "../shared/validate.ts";
 import { coreCall } from "./core.ts";
 import { assertEpoch } from "./lock.ts";
+import { publicSuffixes } from "./passkey-rp.ts";
+import type { Psl } from "../autofill/match.ts";
 import { type CollectedPageDetails, type FieldKind, parsePageDetails } from "../shared/messages.ts";
+import { suspiciousFormAction } from "../shared/lookalike.ts";
 import type { PasswordConstraints } from "../shared/password-rules.ts";
 import { type TextRules, textRules } from "../shared/password-text.ts";
+
+async function focusActionWarning(details: CollectedPageDetails, formId: number | undefined, menu: FieldKind | undefined, pageUrl: string | undefined): Promise<string | undefined> {
+  if (menu !== "login" || !pageUrl || formId === undefined) return undefined;
+  const action = details.forms.find((x) => x.formId === formId)?.action;
+  if (!action?.trim()) return undefined;
+  return suspiciousFormAction(pageUrl, action, await publicSuffixes().catch(() => undefined));
+}
 
 /** What the focused field of `details` is. Anything the engine cannot make sense of gets no menu. */
 export async function analyzeFocus(
   details: CollectedPageDetails,
-): Promise<{ kind?: FieldKind; signup: boolean; autofillType?: string; password?: PasswordConstraints }> {
+  pageUrl?: string,
+): Promise<{ kind?: FieldKind; signup: boolean; autofillType?: string; password?: PasswordConstraints; suspiciousAction?: string }> {
   const active = details.fields.find((f) => f.isActive);
   if (active === undefined) return { signup: false };
   const result = analyzePage(details);
   const field = result.fields.find((f) => f.fieldId === active.fieldId);
+  const suspiciousAction = await focusActionWarning(details, active.formId, field?.menu, pageUrl);
   return {
     kind: field?.menu,
     signup: !!field?.signup,
     autofillType: field?.designation.autofillType,
     password: passwordConstraints(details, result.fields, active.formId, active.blockPath),
+    ...(suspiciousAction ? { suspiciousAction } : {}),
   };
 }
 
@@ -98,7 +111,7 @@ function lengthLimits(fields: readonly PageField[]): { minLength?: number; maxLe
 export type FillRequest = (
   | { mode: "login"; origin: string; username: string; password: string; totp?: string; onlyEmpty?: boolean; passwordOnly?: boolean; autosubmit?: boolean }
   | { mode: "otp"; origin: string; totp: string }
-  | { mode: "form"; origin: string; values: Record<string, string> }
+  | { mode: "form"; origin: string; topOrigin?: string; values: Record<string, string>; crossOriginCard?: boolean }
 ) & {
   inline?: InlineTarget;
   customFields?: { name: string; value: string }[];
@@ -172,10 +185,14 @@ function valueOf(req: FillRequest, source: string): string {
   return source === "password" ? req.password : "";
 }
 
-function intentOf(req: FillRequest): FillIntent {
+function intentOf(req: FillRequest, crossOrigin = false): FillIntent {
   if (req.mode === "otp") return { kind: "login", hasTotp: true };
+  if (req.mode === "form") {
+    const keys = Object.keys(req.values).filter((k) => req.values[k] && (!crossOrigin || k.startsWith("cc-")));
+    const customFields = crossOrigin ? [] : (req.customFields ?? []).map((f) => (f.value ? f.name : ""));
+    return { kind: "form", keys, customFields };
+  }
   const customFields = (req.customFields ?? []).map((f) => (f.value ? f.name : ""));
-  if (req.mode === "form") return { kind: "form", keys: Object.keys(req.values).filter((k) => req.values[k]), customFields };
   const { onlyEmpty = false, passwordOnly = false, autosubmit = false } = req;
   return { kind: "login", onlyEmpty, passwordOnly, hasTotp: !!req.totp, autosubmit, customFields };
 }
@@ -203,25 +220,74 @@ export async function fillActiveField(tabId: number, frameId: number, req: { ori
 }
 
 type FramePlan =
-  | { frameId: number; documentId: string; ok: false; result: FillResult }
-  | { frameId: number; documentId: string; ok: true; plan: FillPlan };
+  | { frameId: number; documentId: string; frameOrigin: string; ok: false; result: FillResult }
+  | { frameId: number; documentId: string; frameOrigin: string; ok: true; plan: FillPlan };
+
+const safeCardOrigin = (origin: string, topOrigin: string): boolean =>
+  origin === topOrigin || URL.parse(origin)?.protocol === "https:";
+
+function planHasSuspiciousAction(page: CollectedPageDetails, plan: FillPlan, origin: string, psl: Psl | undefined): boolean {
+  const fieldForm = new Map(page.fields.map((f) => [f.fieldId, f.formId]));
+  const formIds = new Set(plan.ops.map((op) => fieldForm.get(op.fieldId)).filter((id): id is number => id !== undefined));
+  return page.forms.some((f) => formIds.has(f.formId) && Boolean(suspiciousFormAction(origin, f.action, psl)));
+}
+
+function planFrame(
+  entry: { frameId: number; documentId: string; frameOrigin: string; result: unknown },
+  req: FillRequest,
+  psl: Psl | undefined,
+): FramePlan {
+  const { frameId, documentId, frameOrigin, result } = entry;
+  if (isResult(result)) return { frameId, documentId, frameOrigin, ok: false, result };
+  try {
+    const page = parsePageDetails(result);
+    const scoped = req.inline?.frameId === frameId ? inlineScope(page, req.inline) : page;
+    const trustedOrigin = req.mode === "form" && req.topOrigin ? req.topOrigin : req.origin;
+    const isCrossOrigin = frameOrigin !== trustedOrigin;
+    const plan = scoped ? planFill(scoped, intentOf(req, isCrossOrigin)) : { ops: [] };
+    if (req.mode === "login" && req.onlyEmpty && planHasSuspiciousAction(page, plan, req.origin, psl)) {
+      return { frameId, documentId, frameOrigin, ok: false, result: { filled: false, reason: "origin" } };
+    }
+    return plan.ops.length
+      ? { frameId, documentId, frameOrigin, ok: true, plan }
+      : { frameId, documentId, frameOrigin, ok: false, result: { filled: false, reason: "noFields" } };
+  } catch (e) {
+    console.warn("autofill plan", e);
+    return { frameId, documentId, frameOrigin, ok: false, result: { filled: false, reason: "error" } };
+  }
+}
+
+async function collectTargetFrames(
+  tabId: number,
+  target: Target,
+  req: FillRequest,
+): Promise<{ frameId: number; documentId: string; frameOrigin: string; result: unknown }[]> {
+  if (req.mode !== "form" || !req.crossOriginCard || !("allFrames" in target)) {
+    const rows = await pageCall({ tabId, ...target }, "collect", { origin: req.origin, mode: "FullPage" });
+    return rows.map((r) => ({ ...r, frameOrigin: req.origin }));
+  }
+  const origins = await pageCall({ tabId, allFrames: true }, "frameOrigin", undefined);
+  const topOrigin = req.topOrigin ?? req.origin;
+  // Abort if the tab's top frame navigated to another site while values were being read (Invariant 3).
+  if (origins.find((o) => o.frameId === 0)?.result !== topOrigin) return [];
+  const eligible = origins.flatMap((o) =>
+    typeof o.result === "string" && safeCardOrigin(o.result, topOrigin) ? [{ frameId: o.frameId, documentId: o.documentId, frameOrigin: o.result }] : [],
+  );
+  const perFrame = await Promise.all(
+    eligible.map(async (f) => {
+      const [row] = await pageCall({ tabId, documentIds: [f.documentId] }, "collect", { origin: f.frameOrigin, mode: "FullPage" }).catch(() => []);
+      return row ? { ...row, frameOrigin: f.frameOrigin } : undefined;
+    }),
+  );
+  return perFrame.filter((x): x is NonNullable<typeof x> => x !== undefined);
+}
 
 export async function fillInFrames(tabId: number, target: Target, req: FillRequest): Promise<{ frameId: number; result: FillResult }[]> {
-  const collected = await pageCall({ tabId, ...target }, "collect", { origin: req.origin, mode: "FullPage" });
-  const plans: FramePlan[] = collected.map(({ frameId, documentId, result }) => {
-    if (isResult(result)) return { frameId, documentId, ok: false, result };
-    try {
-      const page = parsePageDetails(result);
-      const scoped = req.inline?.frameId === frameId ? inlineScope(page, req.inline) : page;
-      const plan = scoped ? planFill(scoped, intentOf(req)) : { ops: [] };
-      return plan.ops.length
-        ? { frameId, documentId, ok: true, plan }
-        : { frameId, documentId, ok: false, result: { filled: false, reason: "noFields" } };
-    } catch (e) {
-      console.warn("autofill plan", e);
-      return { frameId, documentId, ok: false, result: { filled: false, reason: "error" } };
-    }
-  });
+  const [collected, psl] = await Promise.all([
+    collectTargetFrames(tabId, target, req),
+    req.mode === "login" && req.onlyEmpty ? publicSuffixes().catch(() => undefined) : Promise.resolve(undefined),
+  ]);
+  const plans: FramePlan[] = collected.map((entry) => planFrame(entry, req, psl));
   // A split checkout needs its sibling frames, but never after the original field disappeared.
   if (req.inline && !plans.some((p) => p.frameId === req.inline?.frameId && p.ok)) return [];
   // A submit nobody looked at goes to one form at most.
@@ -229,10 +295,10 @@ export async function fillInFrames(tabId: number, target: Target, req: FillReque
   return Promise.all(
     plans.map(async (entry) => {
       if (!entry.ok) return { frameId: entry.frameId, result: entry.result };
-      const { frameId, documentId, plan: p } = entry;
+      const { frameId, documentId, frameOrigin, plan: p } = entry;
       const splitTotp = p.ops.length > 1 && p.ops.every((op) => op.source === "totp") ? valueOf(req, "totp") : "";
       const execute: ExecuteFill = {
-        origin: req.origin,
+        origin: frameOrigin,
         ops: p.ops.flatMap((op, index) => {
           const value = valueOf(req, op.source);
           if (op.source === "totp" && p.ops.length > 1) {

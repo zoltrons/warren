@@ -22,10 +22,12 @@ export const store = {
   organizations: [] as Folder[],
   sends: new Map<string, Json>(),
   sendControls: undefined as SendControls | undefined,
+  equivalentDomains: [] as string[][],
   trash: new Map<string, Json>(),
   archive: new Map<string, Json>(),
   cachedList: undefined as { version: string; value: VaultList } | undefined,
-  uriIndex: undefined as { defaultMatch: number; byBase: Map<string, Set<Json>>; always: Set<Json> } | undefined,
+  uriIndex: undefined as { defaultMatch: number; byBase: Map<string, Set<Json>>; always: Set<Json>; equiv: Map<string, Set<string>> } | undefined,
+  savedBases: undefined as Set<string> | undefined,
   passkeyIndex: undefined as Map<string, IndexedPasskey[]> | undefined,
   reportHashes: new Map<string, { hash: string; rev: string }>(),
   emergency: undefined as { grantId: string; items: Map<string, Json> } | undefined,
@@ -37,6 +39,7 @@ export const getPsl = (): Promise<Psl> => loadPsl(new URL("psl.json", import.met
 export function invalidateCaches(): void {
   store.cachedList = undefined;
   store.uriIndex = undefined;
+  store.savedBases = undefined;
   store.passkeyIndex = undefined;
 }
 

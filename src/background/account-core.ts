@@ -23,6 +23,7 @@ import { BLOCK, resealLegacy, seal, unseal } from "./seal.ts";
 import {
   type Account,
   clearPendingSaves,
+  effectiveTimeoutAction,
   getDeviceId,
   getLocal,
   getSession,
@@ -157,7 +158,7 @@ export async function completeLogin(ctx: LoginContext, t: TokenResponse): Promis
   const owner = await checkEpoch(ctx.epoch, async () => {
     // Another account from here: a refresh, a sync or a hub begun for the one before must not write over this one.
     const mine = newOwner();
-    await removeLocal("vault", "syncedAt"); // never show a previous account's cache
+    await removeLocal("vault", "syncedAt", "orgPolicy"); // never show a previous account's cache
     return mine;
   });
   await checkEpoch(ctx.epoch, () => setLocal("account", account));
@@ -309,7 +310,7 @@ export async function logout(): Promise<void> {
   newOwner();
   stopPush();
   await lockNow();
-  await removeLocal("account", "vault", "syncedAt", "genHistory", "aliasSettings", "biometric", "private", "wordlist");
+  await removeLocal("account", "vault", "syncedAt", "orgPolicy", "genHistory", "aliasSettings", "biometric", "private", "wordlist");
   await chrome.storage.local.remove("lastUsed"); // clear-text stamps of older builds
   await clearPendingSaves(true);
   // An SSO login still waiting for its callback ends here too: a late one must not log an account back in.
@@ -339,7 +340,7 @@ async function currentRefreshToken(owner: number): Promise<string | undefined> {
  * cannot use it; with "log out" as the timeout action it is not on disk at all.
  */
 export async function storeRefreshToken(token: string | undefined, owner: number): Promise<void> {
-  const onDisk = Boolean(token) && (await getSettings()).timeoutAction !== "logout";
+  const onDisk = Boolean(token) && (await effectiveTimeoutAction()) !== "logout";
   const [sealed] = onDisk && token ? await seal([token], BLOCK.secret).catch(() => [undefined]) : [undefined];
   const account = await getLocal("account");
   if (account) {
@@ -389,7 +390,7 @@ async function refreshAccessToken(): Promise<{ token: string; owner: number }> {
   const current = await currentRefreshToken(owner);
   if (!current) {
     // Kept in memory only ("log out" timeout action) and gone with an extension update: the session is over.
-    if ((await getSettings()).timeoutAction === "logout" && (await getLocal("account")) && owner === ownerEpoch()) await logout();
+    if ((await effectiveTimeoutAction()) === "logout" && (await getLocal("account")) && owner === ownerEpoch()) await logout();
     throw new UserError("sessionExpired", msg("errPleaseLogInAgain"));
   }
   let t: TokenResponse;

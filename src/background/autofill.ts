@@ -1,6 +1,7 @@
 // Autofill on the active tab from the popup, Ctrl+Shift+L or the context menu.
 import type { FillResult, PageLogin } from "../autofill/types.ts";
 import { rememberFill } from "./passkey.ts";
+import type { LookalikeWarning } from "../shared/lookalike.ts";
 import type { PageMatches, VaultItem, VaultList } from "../shared/messages.ts";
 import { pickPageLoadLogin } from "../shared/pageload.ts";
 import { httpUrl } from "../shared/url.ts";
@@ -9,15 +10,17 @@ import { msg } from "./errors.ts";
 import { coreCall } from "./core.ts";
 import { customFieldsOf, fillActiveField, type FillRequest, focusClickedField, fillInFrames, pageCall, parsePageLogin } from "./engine.ts";
 import { lockEpoch, touchAutoLock } from "./lock.ts";
-import { getLocal, getSession, getSettings, updateSession } from "./store.ts";
+import { applyOrgGenPolicy, getLocal, getSession, getSettings, updateSession } from "./store.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
 import { copyToClipboard, ensureLoaded, isUnlocked, markUsed } from "./vault.ts";
 import { addGeneratorHistory } from "./seal.ts";
-import { generatorPrefs, isBlocked, readPrivate, withWordlist } from "./private.ts";
+import { generatorPrefs, isBlocked, readPrivate, ssoProviderFor, withWordlist } from "./private.ts";
 import { saveSelection, securityAnswer } from "./recovery.ts";
 
 const CONTEXT_MENU_ID = "warren-autofill";
 export const AUTOFILL_COMMAND = "autofill-login";
+export const AUTOFILL_CARD_COMMAND = "autofill-card";
+export const AUTOFILL_IDENTITY_COMMAND = "autofill-identity";
 const COPY_FIELD_NAME_ID = "warren-copy-field-name";
 const MORE_ID = "warren-more";
 const NEW_PASSWORD_ID = "warren-new-password";
@@ -44,10 +47,15 @@ export async function pageMatches(): Promise<PageMatches> {
   if (!url) return { items: [] };
   const settings = await getSettings();
   const items = await matches(url);
+  const hasLogin = items.length > 0;
   const wanted = [settings.showCardsOnTab ? 3 : 0, settings.showIdentitiesOnTab ? 4 : 0].filter(Boolean);
-  // The bare list: list() would also decrypt the usage data, which is not needed here.
   if (wanted.length) items.push(...(await coreCall<VaultList>({ op: "listVault" })).items.filter((i) => wanted.includes(i.type) && !i.failed));
-  return { tabId: tab?.id, host: url.host, origin: url.origin, items };
+  const [priv, lookalike] = await Promise.all([
+    readPrivate().catch(() => undefined),
+    hasLogin ? Promise.resolve(null) : coreCall<LookalikeWarning | null>({ op: "checkLookalike", url: url.href }).catch(() => null),
+  ]);
+  const ssoHint = ssoProviderFor(priv, url.href);
+  return { tabId: tab?.id, host: url.host, origin: url.origin, items, ...(lookalike ? { lookalike } : {}), ...(ssoHint ? { ssoHint } : {}) };
 }
 
 const filledIn = (res: { result: FillResult; frameId: number }[]) => res.find((r) => r.result.filled);
@@ -77,8 +85,8 @@ export async function pageLoadFill(sender: chrome.runtime.MessageSender): Promis
   if (target.frameId !== 0 && target.url.origin !== httpUrl(sender.tab)?.origin) return { filled: false, reason: "noMatch" };
   if (!(await isUnlocked())) return { filled: false, reason: "locked" };
   if (await isBlocked(target.url.href, true)) return { filled: false, reason: "noMatch" };
-  // Items flagged for a master-password re-prompt never fill on page load (no user to ask).
-  const pick = pickPageLoadLogin((await matches(target.url)).filter((i) => !i.reprompt && !i.regexOnly), settings.autofillOnPageLoadDefault, (await readPrivate()).lastUsed);
+  // Items flagged for a master-password re-prompt or matched only by unauthenticated regex/equivalent-domain lists never fill on page load.
+  const pick = pickPageLoadLogin((await matches(target.url)).filter((i) => !i.reprompt && !i.regexOnly && !i.equivOnly), settings.autofillOnPageLoadDefault, (await readPrivate()).lastUsed);
   if (!pick) return { filled: false, reason: "noMatch" };
   const { username, password } = await coreCall<{ username: string; password: string }>({ op: "fillData", id: pick.id });
   const customFields = await customFieldsOf(pick.id);
@@ -96,6 +104,13 @@ export async function pageLoadFill(sender: chrome.runtime.MessageSender): Promis
  * A login goes password-first: an e-mail box in the top frame must not win over a real form in an iframe,
  * so the username-only step is the last resort.
  */
+async function fillCardFrames(tabId: number, req: FillRequest): Promise<FillResult> {
+  const all = await fillInFrames(tabId, { allFrames: true }, req);
+  const hit = filledIn(all);
+  if (hit) await closeInlineMenu(tabId);
+  return hit?.result ?? all[0]?.result ?? { filled: false };
+}
+
 async function fillFrames(tabId: number, req: FillRequest): Promise<FillResult> {
   const strict = req.mode === "login" ? { ...req, passwordOnly: true } : req;
   const top = await fillInFrames(tabId, { frameIds: [0] }, strict);
@@ -120,13 +135,13 @@ function closeInlineMenu(tabId: number, frameId?: number) {
 
 type FillTarget =
   | { kind: "none" }
-  | { kind: "form"; id: string; values: Record<string, string> }
+  | { kind: "form"; id: string; values: Record<string, string>; isCard: boolean }
   | { kind: "login"; id: string; matched: boolean };
 
 async function resolveFillTarget(url: URL, id: string | undefined, anyway: boolean): Promise<FillTarget> {
   if (!id) {
-    // "Fill the first match" is a fill nobody confirmed: skip items that need a re-prompt.
-    const item = (await matches(url)).find((i) => !i.reprompt && !i.regexOnly);
+    // "Fill the first match" is a fill nobody confirmed: skip items that need a re-prompt or unauthenticated match rules.
+    const item = (await matches(url)).find((i) => !i.reprompt && !i.regexOnly && !i.equivOnly);
     return item ? { kind: "login", id: item.id, matched: true } : { kind: "none" };
   }
   // The "On this site" list may offer a card or identity: fill it by its own field map.
@@ -136,11 +151,11 @@ async function resolveFillTarget(url: URL, id: string | undefined, anyway: boole
   if (cipher.type === 1) {
     const hit = (await matches(url)).find((i) => i.id === id);
     if (!anyway && !hit) return { kind: "none" };
-    // A login filled with "Fill anyway" is not this site's: it must not count as a recent fill here (passkey upgrades).
-    return { kind: "login", id, matched: !!hit && !hit.regexOnly };
+    // A login filled with "Fill anyway" (or via unauthenticated regex/equivalent-domain rules) must not count for passkey upgrades.
+    return { kind: "login", id, matched: !!hit && !hit.regexOnly && !hit.equivOnly };
   }
   if (cipher.type === 3 || cipher.type === 4) {
-    return { kind: "form", id, values: await coreCall<Record<string, string>>({ op: "formValues", id }) };
+    return { kind: "form", id, values: await coreCall<Record<string, string>>({ op: "formValues", id }), isCard: cipher.type === 3 };
   }
   return { kind: "none" };
 }
@@ -161,7 +176,11 @@ async function fillTab(tab: chrome.tabs.Tab | undefined, id?: string, anyway = f
   const target = await resolveFillTarget(url, id, anyway);
   if (target.kind === "none") return { filled: false, reason: "noMatch" };
   if (target.kind === "form") {
-    const r = await fillFrames(tab.id, { mode: "form", origin: url.origin, values: target.values, customFields: await customFieldsOf(target.id), epoch });
+    const req: FillRequest = {
+      mode: "form", origin: url.origin, values: target.values, customFields: await customFieldsOf(target.id), epoch,
+      ...(target.isCard ? { crossOriginCard: true } : {}),
+    };
+    const r = await (target.isCard ? fillCardFrames(tab.id, req) : fillFrames(tab.id, req));
     if (r.filled) await markUsed(target.id);
     return r;
   }
@@ -222,7 +241,7 @@ function rebuildContextMenu(items: VaultItem[], unlocked: boolean): void {
 export async function copyNewPassword(): Promise<void> {
   if (!(await isUnlocked())) return;
   const { options } = await generatorPrefs();
-  const value = await coreCall<string>({ op: "generate", options: await withWordlist(options.type === "passphrase" ? options : { ...options, type: "password" }) });
+  const value = await coreCall<string>({ op: "generate", options: await withWordlist(await applyOrgGenPolicy(options, true)) });
   await addGeneratorHistory(value);
   await copyToClipboard(value);
 }
@@ -362,4 +381,18 @@ export async function autofillFromGesture(tab: chrome.tabs.Tab | undefined, id?:
   const r = await fillTab(tab, id).catch((e: unknown): FillResult => (console.warn("autofill", e), { filled: false, reason: "error" }));
   if (!r.filled) await chrome.action.openPopup().catch(() => undefined);
   return r;
+}
+
+/** Keyboard shortcut for cards (3) or identities (4): picks the most recently used non-reprompt item. */
+export async function autofillTypeFromGesture(tab: chrome.tabs.Tab | undefined, type: 3 | 4): Promise<FillResult> {
+  if (!(await isUnlocked())) {
+    await chrome.action.openPopup().catch(() => undefined);
+    return { filled: false, reason: "locked" };
+  }
+  await ensureLoaded();
+  const { lastUsed } = await readPrivate();
+  const list = (await coreCall<VaultList>({ op: "listVault" })).items.filter((i) => i.type === type && !i.failed && !i.reprompt);
+  const rank = (i: VaultItem) => (lastUsed[i.id] ?? 0) || (i.favorite ? 1 : 0);
+  const pick = list.toSorted((a, b) => Number(Boolean(a.expired)) - Number(Boolean(b.expired)) || rank(b) - rank(a))[0];
+  return pick ? autofillFromGesture(tab, pick.id) : (await chrome.action.openPopup().catch(() => undefined), { filled: false, reason: "noMatch" });
 }

@@ -32,10 +32,10 @@ import {
 } from "../transport/vault.ts";
 import { ApiError } from "../transport/http.ts";
 import { asObject, asString, ci } from "../shared/validate.ts";
-import { auth, endIfKdfChanged, requireServer, UserError, verifyMasterPassword } from "./account.ts";
+import { auth, endIfKdfChanged, relocateRefreshToken, requireServer, UserError, verifyMasterPassword } from "./account.ts";
 import { msg } from "./errors.ts";
 import { coreAlive, coreCall, coreCalls, coreGeneration, coreInflight } from "./core.ts";
-import { assertEpoch, lockEpoch, ownerEpoch } from "./lock.ts";
+import { assertEpoch, lockEpoch, ownerEpoch, touchAutoLock } from "./lock.ts";
 import { readPrivate, updatePrivate } from "./private.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
 import { getLocal, getSession, getSettings, setLocal, updateSession, vaultCache, type VaultCache } from "./store.ts";
@@ -49,11 +49,10 @@ export async function requireUnlocked(): Promise<void> {
 }
 
 /** Into the worker, only while `epoch` holds: after a lock it would land in a new, keyless worker as undecryptable items. */
-const load = (c: VaultCache, epoch: number) =>
-  coreCall(
-    { op: "loadVault", ciphers: c.ciphers, folders: c.folders, sends: c.sends ?? [], orgKeys: c.orgKeys, collections: c.collections ?? [], orgs: c.orgs ?? [], sendControls: c.sendControls },
-    () => assertEpoch(epoch),
-  );
+const load = (c: VaultCache, epoch: number) => coreCall({
+  op: "loadVault", ciphers: c.ciphers, folders: c.folders, sends: c.sends ?? [], orgKeys: c.orgKeys,
+  collections: c.collections ?? [], orgs: c.orgs ?? [], sendControls: c.sendControls, equivalentDomains: c.equivalentDomains,
+}, () => assertEpoch(epoch));
 
 /** Changes this browser made on the server, counted as each one is answered: a sync asked before one may lack it. */
 let changes = 0;
@@ -111,7 +110,7 @@ export async function sync(force: boolean): Promise<boolean> {
     // A sync that began after this one was stored already: its answer is the newer one.
     if (ticket < syncStored) return false;
     syncStored = ticket;
-    await chrome.storage.local.set({ vault: next, syncedAt: Date.now() });
+    await chrome.storage.local.set({ vault: next, syncedAt: Date.now(), orgPolicy: next.orgPolicy ?? {} });
     // Locked, the worker cannot load (no key) and the next unlock does. Unlocked, a failed load must not leave the
     // cache claiming this revision, or every later sync would stop at it while the worker keeps the old vault.
     await load(next, epoch).catch(async (e: unknown) => {
@@ -124,7 +123,8 @@ export async function sync(force: boolean): Promise<boolean> {
   // Forget fill and open stamps of items that no longer exist. Sync also runs locked (no key): skip then.
   const ids = new Set(r.ciphers.map((c) => asObject(c)?.id));
   const keep = <T>(m: Record<string, T>) => Object.fromEntries(Object.entries(m).filter(([id]) => ids.has(id)));
-  if (await isUnlocked()) await updatePrivate((d) => ((d.lastUsed = keep(d.lastUsed)), (d.opened = keep(d.opened)))).catch(() => undefined);
+  const policyChanged = JSON.stringify(cache?.orgPolicy) !== JSON.stringify(next.orgPolicy);
+  if (await isUnlocked()) await Promise.all([updatePrivate((d) => ((d.lastUsed = keep(d.lastUsed)), (d.opened = keep(d.opened)))), ...(policyChanged ? [touchAutoLock(epoch), relocateRefreshToken()] : [])]).catch(() => undefined);
   return true;
 }
 

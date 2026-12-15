@@ -618,6 +618,12 @@
   "cmdAutofill": {
     "message": "Fill the login for this page"
   },
+  "cmdAutofillCard": {
+    "message": "Fill a payment card"
+  },
+  "cmdAutofillIdentity": {
+    "message": "Fill an identity"
+  },
   "cmdLock": {
     "message": "Lock Warren"
   },
@@ -883,6 +889,12 @@
   "barSaveTitle": {
     "message": "Save this login in Warren?"
   },
+  "barSaveCardTitle": {
+    "message": "Save this payment card in Warren?"
+  },
+  "barSaveIdentityTitle": {
+    "message": "Save this address in Warren?"
+  },
   "barSaveGeneratedTitle": {
     "message": "Save the generated password in Warren?"
   },
@@ -937,6 +949,12 @@
   },
   "defaultManagerHint": {
     "message": "Turns off Chrome's own password saving and address/card autofill"
+  },
+  "basicAuth": {
+    "message": "Fill HTTP authentication prompts"
+  },
+  "basicAuthHint": {
+    "message": "Automatically answers browser HTTP Basic and Digest login dialogs on HTTPS and local sites"
   },
   "typeCard": {
     "message": "Card"
@@ -1727,6 +1745,30 @@
   },
   "inlineMenuIdentities": {
     "message": "Include identities"
+  },
+  "inlineMenuTrigger": {
+    "message": "Open inline menu"
+  },
+  "inlineMenuTriggerFocus": {
+    "message": "On field focus"
+  },
+  "inlineMenuTriggerIcon": {
+    "message": "On icon click"
+  },
+  "warnCrossSiteForm": {
+    "message": "This form submits to another site ($P1$)",
+    "placeholders": { "P1": { "content": "$1" } }
+  },
+  "warnPunycodeSite": {
+    "message": "This website uses internationalized punycode characters — verify the address carefully"
+  },
+  "warnLookalikeSite": {
+    "message": "This address looks similar to $P1$ — verify you are on the right site",
+    "placeholders": { "P1": { "content": "$1" } }
+  },
+  "ssoSignedInWith": {
+    "message": "You previously signed in here with $P1$",
+    "placeholders": { "P1": { "content": "$1" } }
   },
   "showCardsOnTab": {
     "message": "Suggest cards for this page in the popup"

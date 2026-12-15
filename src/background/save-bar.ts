@@ -9,6 +9,7 @@ import { getLocal, getSettings, getTabState, setTabState } from "./store.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
 import { ensureLoaded, isUnlocked, list, save, saveEncrypted } from "./vault.ts";
 import { pageHost, readPrivate, updatePrivate } from "./private.ts";
+import { applyFormBarSave, type CardSave, formBarInfo, type IdentitySave } from "./save-form.ts";
 
 interface PendingSaveBase {
   url: string;
@@ -46,7 +47,7 @@ export interface LockedSave extends PendingSaveBase {
   usernames?: string[];
 }
 
-export type PendingSave = AddSave | UpdateSave | LockedSave;
+export type PendingSave = AddSave | UpdateSave | LockedSave | CardSave | IdentitySave;
 
 export interface Submitted {
   /** Replayed after an unlock (resumeSaves): a lock meanwhile ends it instead of keeping the password again. */
@@ -159,8 +160,8 @@ const updateFlagsOf = (ctx: { generated: boolean; beforeSubmit: boolean }) => ({
 
 async function resolveSubmittedSave(ctx: MatchContext, settings: { defaultUriMatch: number; signupUsernames: string }): Promise<AddSave | UpdateSave | "drop" | "ignore"> {
   await ensureLoaded();
-  // A page never updates a login it matched only through a regular expression (VaultItem.regexOnly).
-  const matches = (await coreCall<VaultItem[]>({ op: "matchUri", url: ctx.url, defaultMatch: settings.defaultUriMatch })).filter((m) => !m.regexOnly);
+  // A page never updates a login it matched only through an unauthenticated regex or server-supplied equivalent domain (Invariant 10a).
+  const matches = (await coreCall<VaultItem[]>({ op: "matchUri", url: ctx.url, defaultMatch: settings.defaultUriMatch })).filter((m) => !m.regexOnly && !m.equivOnly);
   const sameUser = filterSameUser(matches, ctx);
   const editable = sameUser.filter(changeable);
   // Only read-only copies (e.g. an organization's): the login is saved already, never offer a duplicate.
@@ -182,7 +183,7 @@ async function resolveSubmittedSave(ctx: MatchContext, settings: { defaultUriMat
 }
 
 const matchesEarlierGenerated = (p: PendingSave | undefined, origin: string, password: string): p is AddSave | UpdateSave =>
-  Boolean(p && p.kind !== "locked" && p.generated && p.password === password && new URL(p.url).origin === origin);
+  Boolean(p && (p.kind === "add" || p.kind === "update") && p.generated && p.password === password && new URL(p.url).origin === origin);
 
 async function resolveSubmittedInputs(tabId: number, origin: string, username: string, password: string, opts: Submitted) {
   let name = username;
@@ -338,6 +339,7 @@ export async function showBar(tabId: number, epoch = lockEpoch()): Promise<void>
 }
 
 function barInfoOf(p: PendingSave): BarInfo {
+  if (p.kind === "card" || p.kind === "identity") return formBarInfo(p);
   const base = { host: new URL(p.url).host, username: p.username };
   if (p.kind === "locked") return { kind: "locked", ...base };
   if (p.kind === "add") {
@@ -355,11 +357,14 @@ function barInfoOf(p: PendingSave): BarInfo {
   };
 }
 
-async function applyBarSave(p: AddSave | UpdateSave, req: Extract<FrameRequest, { type: "barAction" }>): Promise<void> {
+async function applyBarSave(p: Exclude<PendingSave, LockedSave>, req: Extract<FrameRequest, { type: "barAction" }>): Promise<void> {
+  if (p.kind === "card" || p.kind === "identity") return applyFormBarSave(p);
   if (p.kind === "add") {
     const u = new URL(p.url);
     // The bar lets the user correct the username of a new login before it is saved.
     await save({ type: 1, name: u.hostname, login: { username: req.username ?? p.username, password: p.password, uris: [{ uri: u.origin, match: null }] } });
+    const host = pageHost(p.url);
+    if (host) await updatePrivate((d) => { delete d.ssoProviders[host]; }).catch(() => undefined);
     return;
   }
   // One of the logins this prompt offered, never an id the bar makes up.

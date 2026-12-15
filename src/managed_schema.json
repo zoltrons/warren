@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "properties": {
+    "environment": {
+      "type": "object",
+      "description": "Preconfigured Vaultwarden server URL (compatible with Bitwarden's managed policy format).",
+      "properties": {
+        "base": {
+          "type": "string",
+          "description": "Base URL of the Vaultwarden server (e.g. https://vault.example.com)."
+        }
+      }
+    },
+    "serverUrl": {
+      "type": "string",
+      "description": "Direct base URL of the Vaultwarden server."
+    }
+  }
+}

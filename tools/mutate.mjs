@@ -75,7 +75,7 @@ const M = [
   ["epoch-pickerFinish", "src/background/picker.ts", "if (epoch !== lockEpoch()) return; // a lock ended the picker meanwhile", "", unit],
   ["epoch-passkeySave", "src/background/passkey.ts", '  if (pending.get(p.id) !== p) throw new UserError("sessionExpired", msg("errTheSiteCancelledThePasskey"));\n  assertEpoch(epoch);', '  if (pending.get(p.id) !== p) throw new UserError("sessionExpired", msg("errTheSiteCancelledThePasskey"));', unit],
   ["epoch-vaultCommit", "src/background/vault.ts", "    assertEpoch(epoch);\n    return run(cache);", "    return run(cache);", unit],
-  ["epoch-vaultLoad", "src/background/vault.ts", "    () => assertEpoch(epoch),\n  );\n\n/** Changes", "    () => undefined,\n  );\n\n/** Changes", unit],
+  ["epoch-vaultLoad", "src/background/vault.ts", "}, () => assertEpoch(epoch));\n\n/** Changes", "}, () => undefined);\n\n/** Changes", unit],
   ["epoch-vaultPut", "src/background/vault.ts", "  assertEpoch(epoch);\n  guard?.();", "  guard?.();", unit],
   // 3 pure-TS autofill engine invariants
   ["autofill-fillableCustom", "src/autofill/plan.ts", "if (!isFillable(f) || NOT_CUSTOM_TYPES.has(f.type) || isSearchBox(f)) continue;", "if (NOT_CUSTOM_TYPES.has(f.type) || isSearchBox(f)) continue;", unit],

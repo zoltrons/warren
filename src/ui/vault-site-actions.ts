@@ -1,5 +1,5 @@
 // Item view links to a login's site account pages, found through well-known URLs (background/change-password.ts).
-import type { VaultItem } from "../shared/messages.ts";
+import type { PageMatches, VaultItem } from "../shared/messages.ts";
 import { type Child, h, send, t } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
 import { passwordIsOld } from "../shared/search.ts";
@@ -26,4 +26,17 @@ export function siteActions(ctx: Ctx, summary: VaultItem | undefined, uris: stri
     risky ? action(ctx, "startPasswordChange", summary.id, "external", "changeOnSite") : null,
     !summary.hasPasskey && sites.some((u) => u.startsWith("https:")) ? action(ctx, "passkeyEnroll", summary.id, "fingerprint", "addPasskeyOnSite") : null,
   ];
+}
+
+/** Lookalike domain warning and remembered third-party sign-in hint shown under "On this site". */
+export function siteNoticeNodes(page: PageMatches): Child[] {
+  const out: Child[] = [];
+  if (page.lookalike) {
+    const text = page.lookalike.kind === "punycode" ? t("warnPunycodeSite") : t("warnLookalikeSite", page.lookalike.similarTo ?? "");
+    out.push(h("div", { class: "notice banner", role: "alert" }, icon("error"), h("div", { class: "body" }, h("p", { class: "caption" }, text))));
+  }
+  if (page.ssoHint) {
+    out.push(h("div", { class: "notice banner" }, icon("info"), h("div", { class: "body" }, h("p", { class: "caption" }, t("ssoSignedInWith", page.ssoHint)))));
+  }
+  return out;
 }

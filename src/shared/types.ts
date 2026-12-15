@@ -1,8 +1,10 @@
 // Shared domain types & strict discriminated unions for state, vault summaries, passkeys, and inline UI.
 import type { ClearClipboardDelay, EXPORT_FORMATS } from "./constants.ts";
+import type { LookalikeWarning } from "./lookalike.ts";
 
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 export type SignupUsernames = "private" | "usual" | "off";
+export type InlineMenuTrigger = "focus" | "icon";
 export type FieldKind = "login" | "card" | "identity";
 export type Phase = "setup" | "loggedOut" | "twoFactor" | "deviceLogin" | "locked" | "unlocked";
 
@@ -19,6 +21,8 @@ export interface Settings {
   neverSave: string[];
   blocked: string[];
   defaultManager: boolean;
+  /** Fill browser HTTP Basic / Digest authentication prompts (optional webRequestAuthProvider permission). */
+  basicAuth: boolean;
   favicons: boolean;
   autoCopyTotp: boolean;
   defaultUriMatch: number;
@@ -28,6 +32,7 @@ export interface Settings {
   autosubmit: boolean;
   inlineMenuCards: boolean;
   inlineMenuIdentities: boolean;
+  inlineMenuTrigger: InlineMenuTrigger;
   signupUsernames: SignupUsernames;
   contextMenu: boolean;
   showCardsOnTab: boolean;
@@ -40,6 +45,7 @@ export interface Settings {
 
 interface StateBase {
   serverUrl?: string;
+  managedServerUrl?: string;
   serverVersion?: string;
   syncedAt?: number;
   ssoError?: string;
@@ -73,7 +79,7 @@ export interface VaultItem {
   passwordDate?: number;
   /** A card past its expiry month. */
   expired?: true;
-  failed?: boolean; regexOnly?: true;
+  failed?: boolean; regexOnly?: true; equivOnly?: true;
 }
 
 /** What an in-app notice is about. Ids and server data only, never a decrypted name: the popup looks those up. */
@@ -83,7 +89,10 @@ export type NoticeBody =
   | { kind: "emergency"; who: string; waitDays: number };
 export type Notice = NoticeBody & { id: string; at: number };
 
-export interface PageMatches { tabId?: number; host?: string; origin?: string; items: VaultItem[]; }
+export interface PageMatches {
+  tabId?: number; host?: string; origin?: string; items: VaultItem[];
+  lookalike?: LookalikeWarning; ssoHint?: string;
+}
 export interface Folder { id: string; name: string; }
 export interface Collection extends Folder { organizationId: string; readOnly: boolean; myItems?: true; }
 export interface BreachResults { unconfigured?: true; stopped?: true; results: { email: string; names: string[] }[]; }
@@ -108,8 +117,13 @@ export interface MenuItem { id: string; type: number; name: string; sub: string;
 export interface MenuData {
   kind: FieldKind; locked: boolean; otp?: boolean; items: MenuItem[]; passkeys?: PasskeyCandidate[]; morePasskeys?: boolean;
   create: boolean; alias: boolean; generate: boolean; suggested?: string; username?: string;
+  suspiciousAction?: string; ssoHint?: string;
 }
-export interface BarInfo {
-  kind: "add" | "update" | "locked"; host: string; username: string;
-  choices?: { id: string; name: string; sub: string }[]; generated?: true; usernames?: string[]; addUsername?: true;
-}
+export type BarInfo =
+  | { kind: "locked"; host: string; username: string }
+  | {
+      kind: "add" | "update"; host: string; username: string;
+      choices?: { id: string; name: string; sub: string }[]; generated?: true; usernames?: string[]; addUsername?: true;
+    }
+  | { kind: "card"; host: string; label: string }
+  | { kind: "identity"; host: string; label: string; sub: string };

@@ -8,7 +8,7 @@ import { parseRange, sha1Hex } from "../shared/pwned-range.ts";
 import { isInsecureUri } from "../shared/uri-tools.ts";
 import { loadTotpSites, offersTotp } from "../shared/totp-sites.ts";
 import { asObject as o, asString as s, ci } from "../shared/validate.ts";
-import { MATCH, type Psl, parseUri, uriMatches } from "../autofill/match.ts";
+import { buildEquivMap, MATCH, type Psl, parseUri, uriMatches } from "../autofill/match.ts";
 import { restorePasskeyKeys, withoutPasskeyKeys } from "./passkey-keys.ts";
 import { hidesPasswords, restoreHiddenPasswords, withoutHiddenPasswords } from "./hidden-passwords.ts";
 import {
@@ -21,6 +21,7 @@ export {
   getSend, listSends, prepareImport, prepareSend, removeSend, sendEdit, upsertSend, withAuthType,
 } from "./io.ts";
 export { passkeyAssert, passkeyCandidates, passkeyCreate, passkeyDetails } from "./passkeys.ts";
+export { checkLookalike, formExists } from "./vault-check.ts";
 
 export const loaded = (): boolean => store.ciphers !== undefined;
 
@@ -52,6 +53,7 @@ export function loadVault(input: {
   collections: unknown[];
   orgs: Folder[];
   sendControls?: typeof store.sendControls;
+  equivalentDomains?: string[][];
 }): void {
   const { ciphers: encCiphers, folders: encFolders, sends: encSends, orgKeys, collections: encCollections, orgs } = input;
   if (Object.keys(orgKeys).length) {
@@ -78,6 +80,7 @@ export function loadVault(input: {
   store.collections = loadCollections(encCollections);
   store.organizations = orgs;
   store.sendControls = input.sendControls;
+  store.equivalentDomains = input.equivalentDomains ?? [];
   invalidateCaches();
 }
 
@@ -329,12 +332,12 @@ function indexCipherUris(c: Json, p: Psl, defaultMatch: number, byBase: Map<stri
   }
 }
 
-function getUriIndex(p: Psl, defaultMatch: number): { byBase: Map<string, Set<Json>>; always: Set<Json> } {
+function getUriIndex(p: Psl, defaultMatch: number): { byBase: Map<string, Set<Json>>; always: Set<Json>; equiv: Map<string, Set<string>> } {
   if (store.uriIndex?.defaultMatch === defaultMatch) return store.uriIndex;
   const byBase = new Map<string, Set<Json>>();
   const always = new Set<Json>();
   for (const c of store.ciphers?.values() ?? []) indexCipherUris(c, p, defaultMatch, byBase, always);
-  store.uriIndex = { defaultMatch, byBase, always };
+  store.uriIndex = { defaultMatch, byBase, always, equiv: buildEquivMap(store.equivalentDomains, p) };
   return store.uriIndex;
 }
 
@@ -344,10 +347,12 @@ export async function matchUri(url: string, defaultMatch: number): Promise<Vault
   const page = new URL(url);
   const pageBase = p.baseDomain(page.hostname);
   const idx = getUriIndex(p, defaultMatch);
+  const equiv = idx.equiv.get(pageBase);
   const candidates = new Set<Json>([...(idx.byBase.get(pageBase) ?? []), ...idx.always]);
+  if (equiv) for (const eq of equiv) for (const c of idx.byBase.get(eq) ?? []) candidates.add(c);
   const out: VaultItem[] = [];
   for (const c of candidates) {
-    const hit = loginMatch(c, page, p, defaultMatch, { regexTest: core.regexTest, pageBase });
+    const hit = loginMatch(c, page, p, defaultMatch, { regexTest: core.regexTest, pageBase, equiv });
     if (hit) out.push(hit);
   }
   return out.toSorted(byName);
@@ -358,13 +363,15 @@ export function loginMatch(
   page: URL,
   psl: Psl,
   defaultMatch: number,
-  opts?: { regexTest?: (pattern: string, text: string) => boolean; pageBase?: string },
+  opts?: { regexTest?: (pattern: string, text: string) => boolean; pageBase?: string; equiv?: ReadonlySet<string> },
 ): VaultItem | undefined {
   if (Number(c.type) !== 1) return undefined;
-  const hits = jsonList(o(c.login)?.uris).filter((u) => uriMatches(s(u.uri), uriMatchNum(u), page, psl, defaultMatch, opts?.regexTest, opts?.pageBase));
+  const uris = jsonList(o(c.login)?.uris);
+  const hits = uris.filter((u) => uriMatches(s(u.uri), uriMatchNum(u), page, psl, defaultMatch, opts?.regexTest, opts?.pageBase, opts?.equiv));
   if (!hits.length) return undefined;
   const regexOnly = hits.every((u) => (uriMatchNum(u) ?? defaultMatch) === MATCH.RegularExpression);
-  return { ...summary(c), ...(regexOnly ? { regexOnly: true as const } : {}) };
+  const direct = !opts?.equiv || hits.some((u) => uriMatches(s(u.uri), uriMatchNum(u), page, psl, defaultMatch, opts.regexTest, opts.pageBase));
+  return { ...summary(c), ...(regexOnly ? { regexOnly: true as const } : {}), ...(!direct ? { equivOnly: true as const } : {}) };
 }
 
 export function decryptText(values: string[]): string[] {

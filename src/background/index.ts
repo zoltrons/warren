@@ -28,7 +28,7 @@ import { coreAlive, coreCall } from "./core.ts";
 import { safeKdf } from "./kdf.ts";
 import { AUTOLOCK_ALARM, assertEpoch, lockEpoch, lockNow, touchAutoLock } from "./lock.ts";
 import {
-  clearTabState, getLocal, getSession, getSettings, restrictStorageAccess,
+  applyOrgGenPolicy, clearTabState, effectiveTimeoutAction, getLocal, getManagedServerUrl, getSession, getSettings, restrictStorageAccess,
   setDefaultManager, setLocal, updateSession, updateSettings,
 } from "./store.ts";
 import { generatorPrefs, hostOf, readPrivate, setGeneratorPrefs, setWordlist, updatePrivate, withWordlist } from "./private.ts";
@@ -39,7 +39,8 @@ import { omniboxOpen, omniboxSuggest } from "./omnibox.ts";
 import { alertCounts, dismissNotice, NOTICE_PREFIX, openPopup } from "./notices.ts";
 import { runWatch } from "./watch.ts";
 import { continuePasswordChange, openPasskeyEnroll, startPasswordChange } from "./change-password.ts";
-import { AUTOFILL_COMMAND, autofillFromGesture, copyNewPassword, fillShownTab, onContextMenu, pageMatches, readPageLogin, resumeFill, updateTabUi } from "./autofill.ts";
+import { AUTOFILL_CARD_COMMAND, AUTOFILL_COMMAND, AUTOFILL_IDENTITY_COMMAND, autofillFromGesture, autofillTypeFromGesture, copyNewPassword, fillShownTab, onContextMenu, pageMatches, readPageLogin, resumeFill, updateTabUi } from "./autofill.ts";
+import { registerBasicAuthEarly, setBasicAuth, syncBasicAuthListener } from "./basic-auth.ts";
 import { generateAlias, getAliasSettings, saveAliasSettings } from "./alias.ts";
 import {
   addAttachment, archive, breachEmails, clearClipboard, CLIPBOARD_ALARM, deleteAttachment, deleteFolder, deleteSend,
@@ -80,7 +81,10 @@ async function getState(): Promise<State> {
     getLocal("server"), getLocal("account"), getSession(), getSettings(), getLocal("syncedAt"), getLocal("biometric"),
   ]);
   const base = { settings, serverUrl: server?.url, serverVersion: server?.version, syncedAt, ...(session.ssoError ? { ssoError: session.ssoError } : {}) };
-  if (!server) return { phase: "setup", ...base };
+  if (!server) {
+    const managedServerUrl = await getManagedServerUrl();
+    return { phase: "setup", ...base, ...(managedServerUrl ? { managedServerUrl } : {}) };
+  }
   if (session.pending && session.pending.expiresAt > Date.now())
     return { phase: "twoFactor", ...base, email: session.pending.email, twoFactor: session.pending.challenge };
   if (session.deviceLogin && session.deviceLogin.expiresAt > Date.now())
@@ -122,7 +126,7 @@ const parseSettingHost = (v: string | undefined): string | undefined => {
 const DIRECT_SETTING_KEYS = [
   "autoLockMinutes", "timeoutAction", "lockOnSystemLock", "inlineMenu", "savePrompt", "favicons",
   "autoCopyTotp", "defaultUriMatch", "clearClipboardDelay", "autofillOnPageLoad", "autofillOnPageLoadDefault",
-  "autosubmit", "inlineMenuCards", "inlineMenuIdentities", "signupUsernames", "contextMenu",
+  "autosubmit", "inlineMenuCards", "inlineMenuIdentities", "inlineMenuTrigger", "signupUsernames", "contextMenu",
   "showCardsOnTab", "showIdentitiesOnTab", "quickActionMenus", "badgeCounter", "leakWatch",
 ] as const;
 
@@ -212,6 +216,7 @@ const routes: { [K in Request["type"]]: (req: Extract<Request, { type: K }>) => 
   logout: stateOp(() => logout()),
   setSettings: stateOp((r) => applySettings(r)),
   setDefaultManager: stateOp((r) => setDefaultManager(r.enabled)),
+  setBasicAuth: stateOp((r) => setBasicAuth(r.enabled)),
   passkeyPrompt: (r) => Promise.resolve(passkeyPrompt(r.id)),
   passkeyDecision: (r) => passkeyDecision(r.id, r.action, r.itemId, r.credentialId, r.replace === true),
   clipboardCopied: (r) => scheduleClipboardClear(r.hash).then(() => null),
@@ -240,7 +245,7 @@ const routes: { [K in Request["type"]]: (req: Extract<Request, { type: K }>) => 
   importVault: withUnlocked((r) => importVault(r.text, r.password)),
   saveFolder: withUnlocked((r) => saveFolder(r.name, r.id)),
   deleteFolder: withUnlocked((r) => deleteFolder(r.id)),
-  generate: withUnlocked(async (r) => coreCall({ op: "generate", options: await withWordlist(r.options) })),
+  generate: withUnlocked(async (r) => coreCall({ op: "generate", options: await withWordlist(await applyOrgGenPolicy(r.options)) })),
   aliasSettings: withUnlocked((r) => getAliasSettings(r.vendor)),
   setAliasSettings: withUnlocked((r) => saveAliasSettings(r.settings)),
   generateAlias: withUnlocked((r) => generateAlias(r.vendor)),
@@ -367,7 +372,7 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, reply: (r: Response<
 // ---------- alarms, push hub, and browser listeners ----------
 
 const timeout = async () => {
-  await ((await getSettings()).timeoutAction === "logout" ? logout() : lockNow());
+  await ((await effectiveTimeoutAction()) === "logout" ? logout() : lockNow());
   await updateTabUi();
 };
 
@@ -399,6 +404,8 @@ chrome.idle.onStateChanged.addListener((state) => {
 });
 chrome.commands.onCommand.addListener((command, tab) => {
   if (command === AUTOFILL_COMMAND) void autofillFromGesture(tab);
+  if (command === AUTOFILL_CARD_COMMAND) void autofillTypeFromGesture(tab, 3).catch((e: unknown) => console.warn("autofill", e));
+  if (command === AUTOFILL_IDENTITY_COMMAND) void autofillTypeFromGesture(tab, 4).catch((e: unknown) => console.warn("autofill", e));
   if (command === "new-password") void copyNewPassword().catch((e: unknown) => console.error(e));
   if (command === "lock-vault") void lockNow().then(updateTabUi, (e: unknown) => console.error(e));
 });
@@ -409,6 +416,8 @@ chrome.runtime.onInstalled.addListener(() => { void restrictStorageAccess(); voi
 declare const E2E: boolean;
 if (E2E) Object.assign(globalThis, { warrenTest: { autofillFromGesture, onContextMenu } });
 chrome.runtime.onStartup.addListener(() => { void restrictStorageAccess(); void ensurePasskeyScripts(); void timeout(); });
+registerBasicAuthEarly();
 void ensurePush().catch((e: unknown) => console.error(e));
 void ensurePasskeyScripts().catch((e: unknown) => console.error(e));
+void syncBasicAuthListener().catch((e: unknown) => console.error(e));
 void restrictStorageAccess();
