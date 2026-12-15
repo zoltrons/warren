@@ -175,12 +175,12 @@ export function buildItem(d: EditDraft): Json {
 }
 
 /** Live strength readout under the password field; updated in place so the caret stays put. */
-export function strengthMeter(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
+export function strengthMeter(input: HTMLInputElement | HTMLTextAreaElement, value: string, inputs: () => string[]) {
   const fill = h("i");
   const bar = h("div", { class: "meter", "aria-hidden": "true" }, fill);
   const text = h("span", { class: "meter-label" });
   const sync = (v: string) => {
-    const s = strength(v);
+    const s = strength(v, inputs());
     bar.dataset.level = String(s.level);
     text.textContent = v ? s.label : "";
     bar.hidden = !v;

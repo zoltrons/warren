@@ -139,9 +139,9 @@ export const notesFormatted = (): boolean => {
   }
 };
 
-function schemaFieldRow(ctx: Ctx, item: { id: string; name: string; type: number }, f: Spec, v: string): Child {
+function schemaFieldRow(ctx: Ctx, item: { id: string; name: string; type: number; username: string }, f: Spec, v: string): Child {
   if (item.type === 1 && f.key === "totp") return totpRow(ctx, item.id, v, item.name);
-  const s = item.type === 1 && f.key === "password" ? strength(v) : undefined;
+  const s = item.type === 1 && f.key === "password" ? strength(v, [item.name, item.username]) : undefined;
   return fieldRow(ctx, f.key, label(f.key), v, {
     icon: f.icon,
     secret: f.secret,
@@ -159,7 +159,7 @@ function schemaRows(ctx: Ctx, id: string, item: Json, type: number, data: Json):
   const expiry = type === 3 ? expiryRow(ctx, str(data.expMonth), str(data.expYear)) : undefined;
   // Like the official clients: the passkey sits after the password as "Created <date>"; creationDate is not encrypted.
   const passkey = passkeyOf(type, data);
-  const meta = { id, name: str(item.name), type };
+  const meta = { id, name: str(item.name), type, username: str(data.username) };
   for (const f of SCHEMA[type]?.fields ?? []) {
     if (passkey && f.key === "totp") rows.push(passkeyRow(passkey));
     const v = str(data[f.key]);
