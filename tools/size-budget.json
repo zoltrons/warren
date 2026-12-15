@@ -8,7 +8,7 @@
   "dist/ext/menu.js": 49152,
   "dist/ext/bar.js": 32768,
   "dist/ext/phishing.js": 16384,
-  "dist/ext/background.js": 212992,
+  "dist/ext/background.js": 229376,
   "dist/ext/offscreen.js": 32768,
   "dist/ext/worker.js": 131072,
   "dist/ext/popup.js": 262144,
