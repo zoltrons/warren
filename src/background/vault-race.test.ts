@@ -765,3 +765,35 @@ test("offline: a save the server could not be reached for waits, shows at once, 
   assert.deepEqual(local.outbox, []);
   assert.deepEqual((local.vault as { ciphers: unknown[] }).ciphers, [{ id: "srv", name: "2.new", revisionDate: "r2" }]);
 });
+
+test("offline: an editor still holding a sent item's made-up id saves to the server's id", async () => {
+  const { saveEncrypted, save } = await import("./vault.ts");
+  local.vault = cache(5);
+  delete local.outbox;
+  delete local.outboxIds;
+  const creating = saveEncrypted({ name: "2.made" });
+  await answer("/api/ciphers", new TypeError("Failed to fetch"));
+  await creating;
+  const madeUp = (local.outbox as { id: string }[])[0]?.id ?? "";
+  assert.ok(madeUp, "queued under a made-up id");
+
+  const syncing = sync(false);
+  await answer("/api/accounts/revision-date", 5);
+  await answer("/api/sync", syncBody([]));
+  await answer("/api/ciphers", { id: "srv-new", name: "2.made", revisionDate: "r1" });
+  await answer("/api/accounts/revision-date", 6);
+  await answer("/api/sync", syncBody([{ id: "srv-new", name: "2.made", revisionDate: "r1" }]));
+  await syncing;
+  assert.deepEqual(local.outboxIds, { [madeUp]: "srv-new" });
+
+  // The editor opened while offline saves with the id it was given.
+  reply.prepareSave = { id: "srv-new", name: "2.edit", lastKnownRevisionDate: "r1" };
+  try {
+    const saving = save({ id: madeUp, name: "edit" });
+    await answer("/api/ciphers/srv-new", { id: "srv-new", name: "2.edit", revisionDate: "r2" });
+    await saving;
+    assert.equal((lastReq.prepareSave as { item?: { id?: string } }).item?.id, "srv-new");
+  } finally {
+    delete reply.prepareSave;
+  }
+});
