@@ -153,10 +153,11 @@ interface ReportState {
   failed: boolean;
   emails?: BreachResults;
   emailsRunning?: boolean;
-  sites?: BreachedSite[];
-  sitesRunning?: boolean;
-  sitesFailed?: boolean;
+  /** The breached-sites check: absent until it starts. */
+  sites?: SitesCheck;
 }
+
+type SitesCheck = { state: "running" } | { state: "failed" } | { state: "done"; list: BreachedSite[] };
 
 interface VaultState {
   list: VaultList | undefined;

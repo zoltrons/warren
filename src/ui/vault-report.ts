@@ -121,7 +121,7 @@ export function reportView(ctx: Ctx): HTMLElement {
   const sections: Child[] = [];
   if (rep && d) {
     const live = (ids: string[]) => rows(ids).map((i) => i.id);
-    const siteIds = (rep.sites ?? []).map((x) => x.id);
+    const siteIds = breached(rep).map((x) => x.id);
     const clean = ![d.reused, d.weak, d.insecure, d.noTotp, siteIds].some((ids) => live(ids).length);
     sections.push(scoreCard(rep, d, live));
     if (clean && !rep.exposed) sections.push(h("div", { class: "empty" }, icon("shield"), h("strong", {}, t("reportClean")), h("p", {}, t("reportCleanHint"))));
@@ -158,26 +158,27 @@ async function breachCatalog(): Promise<SiteBreach[]> {
 /** Logins on sites breached after their password was set. Runs when the report opens: nothing about the vault leaves. */
 export async function checkSites(ctx: Ctx) {
   const rep = st.report;
-  if (!rep || rep.sitesRunning) return;
-  Object.assign(rep, { sitesRunning: true, sitesFailed: false });
+  if (!rep || rep.sites?.state === "running") return;
+  rep.sites = { state: "running" };
   try {
     const r = await send<BreachedSite[]>({ type: "breachedSites", breaches: await breachCatalog() });
     if (!r.ok) throw new Error(r.error);
-    rep.sites = r.data;
+    rep.sites = { state: "done", list: r.data };
   } catch {
-    rep.sitesFailed = true;
+    rep.sites = { state: "failed" };
   }
-  rep.sitesRunning = false;
   if (st.route.kind === "report") ctx.rerender();
 }
+
+const breached = (rep: ReportState): BreachedSite[] => (rep.sites?.state === "done" ? rep.sites.list : []);
 
 const HIBP = "https://haveibeenpwned.com";
 
 /** Which breach each listed site had, and the source the catalogue's licence asks to name. */
 function sitesNote(rep: ReportState): Child[] {
-  if (rep.sitesFailed) return [h("div", { class: "notice warn" }, icon("error"), h("div", {}, t("reportSitesFailed")))];
+  if (rep.sites?.state === "failed") return [h("div", { class: "notice warn" }, icon("error"), h("div", {}, t("reportSitesFailed")))];
   const live = new Set((st.list?.items ?? []).map((i) => i.id));
-  const hits = (rep.sites ?? []).filter((x) => live.has(x.id));
+  const hits = breached(rep).filter((x) => live.has(x.id));
   const named = [...new Map(hits.map((x) => [x.title, `${x.title} (${x.date})`])).values()].join(", ");
   const source = h("a", { href: HIBP, target: "_blank", rel: "noopener noreferrer", onclick: (e: Event) => (e.preventDefault(), void chrome.tabs.create({ url: HIBP })) }, "Have I Been Pwned");
   return [h("p", { class: "caption" }, named ? `${named}. ` : "", t("reportSitesNote"), " ", source)];
@@ -190,7 +191,7 @@ const SCORE_KEYS = ["scorePoor", "scoreFair", "scoreGood", "scoreExcellent"] as 
 function scoreCard(rep: ReportState, d: SecurityReport, live: (ids: string[]) => string[]): Child {
   const logins = (st.list?.items ?? []).filter((i) => i.type === 1).length;
   const score = securityScore(logins, {
-    exposed: live([...(rep.exposed?.keys() ?? [])]), sites: live((rep.sites ?? []).map((x) => x.id)),
+    exposed: live([...(rep.exposed?.keys() ?? [])]), sites: live(breached(rep).map((x) => x.id)),
     reused: live(d.reused), weak: live(d.weak), insecure: live(d.insecure), noTotp: live(d.noTotp),
   });
   if (score === null) return null;
