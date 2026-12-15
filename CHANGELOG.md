@@ -58,6 +58,9 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - The password strength meter and the weak-password report rate passwords by the patterns an attacker tries first
   (common words, keyboard walks, dates, sequences, the item's own name and username), not only by length and
   character classes.
+- Card, identity and address fields are recognized by their labels in German, French, Spanish, Italian,
+  Portuguese, Russian, Polish and Dutch as well as English and Turkish, and so are usernames, one-time codes,
+  search boxes, sign-up forms and sign-in buttons.
 
 ### Fixed
 

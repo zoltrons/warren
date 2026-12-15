@@ -38,51 +38,57 @@ export const TEXTLIKE: ReadonlySet<string> = new Set(["text", "email", "tel", ""
 export const OTP_TYPES: ReadonlySet<string> = new Set(["text", "tel", "number", "password", ""]);
 
 export const RE = {
-  otp: /one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification|confirmation.?code|security.?code|captcha|do[gğ]rulama.?kodu|sicherheitscode/,
-  passOtp: /one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification.?code|confirmation.?code|security.?code|captcha|do[gğ]rulama.?kodu|sicherheitscode/,
-  standaloneOtp: /one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification.?code|authenticator|do[gğ]rulama.?kodu|sicherheitscode|code.?de.?v[eé]rification/,
+  otp: /one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification|confirmation.?code|security.?code|captcha|do[gğ]rulama.?kodu|sicherheitscode|best[aä]tigungscode|code.?de.?v[eé]rification|c[oó]digo.?de.?verifica(ci[oó]n|[cç][aã]o)|codice.?di.?verifica|код.?подтвержд|kod.?weryfikacyjny|verificatiecode/,
+  passOtp: /one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification.?code|confirmation.?code|security.?code|captcha|do[gğ]rulama.?kodu|sicherheitscode|best[aä]tigungscode|code.?de.?v[eé]rification|c[oó]digo.?de.?verifica(ci[oó]n|[cç][aã]o)|codice.?di.?verifica|код.?подтвержд|kod.?weryfikacyjny|verificatiecode/,
+  standaloneOtp: /one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification.?code|authenticator|do[gğ]rulama.?kodu|sicherheitscode|best[aä]tigungscode|code.?de.?v[eé]rification|c[oó]digo.?de.?verifica(ci[oó]n|[cç][aã]o)|codice.?di.?verifica|код.?подтвержд|kod.?weryfikacyjny|verificatiecode/,
   captcha: /captcha/,
   // A field labelled only "Code" (Instagram 2FA): an OTP only when alone in its form, see isLoneCode.
   bareCode: /^(?:enter\s+)?(?:the\s+|your\s+)?(?:\d+.digit\s+)?(?:code|kod|kodu)$/,
-  skip: /search|(^|\s)q(\s|$)|query|newsletter|subscribe|promo|coupon|discount|voucher|gift.?card|quantity/,
+  skip: /search|(^|\s)q(\s|$)|query|newsletter|subscribe|promo|coupon|discount|voucher|gift.?card|quantity|suche|recherche|buscar|b[uú]squeda|cerca|pesquis|поиск|szukaj|zoek|gutschein|cup[oó]n|cupom|промокод|kupon|kortingscode/,
   honeypot: /honeypot|(^|\W)hp_|leave.?(this.?)?(field.?)?(blank|empty)|do.?not.?fill/,
-  user: /user|logon|login|sign.?in|e-?mail|mail|account|acct|identifier|customer|member|client|usr|uname|handle|nick|correo|benutzer|usuario|utilisateur|utente|gebruiker|kullan[iı]c[iı]|e-?posta|kimlik|tckn|tc.?no/,
+  user: /user|logon|login|sign.?in|e-?mail|mail|account|acct|identifier|customer|member|client|usr|uname|handle|nick|correo|benutzer|usuario|utilisateur|utente|gebruiker|kullan[iı]c[iı]|e-?posta|kimlik|tckn|tc.?no|nutzername|identifiant|usu[aá]rio|utilizador|u[zż]ytkownik|пользовател|логин|почта/,
   pass: /passw|passwd|password|pwd|parola|[sş]ifre|passwort|kennwort|mot.?de.?passe|contrase[nñ]a|senha|wachtwoord|has[lł]o|\bpass\b|\bpin\b|парол|密码|密碼|パスワード|비밀번호/,
   fresh: /\bnew\b|new.?pass|new.?pwd|new.?parola|confirm|repeat|retype|regis|sign.?up|create|join|yeni|tekrar|neu(?:es)?|nouveau|nuevo|nova|нов/,
   confirm: /confirm|repeat|retype|again|verify|tekrar|wiederhol|confirmer|confirmar|повтор|确认|確認/,
-  signupText: /sign.?up|register|create.?account|new.?account|join now|kay[iı]t|üye ol|hesap olu[sş]tur/,
+  signupText: /sign.?up|register|create.?account|new.?account|join now|kay[iı]t|üye ol|hesap olu[sş]tur|registr|konto.?erstellen|inscri|cr[eé]er.?un.?compte|crear.?cuenta|criar.?conta|crea.?account|регистрац|зарегистр|za[lł][oó][zż].?konto|account.?aanmaken/,
   signupAttrs: /sign.?up|regist|create.?(an.?|your.?)?account|new.?account|join|kay[iı]t|kaydol|üye ol|hesap olu[sş]tur|s'inscrire|cr[eé]er.?un.?compte|crear.?cuenta|cadastrar|зарегистр|注册|新規登録/,
-  newsletter: /newsletter|subscribe|bülten/,
-  loginStep: /log.?in|log.?on|sign.?in|continue|next|giri[sş]|devam|ileri|anmeld|einlogg|weiter|connexion|suivant|iniciar|siguiente|entrar|войти|далее|登录|ログイン/,
+  newsletter: /newsletter|subscribe|bülten|abonn|suscrib|iscriviti|nieuwsbrief|рассылк/,
+  loginStep: /log.?in|log.?on|sign.?in|continue|next|giri[sş]|devam|ileri|anmeld|einlogg|weiter|connexion|suivant|iniciar|siguiente|entrar|войти|далее|se.?connecter|accedi|avanti|continua|pr[oó]ximo|zaloguj|dalej|inloggen|volgende|doorgaan|登录|ログイン/,
   changeEmail: /change.?e-?mail|new.?e-?mail|update.?e-?mail/,
   sshKey: /ssh.?key|public.?key/,
   // Fields only a bank account, a driver's license, a passport or an SSH key fills: the inline menu offers those there.
   menuDocument: /iban|swift|routing.?(num|no)|sort.?code|account.?(num|no)|hesap.?no|kontonummer|passport|pasaport|reisepass|passeport|pasaporte|licen[cs]e.?(num|no)|driver.?s?.?licen|ehliyet|f[uü]hrerschein|permis.?de.?conduire|ssh.?key|public.?key/,
-  menuCard: /card.?num|cc.?num|cvc|cvv|csc|card.?holder|expir/,
-  menuLogin: /user|login|e-?mail|account|kullan[iı]c[iı]|e-?posta|kimlik|tckn|tc.?no/,
+  menuCard: /card.?num|cc.?num|cvc|cvv|csc|card.?holder|expir|kartennummer|karteninhaber|num[eé]ro.?de.?(la.?)?carte|n[uú]mero.?d[eo].?(la.?)?(tarjeta|cart[aã]o)|numero.?(della.?)?carta|номер.?карт|numer.?karty|kaartnummer/,
+  menuLogin: /user|login|e-?mail|account|kullan[iı]c[iı]|e-?posta|kimlik|tckn|tc.?no|benutzer|usuario|usu[aá]rio|utilisateur|identifiant|utente|gebruiker|u[zż]ytkownik|пользовател|логин|почта|correo|courriel/,
 } as const;
 
+// Card, identity and address labels in English, German, French, Spanish, Italian, Portuguese, Russian, Polish and
+// Dutch. Order matters: the first rule an item has a value for wins, so full-name phrases come before given names
+// and a card holder before both.
 export const FORM_RULES: readonly (readonly [string, RegExp])[] = [
-  ["cc-number", /card.?(num|number)|cc.?(num|number)|cardnumber/],
-  ["cc-csc", /cvc|cvv|csc|security.?code/],
-  ["cc-name", /card.?holder|name.?(on|of).?card|cc.?name/],
-  ["cc-exp-month", /exp.*(month|\bmm\b)|(^|\W)month/],
-  ["cc-exp-year", /exp.*(year|\byy|yyyy)|(^|\W)year/],
-  ["cc-exp", /expir|exp.?(date|iration)|valid.?thru|\bmm.?(yy|yyyy)\b/],
-  ["cc-type", /card.?type|brand/],
-  ["given-name", /first.?name|fname|given/],
-  ["additional-name", /middle.?name|mname/],
-  ["family-name", /last.?name|lname|surname|family/],
-  ["name", /full.?name|(^|\W)name($|\W)|your.?name/],
-  ["email", /e-?mail/],
-  ["tel", /phone|mobile|tel\b/],
-  ["organization", /company|organi[sz]ation/],
-  ["address-line1", /address.?(1|line.?1)|street/],
-  ["street-address", /street|address/],
-  ["address-level2", /city|town/],
-  ["address-level1", /state|province|region|county/],
-  ["postal-code", /zip|postal|postcode/],
-  ["country", /country/],
+  ["cc-number", /card.?(num|number)|cc.?(num|number)|cardnumber|kartennummer|num[eé]ro.?de.?(la.?)?carte|n[uú]mero.?d[eo].?(la.?)?(tarjeta|cart[aã]o)|numero.?(della.?)?carta|номер.?карт|numer.?karty|kaartnummer/],
+  ["cc-csc", /cvc|cvv|csc|security.?code|pr[uü]fziffer|kartenpr[uü]fnummer|cryptogramme|c[oó]digo.?de.?seguridad|c[oó]digo.?de.?seguran[cç]a|codice.?di.?sicurezza|beveiligingscode/],
+  ["cc-name", /card.?holder|name.?(on|of).?card|cc.?name|karteninhaber|titulaire.?de.?la.?carte|nom.?sur.?la.?carte|titular.?(de.?la.?tarjeta|do.?cart)|nombre.?en.?la.?tarjeta|titolare.?della.?carta|nome.?(no|do).?cart[aã]o|владел.*карт|имя.?на.?карт|w[lł]a[sś]ciciel.?karty|kaarthouder|naam.?op.?de.?kaart/],
+  ["cc-exp-month", /exp.*(month|\bmm\b)|(^|\W)month|monat|(^|\W)mois($|\W)|(^|\W)m[eê]s($|\W)|(^|\W)mese($|\W)|месяц|miesi[aą]c|(^|\W)maand($|\W)/],
+  ["cc-exp-year", /exp.*(year|\byy|yyyy)|(^|\W)year|jahr|ann[eé]e|(^|\W)(a[nñ]o|anno|rok|jaar)($|\W)|(^|[\s_])год($|[\s_])/],
+  ["cc-exp", /expir|exp.?(date|iration)|valid.?thru|\bmm.?(yy|yyyy)\b|ablauf|g[uü]ltig.?bis|vencimiento|caducidad|scadenza|validade|vencimento|срок.?действ|годен|wa[zż]no[sś][cć]|vervaldatum|geldig.?tot/],
+  ["cc-type", /card.?type|brand|kartentyp|type.?de.?carte|tipo.?d[ie].?(tarjeta|carta|cart[aã]o)|тип.?карт|typ.?karty|kaarttype/],
+  ["name", /nombre.?(y.?apellidos?|completo)|nome.?(e.?cognome|completo)|nom.?complet|vollst[aä]ndiger.?name|imi[eę].?i.?nazwisko|имя.?и.?фамилия|(^|[\s_])фио($|[\s_])|volledige.?naam/],
+  ["given-name", /first.?name|fname|given|vorname|pr[eé]nom|(^|[\W_])(nombre|nome)($|[\W_])|имя|imi[eę]|voornaam/],
+  ["additional-name", /middle.?name|mname|segundo.?nombre|отчество|tussenvoegsel/],
+  // A lone French "Nom" sits beside "Prénom" on most forms, so it is the family name.
+  ["family-name", /last.?name|lname|surname|family|nachname|(^|\W)nom($|\W)|apellido|cognome|sobrenome|фамилия|nazwisko|achternaam/],
+  ["name", /full.?name|(^|\W)name($|\W)|your.?name|(^|\W)naam($|\W)/],
+  ["email", /e-?mail|courriel|correo|почта/],
+  ["tel", /phone|mobile|tel\b|tel[eé]f|t[eé]l[eé]phone|телефон|handy|celular|cellulare|portable|mobiel/],
+  ["organization", /company|organi[sz]ation|firma|unternehmen|soci[eé]t[eé]|entreprise|empresa|azienda|организац|компани|bedrijf/],
+  ["address-line1", /address.?(1|line.?1)|street|stra(ss|ß)e|(^|\W)rue($|\W)|calle|(^|\W)rua($|\W)|улица|ulica|straat/],
+  ["street-address", /street|address|adres|direcci[oó]n|indirizzo|endere[cç]o|адрес/],
+  ["address-level2", /city|town|stadt|(^|\W)ort($|\W)|wohnort|ville|ciudad|citt[aà]|cidade|localidad|город|miasto|miejscowo|plaats/],
+  ["address-level1", /state|province|region|county|bundesland|provin[cz]|r[eé]gion|(^|\W)estado($|\W)|regione|regi[aã]o|област|wojew[oó]dztwo/],
+  // Not the Italian "CAP": captcha boxes are named "cap" too (e-Devlet).
+  ["postal-code", /zip|postal|postcode|postleitzahl|(^|\W)(plz|cep)($|\W)|почтов.*индекс|(^|[\s_])индекс($|[\s_])|kod.?pocztowy/],
+  ["country", /country|(^|\W)land($|\W)|(^|\W)pays($|\W)|pa[ií]s|paese|nazione|страна|(^|\W)kraj($|\W)/],
 ];
 
 /**
