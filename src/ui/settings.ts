@@ -44,7 +44,7 @@ const hostForm = (label: string, key: "addBlocked" | "addNeverSave") =>
 
 const boolRow = (
   settings: Settings,
-  key: "inlineMenu" | "inlineMenuCards" | "inlineMenuIdentities" | "showCardsOnTab" | "showIdentitiesOnTab" | "quickActionMenus" | "autoCopyTotp" | "contextMenu" | "badgeCounter" | "leakWatch" | "savePrompt" | "autosubmit" | "autofillOnPageLoad" | "favicons" | "lockOnSystemLock",
+  key: "inlineMenu" | "inlineMenuCards" | "inlineMenuIdentities" | "showCardsOnTab" | "showIdentitiesOnTab" | "quickActionMenus" | "autoCopyTotp" | "contextMenu" | "badgeCounter" | "leakWatch" | "phishingWarnings" | "savePrompt" | "autosubmit" | "autofillOnPageLoad" | "favicons" | "lockOnSystemLock",
   titleKey: string,
   hintKey?: string,
   extra: Props = {},
@@ -120,6 +120,7 @@ function autofillSection(s: Unlocked): HTMLElement {
       row(t("attentionBanner"), t("attentionBannerHint"), toggle(t("attentionBanner"), uiPref("attentionBanner") === "on", (b) => setUiPref("attentionBanner", b.checked ? "on" : "off"))),
       row(t("breachOnSave"), t("breachOnSaveHint"), toggle(t("breachOnSave"), uiPref("breachSave") === "on", (b) => setUiPref("breachSave", b.checked ? "on" : "off"))),
       boolRow(cfg, "leakWatch", "leakWatch", "leakWatchHint"),
+      boolRow(cfg, "phishingWarnings", "phishingWarnings", "phishingWarningsHint"),
       boolRow(cfg, "autosubmit", "autosubmit", "autosubmitHint"),
     ),
   );

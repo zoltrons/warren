@@ -1515,3 +1515,12 @@ html[data-compact="on"]:not(.frame) .page { gap: 8px; }
 
 /* Log in with device: the fingerprint phrase both devices show. */
 .phrase { display: block; font-family: var(--mono); font-size: var(--fs-title-small); font-weight: 500; line-height: 1.5; color: var(--primary); overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+
+/* Phishing warning page (phishing.html): a full tab, not the popup's fixed width. */
+body.warn-page { width: auto; min-height: 100vh; display: grid; place-items: center; padding: 2rem; }
+.warn-card { max-width: 32rem; display: grid; gap: 0.75rem; }
+.warn-card > svg.i { width: 2.5rem; height: 2.5rem; color: var(--error); }
+.warn-card h1 { margin: 0; font-size: 1.4rem; }
+.warn-card p { margin: 0; }
+.warn-card .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem; }
+.warn-card a { color: var(--primary); }

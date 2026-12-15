@@ -35,7 +35,7 @@ function copyStatic() {
   // Same UI in the side panel; the body class switches it to a fluid layout.
   writeFileSync(join(out, "sidepanel.html"), readFileSync(join(root, "src/ui/popup.html"), "utf8").replace('<html lang="en">', '<html lang="en" class="panel">').replace("<body>", '<body class="panel">'));
   cpSync(join(root, "src/ui/popup.css"), join(out, "popup.css"));
-  for (const f of ["menu.html", "bar.html"]) cpSync(join(root, "src/ui", f), join(out, f));
+  for (const f of ["menu.html", "bar.html", "phishing.html"]) cpSync(join(root, "src/ui", f), join(out, f));
   cpSync(join(root, "src/offscreen/offscreen.html"), join(out, "offscreen.html"));
   cpSync(join(wasmDir, "core_wasm_bg.wasm"), join(out, "core_wasm_bg.wasm"));
   if (!existsSync(join(root, "dist/psl.json"))) throw new Error("dist/psl.json missing: run `node tools/fetch-psl.mjs`");
@@ -60,6 +60,7 @@ const options = {
     popup: "src/ui/popup.ts",
     menu: "src/ui/menu.ts",
     bar: "src/ui/bar.ts",
+    phishing: "src/ui/phishing.ts",
   },
   outdir: out,
   entryNames: "[name]",

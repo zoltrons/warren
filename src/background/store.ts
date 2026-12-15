@@ -235,6 +235,8 @@ interface LocalSchema {
   private: string;
   /** The custom passphrase word list, newline-separated, encrypted with the user key. */
   wordlist: string;
+  /** The phishing list as sorted 64-bit host hashes, base64 (background/phishing.ts); public data. */
+  phishList: { at: number; data: string };
   /** Biometric unlock, when set up (removed on logout). */
   biometric: Biometric;
 }

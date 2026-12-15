@@ -3303,5 +3303,31 @@
   },
   "errNoDeviceKey": {
     "message": "Tarayıcı Warren'ın cihaz anahtarını saklamıyor (tüm siteler için çerezler mi engelli?). Yalnız PIN ile açma bunu gerektirir; \"Tarayıcı yeniden başlayınca ana parolayı sor\" açık kalsın."
+  },
+  "phishingWarnings": {
+    "message": "Oltalama sitelerine karşı uyar"
+  },
+  "phishingWarningsHint": {
+    "message": "Herkese açık Phishing.Database listesini günde bir kez GitHub'dan indirir ve açtığınız her siteyi bu cihazda onunla karşılaştırır. Ziyaret ettiğiniz siteler hiçbir yere gönderilmez."
+  },
+  "phishTitle": {
+    "message": "Warren bir oltalama sitesini engelledi"
+  },
+  "phishSource": {
+    "message": "Bu site şu kaynağın herkese açık oltalama listesinde:"
+  },
+  "phishLeave": {
+    "message": "Güvenli sayfaya git"
+  },
+  "phishContinue": {
+    "message": "Yine de devam et"
+  },
+  "phishBody": {
+    "message": "$P1$ bilinen oltalama siteleri listesinde. Parolanızı veya kartınızı almak için güvendiğiniz bir siteyi taklit ediyor olabilir.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
   }
 }

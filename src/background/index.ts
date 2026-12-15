@@ -6,9 +6,9 @@ import {
   type Request, type Response, type State,
 } from "../shared/messages.ts";
 import { dispatchBy } from "../shared/validate.ts";
-import { getServerInfo } from "../transport/config.ts";
-import { httpUrl, normalizeServerUrl } from "../shared/url.ts";
-import { NetworkError } from "../transport/http.ts";
+import { httpUrl } from "../shared/url.ts";
+import { refreshServerInfo, setServer } from "./server.ts";
+import "./phishing.ts";
 import {
   answerLoginRequest, cancelTwoFactor, checkDeviceLogin, confirmReprompt,
   duoTabUpdated, finishSso, login, loginPasskeyAdd, loginPasskeyCreateStart, loginPasskeyList,
@@ -26,7 +26,7 @@ import { safeKdf } from "./kdf.ts";
 import { AUTOLOCK_ALARM, assertEpoch, lockEpoch, lockNow, touchAutoLock } from "./lock.ts";
 import {
   applyOrgGenPolicy, clearTabState, effectiveTimeoutAction, getLocal, getManagedServerUrl, getSession, getSettings, restrictStorageAccess,
-  type Server, setDefaultManager, setLocal, updateSession, updateSettings,
+  type Server, setDefaultManager, updateSession, updateSettings,
 } from "./store.ts";
 import { generatorPrefs, hostOf, readPrivate, setGeneratorPrefs, setWordlist, updatePrivate, withWordlist } from "./private.ts";
 import { handleFrame, handlePage, resumeSaves, showBar } from "./inline.ts";
@@ -95,36 +95,6 @@ async function getState(): Promise<State> {
   return buildAccountState(base, account, session, bio);
 }
 
-const redirects = (base: string) =>
-  fetch(`${base}/api/config`, { redirect: "manual", credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(10_000) }).then(
-    (r) => r.type === "opaqueredirect", () => false,
-  );
-
-async function setServer(input: string): Promise<void> {
-  let url: string;
-  try {
-    url = normalizeServerUrl(input);
-  } catch (e) {
-    throw new UserError("invalid", e instanceof Error ? e.message : String(e));
-  }
-  const info = await getServerInfo(url).catch(async (e: unknown) => {
-    if (e instanceof NetworkError && (await redirects(url))) throw new UserError("badServer", msg("errThisAddressRedirectsElsewhereEnter"));
-    if (e instanceof NetworkError) throw e;
-    throw new UserError("badServer", msg("errThisDoesNotLookLike"));
-  });
-  const previous = await getLocal("server");
-  if (previous && previous.url !== url) await logout();
-  await setLocal("server", { url, ...info });
-}
-
-/** An extension update or a browser start may meet a server upgraded since its version was stored. */
-async function refreshServerInfo(): Promise<void> {
-  const server = await getLocal("server");
-  if (!server) return;
-  const info = await getServerInfo(server.url);
-  if ((await getLocal("server"))?.url === server.url) await setLocal("server", { url: server.url, ...info });
-}
-
 const parseSettingHost = (v: string | undefined): string | undefined => {
   if (v === undefined) return undefined;
   const h = hostOf(v);
@@ -136,7 +106,7 @@ const DIRECT_SETTING_KEYS = [
   "autoLockMinutes", "timeoutAction", "lockOnSystemLock", "inlineMenu", "savePrompt", "favicons",
   "autoCopyTotp", "defaultUriMatch", "clearClipboardDelay", "autofillOnPageLoad", "autofillOnPageLoadDefault",
   "autosubmit", "inlineMenuCards", "inlineMenuIdentities", "inlineMenuTrigger", "signupUsernames", "contextMenu",
-  "showCardsOnTab", "showIdentitiesOnTab", "quickActionMenus", "badgeCounter", "leakWatch",
+  "showCardsOnTab", "showIdentitiesOnTab", "quickActionMenus", "badgeCounter", "leakWatch", "phishingWarnings",
 ] as const;
 
 async function applySettings(req: Extract<Request, { type: "setSettings" }>): Promise<void> {

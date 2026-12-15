@@ -42,6 +42,8 @@ export interface Settings {
   badgeCounter: boolean;
   /** Check the vault's passwords against Have I Been Pwned once a week in the background (background/watch.ts). */
   leakWatch: boolean;
+  /** Warn before a site on the Phishing.Database list opens; the list is downloaded daily (background/phishing.ts). */
+  phishingWarnings: boolean;
 }
 
 interface StateBase {

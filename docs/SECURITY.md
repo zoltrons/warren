@@ -492,8 +492,8 @@ short on purpose. Either way the reason is given here or in Known gaps.
   window instead, so the flag is never bypassed by this path. The request is still tied to the
   current menu nonce and the browser-reported origin (invariants 1 and 4).
 
-- **Third parties are reached only on an explicit click or an opt-in setting.** There are five: the data breach
-  check, the breach catalogue and OpenStreetMap (this entry), the icon service the server may redirect to (website icons, off by default)
+- **Third parties are reached only on an explicit click or an opt-in setting.** There are six: the data breach
+  check, the breach catalogue, the phishing list and OpenStreetMap (this entry), the icon service the server may redirect to (website icons, off by default)
   and the selected email forwarding service (aliases), the two entries below. "Check for data breaches" on a
   login sends the first 5 hex digits of the password's SHA-1 to `api.pwnedpasswords.com` (k-anonymity,
   padded responses, no cookies, no referrer; `src/ui/pwned.ts`). It needs no new permission (the broad
@@ -503,7 +503,12 @@ short on purpose. Either way the reason is given here or in Known gaps.
   security report downloads Have I Been Pwned's public breach catalogue (`/api/v3/breaches`, no key, at most once a
   week, cached in the popup's `localStorage` because it is public data; `src/ui/vault-report.ts`) and the crypto worker
   matches its domains against the logins (`breachedSites`, `src/offscreen/vault-check.ts`): the request carries no
-  cookies, no referrer and nothing about the vault. Maps
+  cookies, no referrer and nothing about the vault. The opt-in "Warn about phishing sites" (off by default) downloads
+  the public Phishing.Database list from `raw.githubusercontent.com` at most once a day, whole, with no cookies or
+  referrer, so GitHub learns only that this browser fetched it; every site opened is matched on the device against
+  64-bit hashes of the hosts (`src/shared/phish-list.ts`, `src/background/phishing.ts`). A download under 1 000 hosts
+  never replaces a working list. A match sends the tab to `phishing.html`; its "Continue anyway" allows that host for
+  the browser session (`storage.session`, which content scripts cannot reach). Maps
   links go to OpenStreetMap only when the user opens them.
 - **In-app notices hold no decrypted vault data.** The bell's notices (`src/background/notices.ts`) live in
   `storage.session` (memory only, `TRUSTED_CONTEXTS`) and go at logout. They name items by id and sites by the

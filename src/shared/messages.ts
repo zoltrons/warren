@@ -97,6 +97,7 @@ const setSettingsSchema = refine(
     quickActionMenus: opt(bool),
     badgeCounter: opt(bool),
     leakWatch: opt(bool),
+    phishingWarnings: opt(bool),
   }),
   (s) => {
     if (s.autoLockMinutes !== undefined && !AUTO_LOCK_CHOICES.some((c) => c === s.autoLockMinutes))

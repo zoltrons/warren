@@ -3304,5 +3304,31 @@
   },
   "errNoDeviceKey": {
     "message": "The browser does not keep Warren's device key (are cookies blocked for every site?). PIN-only unlock needs it; keep \"Ask for master password after browser restart\" on."
+  },
+  "phishingWarnings": {
+    "message": "Warn about phishing sites"
+  },
+  "phishingWarningsHint": {
+    "message": "Downloads the public Phishing.Database list once a day from GitHub and checks each site you open against it on this device. The sites you visit are never sent anywhere."
+  },
+  "phishTitle": {
+    "message": "Warren blocked a phishing site"
+  },
+  "phishSource": {
+    "message": "This site is on the public phishing list from"
+  },
+  "phishLeave": {
+    "message": "Go to safety"
+  },
+  "phishContinue": {
+    "message": "Continue anyway"
+  },
+  "phishBody": {
+    "message": "$P1$ is on a list of known phishing sites. It may imitate a site you trust to take your password or card.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
   }
 }
