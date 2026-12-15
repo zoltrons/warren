@@ -14,6 +14,7 @@ test("matchSsoProvider recognizes third-party sign-in labels and OAuth URLs with
   assert.equal(matchSsoProvider("Download on Apple App Store"), undefined);
   assert.equal(matchSsoProvider("Follow us on GitHub"), undefined);
   assert.equal(matchSsoProvider("Connect GitHub"), undefined);
+  assert.equal(matchSsoProvider("Connect GitHub", "https://github.com/login/oauth/authorize?client_id=1"), undefined);
   // Providers' own domains are excluded from SSO reminders.
   assert.equal(isProviderOwnHost("github.com", "GitHub"), true);
   assert.equal(isProviderOwnHost("accounts.google.com", "Google"), true);

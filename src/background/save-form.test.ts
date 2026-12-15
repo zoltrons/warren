@@ -58,7 +58,7 @@ test("new identity queues save bar and skips already-saved address", async () =>
   const saved = session["save:8"] as { kind: "identity"; url: string; token: string; expiresAt: number; identity: typeof ident; label: string; sub: string };
   assert.deepEqual(formBarInfo(saved), { kind: "identity", host: "shop.test", label: "Ada Lovelace", sub: "12 Main St, London, SW1A" });
 
-  savedKeys.add("identity:ada|lovelace|12 main st|sw1a");
+  savedKeys.add("identity:ada|lovelace|12 main st||sw1a");
   await identitySubmitted(8, "https://shop.test/addr", ident, show);
   assert.equal(shown, 1);
 });

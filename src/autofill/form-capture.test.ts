@@ -7,6 +7,7 @@ test("parseExpiry handles MM/YY, MM/YYYY, hyphens, spaces, and rejects invalid m
   assert.deepEqual(parseExpiry("04/29"), { month: "4", year: "2029" });
   assert.deepEqual(parseExpiry("12 / 2031"), { month: "12", year: "2031" });
   assert.deepEqual(parseExpiry("01-30"), { month: "1", year: "2030" });
+  assert.deepEqual(parseExpiry("2029-04"), { month: "4", year: "2029" });
   assert.deepEqual(parseExpiry("00/29"), { month: "", year: "" });
   assert.deepEqual(parseExpiry("13/29"), { month: "", year: "" });
   assert.deepEqual(parseExpiry("invalid"), { month: "", year: "" });

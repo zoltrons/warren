@@ -8,7 +8,7 @@ import { getPsl, type Json, jsonList, store } from "./store-state.ts";
 const cipherFormKey = (kind: "card" | "identity", c: Json): string => {
   if (kind === "card") return cardDedupKey(s(o(c.card)?.number));
   const i = o(c.identity);
-  return identityDedupKey({ firstName: s(i?.firstName), lastName: s(i?.lastName), address1: s(i?.address1), postalCode: s(i?.postalCode) });
+  return identityDedupKey({ firstName: s(i?.firstName), lastName: s(i?.lastName), address1: s(i?.address1), address2: s(i?.address2), postalCode: s(i?.postalCode) });
 };
 
 /** Checks whether a card (by digits) or identity (by normalized name + address1 + postalCode) already exists in one IPC. */

@@ -370,7 +370,9 @@ export function loginMatch(
   const hits = uris.filter((u) => uriMatches(s(u.uri), uriMatchNum(u), page, psl, defaultMatch, opts?.regexTest, opts?.pageBase, opts?.equiv));
   if (!hits.length) return undefined;
   const regexOnly = hits.every((u) => (uriMatchNum(u) ?? defaultMatch) === MATCH.RegularExpression);
-  const direct = !opts?.equiv || hits.some((u) => uriMatches(s(u.uri), uriMatchNum(u), page, psl, defaultMatch, opts.regexTest, opts.pageBase));
+  // Direct means a non-regex URI matches without the equivalent domains: a regex hit must not clear equivOnly.
+  const isRegex = (u: Json) => (uriMatchNum(u) ?? defaultMatch) === MATCH.RegularExpression;
+  const direct = !opts?.equiv || hits.some((u) => !isRegex(u) && uriMatches(s(u.uri), uriMatchNum(u), page, psl, defaultMatch, opts.regexTest, opts.pageBase));
   return { ...summary(c), ...(regexOnly ? { regexOnly: true as const } : {}), ...(!direct ? { equivOnly: true as const } : {}) };
 }
 

@@ -52,11 +52,18 @@ async function readSessionRealms(now: number): Promise<Record<string, number>> {
   return out;
 }
 
-async function persistRealm(realmKey: string, now: number, epoch: number): Promise<void> {
-  const cur = await readSessionRealms(now);
-  if (epoch !== lockEpoch()) return;
-  cur[realmKey] = now;
-  await chrome.storage.session.set({ [SESSION_KEY]: cur }).catch(() => undefined);
+/** One read-modify-write at a time: two realms answered together must not drop each other's record. */
+let realmWrites: Promise<unknown> = Promise.resolve();
+function persistRealm(realmKey: string, now: number, epoch: number): Promise<void> {
+  const write = async () => {
+    const cur = await readSessionRealms(now);
+    if (epoch !== lockEpoch()) return;
+    cur[realmKey] = now;
+    await chrome.storage.session.set({ [SESSION_KEY]: cur }).catch(() => undefined);
+  };
+  const done = realmWrites.then(write, write);
+  realmWrites = done.catch(() => undefined);
+  return done;
 }
 
 function pruneLocalRealms(now: number): void {

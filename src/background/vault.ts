@@ -123,8 +123,9 @@ export async function sync(force: boolean): Promise<boolean> {
   // Forget fill and open stamps of items that no longer exist. Sync also runs locked (no key): skip then.
   const ids = new Set(r.ciphers.map((c) => asObject(c)?.id));
   const keep = <T>(m: Record<string, T>) => Object.fromEntries(Object.entries(m).filter(([id]) => ids.has(id)));
-  const policyChanged = JSON.stringify(cache?.orgPolicy) !== JSON.stringify(next.orgPolicy);
-  if (await isUnlocked()) await Promise.all([updatePrivate((d) => ((d.lastUsed = keep(d.lastUsed)), (d.opened = keep(d.opened)))), ...(policyChanged ? [touchAutoLock(epoch), relocateRefreshToken()] : [])]).catch(() => undefined);
+  // Any policy re-applies on each full sync: a failed worker load stores it without ever reaching this line.
+  const policy = Boolean(cache?.orgPolicy || next.orgPolicy);
+  if (await isUnlocked()) await Promise.all([updatePrivate((d) => ((d.lastUsed = keep(d.lastUsed)), (d.opened = keep(d.opened)))), ...(policy ? [touchAutoLock(epoch), relocateRefreshToken()] : [])]).catch(() => undefined);
   return true;
 }
 
@@ -178,9 +179,9 @@ export async function readItemSecret(op: "getCipher" | "totp", id: string): Prom
 }
 
 export async function save(item: Record<string, unknown>, collectionIds?: string[]): Promise<VaultList> {
-  const existingId = ci(item, "id");
+  const [epoch, existingId] = [lockEpoch(), ci(item, "id")];
   if (typeof existingId === "string" && existingId) await requireReprompt(existingId);
-  return saveEncrypted(await coreCall<Record<string, unknown>>({ op: "prepareSave", item }), undefined, collectionIds);
+  return saveEncrypted(await coreCall<Record<string, unknown>>({ op: "prepareSave", item }), () => assertEpoch(epoch), collectionIds);
 }
 
 export async function moveToOrg(id: string, organizationId: string, collectionIds: string[]): Promise<VaultList> {

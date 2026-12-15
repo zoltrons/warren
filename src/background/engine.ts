@@ -16,7 +16,8 @@ import { type TextRules, textRules } from "../shared/password-text.ts";
 
 async function focusActionWarning(details: CollectedPageDetails, formId: number | undefined, menu: FieldKind | undefined, pageUrl: string | undefined): Promise<string | undefined> {
   if (menu !== "login" || !pageUrl || formId === undefined) return undefined;
-  const action = details.forms.find((x) => x.formId === formId)?.action;
+  const form = details.forms.find((x) => x.formId === formId);
+  const action = form?.target ?? form?.action;
   if (!action?.trim()) return undefined;
   return suspiciousFormAction(pageUrl, action, await publicSuffixes().catch(() => undefined));
 }
@@ -223,13 +224,21 @@ type FramePlan =
   | { frameId: number; documentId: string; frameOrigin: string; ok: false; result: FillResult }
   | { frameId: number; documentId: string; frameOrigin: string; ok: true; plan: FillPlan };
 
-const safeCardOrigin = (origin: string, topOrigin: string): boolean =>
-  origin === topOrigin || URL.parse(origin)?.protocol === "https:";
+/** A card broadcast to the tab's frames: the origin whose frames get the whole fill; any other gets cc-* fields only. */
+const broadcastOrigin = (req: FillRequest): string | undefined =>
+  req.mode === "form" && req.crossOriginCard === true ? (req.topOrigin ?? req.origin) : undefined;
 
-function planHasSuspiciousAction(page: CollectedPageDetails, plan: FillPlan, origin: string, psl: Psl | undefined): boolean {
+/** The tab's own origin, the frame the user picked in (`picked`), or an HTTPS payment frame. */
+const safeCardOrigin = (origin: string, topOrigin: string, picked: string): boolean =>
+  origin === topOrigin || origin === picked || URL.parse(origin)?.protocol === "https:";
+
+/** Page-load fill (login, only empty fields) never writes into a form that submits to another site. */
+function planHasSuspiciousAction(page: CollectedPageDetails, plan: FillPlan, req: FillRequest, psl: Psl | undefined): boolean {
+  if (req.mode !== "login" || !req.onlyEmpty) return false;
+  const origin = req.origin;
   const fieldForm = new Map(page.fields.map((f) => [f.fieldId, f.formId]));
   const formIds = new Set(plan.ops.map((op) => fieldForm.get(op.fieldId)).filter((id): id is number => id !== undefined));
-  return page.forms.some((f) => formIds.has(f.formId) && Boolean(suspiciousFormAction(origin, f.action, psl)));
+  return page.forms.some((f) => formIds.has(f.formId) && Boolean(suspiciousFormAction(origin, f.target ?? f.action, psl)));
 }
 
 function planFrame(
@@ -242,10 +251,10 @@ function planFrame(
   try {
     const page = parsePageDetails(result);
     const scoped = req.inline?.frameId === frameId ? inlineScope(page, req.inline) : page;
-    const trustedOrigin = req.mode === "form" && req.topOrigin ? req.topOrigin : req.origin;
-    const isCrossOrigin = frameOrigin !== trustedOrigin;
-    const plan = scoped ? planFill(scoped, intentOf(req, isCrossOrigin)) : { ops: [] };
-    if (req.mode === "login" && req.onlyEmpty && planHasSuspiciousAction(page, plan, req.origin, psl)) {
+    // Only a card broadcast is limited in frames off the tab's origin; an identity keeps its own frame's fill.
+    const top = broadcastOrigin(req);
+    const plan = scoped ? planFill(scoped, intentOf(req, top !== undefined && frameOrigin !== top)) : { ops: [] };
+    if (planHasSuspiciousAction(page, plan, req, psl)) {
       return { frameId, documentId, frameOrigin, ok: false, result: { filled: false, reason: "origin" } };
     }
     return plan.ops.length
@@ -271,7 +280,7 @@ async function collectTargetFrames(
   // Abort if the tab's top frame navigated to another site while values were being read (Invariant 3).
   if (origins.find((o) => o.frameId === 0)?.result !== topOrigin) return [];
   const eligible = origins.flatMap((o) =>
-    typeof o.result === "string" && safeCardOrigin(o.result, topOrigin) ? [{ frameId: o.frameId, documentId: o.documentId, frameOrigin: o.result }] : [],
+    typeof o.result === "string" && safeCardOrigin(o.result, topOrigin, req.origin) ? [{ frameId: o.frameId, documentId: o.documentId, frameOrigin: o.result }] : [],
   );
   const perFrame = await Promise.all(
     eligible.map(async (f) => {

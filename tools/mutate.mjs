@@ -76,6 +76,8 @@ const M = [
   ["epoch-passkeySave", "src/background/passkey.ts", '  if (pending.get(p.id) !== p) throw new UserError("sessionExpired", msg("errTheSiteCancelledThePasskey"));\n  assertEpoch(epoch);', '  if (pending.get(p.id) !== p) throw new UserError("sessionExpired", msg("errTheSiteCancelledThePasskey"));', unit],
   ["epoch-vaultCommit", "src/background/vault.ts", "    assertEpoch(epoch);\n    return run(cache);", "    return run(cache);", unit],
   ["epoch-vaultLoad", "src/background/vault.ts", "}, () => assertEpoch(epoch));\n\n/** Changes", "}, () => undefined);\n\n/** Changes", unit],
+  ["equiv-onlyFlag", "src/offscreen/vault.ts", "...(!direct ? { equivOnly: true as const } : {})", "...({})", unit, "a login matched only through an equivalent domain is flagged"],
+  ["equiv-publicSuffix", "src/autofill/match.ts", "return base && !psl.isPublicSuffix(base) ? [base] : [];", "return base ? [base] : [];", unit, "equivalent domains match under Domain strategy only"],
   ["epoch-vaultPut", "src/background/vault.ts", "  assertEpoch(epoch);\n  guard?.();", "  guard?.();", unit],
   // 3 pure-TS autofill engine invariants
   ["autofill-fillableCustom", "src/autofill/plan.ts", "if (!isFillable(f) || NOT_CUSTOM_TYPES.has(f.type) || isSearchBox(f)) continue;", "if (NOT_CUSTOM_TYPES.has(f.type) || isSearchBox(f)) continue;", unit],

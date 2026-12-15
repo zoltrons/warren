@@ -18,8 +18,9 @@ test("formExists matches cards by digits and identities by normalized fields, sk
   assert.equal(formExists("card", "4111111111111111"), true);
   assert.equal(formExists("card", "5500000000000004"), false);
   assert.equal(formExists("card", "340000000000009"), false);
-  assert.equal(formExists("identity", "ada|lovelace|12 main st|sw1a"), true);
-  assert.equal(formExists("identity", "grace|hopper|12 main st|sw1a"), false);
+  assert.equal(formExists("identity", "ada|lovelace|12 main st||sw1a"), true);
+  assert.equal(formExists("identity", "grace|hopper|12 main st||sw1a"), false);
+  assert.equal(formExists("identity", "ada|lovelace|12 main st|apt 2|sw1a"), false);
 });
 
 test("checkLookalike flags confusables and punycode without overwriting a non-Domain store.uriIndex", async () => {

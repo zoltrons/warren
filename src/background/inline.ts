@@ -349,6 +349,12 @@ async function handleInlineAlias(tabId: number, ctx: InlineContext, epoch: numbe
   return res;
 }
 
+/** A login matched only through the server's equivalent domains is no passkey upgrade grant (SECURITY.md 10a). */
+async function rememberDirectFill(tabId: number, url: string, id: string, defaultMatch: number): Promise<void> {
+  const hit = (await coreCall<VaultItem[]>({ op: "matchUri", url, defaultMatch })).find((m) => m.id === id);
+  if (hit && !hit.equivOnly) await rememberFill(tabId, new URL(url).origin, id);
+}
+
 async function executeInlineLoginFill(tabId: number, ctx: InlineContext, id: string, epoch: number): Promise<FillResult> {
   const origin = new URL(ctx.url).origin;
   if (ctx.autofillType === "OneTimeCode") {
@@ -360,12 +366,12 @@ async function executeInlineLoginFill(tabId: number, ctx: InlineContext, id: str
     return first?.result ?? { filled: false };
   }
   const { username, password, totp } = await coreCall<{ username: string; password: string; totp?: string }>({ op: "fillData", id });
-  const { autosubmit, autoCopyTotp } = await getSettings();
+  const { autosubmit, autoCopyTotp, defaultUriMatch } = await getSettings();
   const [first] = await fillInFrames(tabId, { frameIds: [ctx.frameId] }, { mode: "login", inline: ctx, origin, username, password, totp, autosubmit, customFields: await customFieldsOf(id), epoch });
   const res = first?.result ?? { filled: false };
   if (res.filled) {
     await markUsed(id);
-    await rememberFill(tabId, origin, id);
+    await rememberDirectFill(tabId, ctx.url, id, defaultUriMatch);
     if (totp && autoCopyTotp && epoch === lockEpoch()) await copyToClipboard(totp);
   }
   return res;

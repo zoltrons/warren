@@ -30,3 +30,14 @@ test("extractOrgPolicy merges strictest generator and timeout rules (including 0
   assert.deepEqual(enforceGeneratorPolicy({ type: "pin", length: 4 }, policy?.generator), { type: "pin", length: 4 });
   assert.deepEqual(enforceGeneratorPolicy({ type: "username", usernameType: "word" }, policy?.generator), { type: "username", usernameType: "word" });
 });
+
+test("the generator policy binds owners too, fixes the type, and every required class gets one character", () => {
+  const owner = extractOrgPolicy([{ organizationId: "o", type: 2, enabled: true, data: { minLength: 20, useUpper: true, overridePasswordType: "password" } }], [{ id: "o", type: 0 }]);
+  assert.deepEqual(owner?.generator, { minLength: 20, useUpper: true, overrideType: "password" });
+  const out = enforceGeneratorPolicy({ type: "passphrase", length: 14, minUppercase: 0, minNumber: 20, sets: [{ chars: "abc", min: 1 }] }, owner?.generator);
+  assert.equal(out.type, "password");
+  assert.equal(out.length, 20);
+  assert.equal(out.minUppercase, 1);
+  // The page's own classes would skip the policy's flags in the core.
+  assert.equal(out.sets, undefined);
+});

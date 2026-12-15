@@ -13,6 +13,8 @@ const PROVIDER_HOSTS: Record<SsoProvider, readonly string[]> = {
 
 const ACTION_RE = /(?:^|[^\p{L}])(sign.?in|log.?in|continue|register|sign.?up|giri[sş]|devam)(?:$|[^\p{L}])/iu;
 
+const INTEGRATION_RE = /\b(connect|link|integrat|install|authori[sz]e|import|sync|ba[gğ]la|entegr)/i;
+
 const PROVIDER_PATTERNS: [SsoProvider, RegExp, RegExp][] = [
   ["Google", /\bgoogle\b/i, /^https:\/\/accounts\.google\.com\/(?:o\/oauth2|gsi\/)/i],
   ["Apple", /\bapple\b/i, /^https:\/\/appleid\.apple\.com\/auth\//i],
@@ -28,6 +30,8 @@ export function isProviderOwnHost(host: string, provider: SsoProvider): boolean 
 
 /** Pure matcher for button label + optional link href. */
 export function matchSsoProvider(text: string, href = ""): SsoProvider | undefined {
+  // "Connect GitHub" links an integration through the same OAuth URL: it is no sign-in.
+  if (INTEGRATION_RE.test(text)) return undefined;
   for (const [name, , urlRe] of PROVIDER_PATTERNS) {
     if (href && urlRe.test(href)) return name;
   }

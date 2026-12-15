@@ -68,6 +68,17 @@ test("an undecryptable item is read-only, so its empty placeholder is never save
   assert.equal(summary({ id: "y", type: 2, name: "n", edit: true }).readOnly, false);
 });
 
+test("a login matched only through an equivalent domain is flagged, and a regex hit does not clear the flag", () => {
+  const psl = new Psl(["test"]);
+  const login = (...uris: { uri: string; match: number | null }[]) => ({ id: "g", type: 1, name: "g", login: { uris } });
+  const page = new URL("https://video.test/");
+  const opts = { pageBase: "video.test", equiv: new Set(["mail.test"]) };
+  assert.equal(loginMatch(login({ uri: "https://mail.test", match: null }), page, psl, 0, opts)?.equivOnly, true);
+  // The server made a second URI a catch-all regex: still only an equivalent-domain match for automatic fills.
+  assert.equal(loginMatch(login({ uri: "https://mail.test", match: null }, { uri: ".*", match: 4 }), page, psl, 0, opts)?.equivOnly, true);
+  assert.equal(loginMatch(login({ uri: "https://video.test", match: null }), page, psl, 0, opts)?.equivOnly, undefined);
+});
+
 test("a login matched only by a regular-expression URI is flagged: its match type is not encrypted", () => {
   const psl = new Psl(["test"]);
   const login = (...uris: { uri: string; match: number | null }[]) => ({ id: "b", type: 1, name: "bank", login: { uris } });

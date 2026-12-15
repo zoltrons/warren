@@ -42,7 +42,8 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
    without a form, the planner uses shared ancestor blocks. Split card checkouts (explicit user-initiated
    card fills only, never logins, identities or custom fields) may fill HTTPS sibling payment iframes
    (e.g. Stripe/Adyen/Braintree) scoped to `cc-*` fields only, binding each frame's `collect` and
-   `execute` to its own `documentId` and `location.origin`; non-HTTPS cross-origin frames are refused.
+   `execute` to its own `documentId` and `location.origin`; non-HTTPS cross-origin frames are refused, except the
+   frame the user picked the card in (still `cc-*` fields only).
    Page-load autofill also refuses any login form whose `action` targets another site or downgrades
    `https:` to `http:`.
    A same-tab navigation or a tab switch between the click and the fill therefore cannot fill another

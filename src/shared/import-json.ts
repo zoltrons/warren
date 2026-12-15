@@ -19,6 +19,20 @@ function parseYear(v: unknown): string | null {
   return /^\d{2}$/.test(s) ? `20${s}` : null;
 }
 
+/** A custom field, or none when it has no value. `hidden` for secrets (Bitwarden field type 1). */
+const field = (name: string, value: string, hidden = false): Json[] => (value ? [{ name, value, type: hidden ? 1 : 0 }] : []);
+
+const EXTRA_VALUE_KEY: Record<string, string> = { totp: "totpUri", timestamp: "timestamp" };
+
+/** Proton's extra fields: the value sits under a key that depends on the type (content, totpUri, timestamp). */
+const protonFields = (list: unknown): Json[] =>
+  arr(list).flatMap((f) => {
+    const d = asObject(f.data);
+    const type = asString(f.type);
+    const value = strOrNum(d?.[EXTRA_VALUE_KEY[type] ?? "content"]);
+    return field(asString(f.fieldName) || type, value, type !== "text");
+  });
+
 function protonCard(meta: Json, c: Json): Json {
   const exp = asString(c.expirationDate);
   const [y = "", m = ""] = exp.includes("-") ? exp.split("-") : [];
@@ -31,26 +45,25 @@ function protonCard(meta: Json, c: Json): Json {
       expYear: parseYear(y),
       code: asString(c.verificationNumber) || null,
     },
+    fields: field("PIN", asString(c.pin), true),
   };
 }
 
 function protonLogin(meta: Json, c: Json): Json {
   const urls = Array.isArray(c.urls) ? c.urls.filter((u): u is string => typeof u === "string" && Boolean(u)) : [];
-  const username = asString(c.itemEmail) || asString(c.itemUsername);
+  const [email, user] = [asString(c.itemEmail), asString(c.itemUsername)];
   return {
     type: 1, name: asString(meta.name) || urls[0] || "Login", notes: asString(meta.note) || null,
     login: {
-      username: username || null,
+      username: email || user || null,
       password: asString(c.password) || null,
       totp: asString(c.totpUri) || null,
       uris: urls.map((uri) => ({ uri, match: null })),
     },
+    // Both set: the e-mail is the username, the other name is kept beside it.
+    fields: email && user && email !== user ? field("Username", user) : [],
   };
 }
-
-const protonNote = (meta: Json): Json => ({
-  type: 2, name: asString(meta.name) || "Note", notes: asString(meta.note) || null, secureNote: { type: 0 },
-});
 
 const protonSsh = (meta: Json, c: Json): Json => ({
   type: 5, name: asString(meta.name) || "SSH key", notes: asString(meta.note) || null,
@@ -63,23 +76,36 @@ const PROTON_IDENTITY: [string, ...string[]][] = [
   ["state", "stateOrProvince"], ["postalCode", "zipOrPostalCode"], ["country", "countryOrRegion"],
   ["ssn", "socialSecurityNumber"], ["passportNumber", "passportNumber"], ["licenseNumber", "licenseNumber"],
 ];
+const PROTON_IDENTITY_USED = new Set(PROTON_IDENTITY.flatMap(([, ...from]) => from));
+const SECRET_KEY_RE = /pass|secret|key|pin|code|number|ssn/i;
+
+/** What a fixed mapping leaves: other non-empty scalars, and the nested extra fields and sections. */
+function leftoverFields(c: Json, used: ReadonlySet<string>): Json[] {
+  const out: Json[] = [];
+  for (const [k, v] of Object.entries(c)) {
+    if (used.has(k)) continue;
+    if (Array.isArray(v) && k.startsWith("extra")) out.push(...(k === "extraSections" ? arr(v).flatMap((sec) => protonFields(sec.sectionFields)) : protonFields(v)));
+    else if (typeof v === "string" || typeof v === "number") out.push(...field(k, strOrNum(v), SECRET_KEY_RE.test(k)));
+  }
+  return out;
+}
 
 const protonIdentity = (meta: Json, c: Json): Json => ({
   type: 4, name: asString(meta.name) || "Identity", notes: asString(meta.note) || null,
   identity: Object.fromEntries(PROTON_IDENTITY.map(([to, ...from]) => [to, from.map((k) => asString(c[k])).find(Boolean) ?? null])),
+  fields: leftoverFields(c, PROTON_IDENTITY_USED),
 });
 
-/** Extra fields (text, hidden, TOTP) become custom fields: dropping them would lose secrets on the way in. */
-const protonFields = (data: Json): Json[] =>
-  arr(data.extraFields).map((f) => ({
-    name: asString(f.fieldName), value: asString(asObject(f.data)?.content) || null, type: asString(f.type) === "text" ? 0 : 1,
-  }));
+/** A note, or any type this importer does not know (Wi-Fi, custom, alias): its values become fields, never dropped. */
+const protonNote = (meta: Json, c: Json): Json => ({
+  type: 2, name: asString(meta.name) || "Note", notes: asString(meta.note) || null, secureNote: { type: 0 },
+  fields: leftoverFields(c, new Set()),
+});
 
 const PROTON_CONVERTERS: Record<string, (meta: Json, c: Json) => Json> = {
   login: protonLogin,
   creditCard: protonCard,
   identity: protonIdentity,
-  note: (meta) => protonNote(meta),
   sshKey: protonSsh,
 };
 
@@ -87,11 +113,10 @@ function protonItem(raw: Json, folderId: string | undefined): Json | undefined {
   if (Number(raw.state) === 2) return undefined;
   const data = asObject(raw.data);
   const meta = asObject(data?.metadata);
-  const content = asObject(data?.content);
-  const convert = data ? PROTON_CONVERTERS[asString(data.type)] : undefined;
-  if (!meta || !content || !convert) return undefined;
-  const fields = protonFields(data ?? {});
-  return { ...(folderId ? { folderId } : {}), favorite: raw.pinned === true, ...convert(meta, content), ...(fields.length ? { fields } : {}) };
+  if (!data || !meta) return undefined;
+  const item = (PROTON_CONVERTERS[asString(data.type)] ?? protonNote)(meta, asObject(data.content) ?? {});
+  const fields = [...arr(item.fields), ...protonFields(data.extraFields)];
+  return { ...(folderId ? { folderId } : {}), favorite: raw.pinned === true, ...item, fields };
 }
 
 /** Converts a Proton Pass unencrypted JSON export into Bitwarden import format. */
@@ -119,7 +144,14 @@ const dashlaneUri = (domain: string): string => {
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(domain) ? domain : `https://${domain}`;
 };
 
+const DASHLANE_IDS: [name: string, key: string][] = [["Login", "login"], ["E-mail", "email"], ["Secondary login", "secondaryLogin"]];
+
 function dashlaneLogin(x: Json): Json {
+  const seen = new Set<string>();
+  const ids = DASHLANE_IDS.flatMap(([name, key]) => {
+    const v = asString(x[key]);
+    return v && !seen.has(v) ? (seen.add(v), [{ name, v }]) : [];
+  });
   const domain = asString(x.domain);
   const uri = dashlaneUri(domain);
   return {
@@ -127,11 +159,13 @@ function dashlaneLogin(x: Json): Json {
     name: asString(x.title) || domain || "Login",
     notes: asString(x.note) || null,
     login: {
-      username: asString(x.login) || asString(x.email) || asString(x.secondaryLogin) || null,
+      username: ids[0]?.v ?? null,
       password: asString(x.password) || null,
       totp: asString(x.otpSecret) || null,
       uris: uri ? [{ uri, match: null }] : [],
     },
+    // The other identifiers stay beside the username instead of being dropped.
+    fields: ids.slice(1).flatMap(({ name, v }) => field(name, v)),
   };
 }
 
@@ -142,7 +176,7 @@ function dashlaneCard(x: Json): Json {
     notes: asString(x.note) || null,
     card: {
       cardholderName: asString(x.owner) || null,
-      number: asString(x.accountNumber) || asString(x.number) || null,
+      number: asString(x.cardNumber) || asString(x.accountNumber) || asString(x.number) || null,
       expMonth: parseMonth(x.expireMonth),
       expYear: parseYear(x.expireYear),
       code: asString(x.ccv) || asString(x.code) || null,
@@ -154,7 +188,8 @@ function dashlaneCard(x: Json): Json {
 function dashlaneJsonToExport(parsed: Json): Imported {
   const items: Json[] = [
     ...arr(ci(parsed, "AUTHENTIFIANT")).map(dashlaneLogin),
-    ...arr(ci(parsed, "PAYMENTMEAN")).map(dashlaneCard),
+    // Older exports name cards PAYMENTMEAN (accountNumber), newer ones PAYMENTMEANS_CREDITCARD (cardNumber).
+    ...[...arr(ci(parsed, "PAYMENTMEAN")), ...arr(ci(parsed, "PAYMENTMEANS_CREDITCARD"))].map(dashlaneCard),
     ...arr(ci(parsed, "SECURENOTE")).map((n) => ({
       type: 2, name: asString(n.title) || "Note", notes: asString(n.content) || asString(n.note) || null, secureNote: { type: 0 },
     })),
@@ -170,7 +205,7 @@ export function foreignJsonToExport(text: string): Imported | undefined {
   const obj = asObject(parsed);
   if (!obj) return undefined;
   if (asObject(obj.vaults) && !Array.isArray(obj.items)) return protonPassJsonToExport(obj);
-  if (Array.isArray(ci(obj, "AUTHENTIFIANT")) || Array.isArray(ci(obj, "PAYMENTMEAN")) || Array.isArray(ci(obj, "SECURENOTE"))) {
+  if (["AUTHENTIFIANT", "PAYMENTMEAN", "PAYMENTMEANS_CREDITCARD", "SECURENOTE"].some((k) => Array.isArray(ci(obj, k)))) {
     return dashlaneJsonToExport(obj);
   }
   return undefined;

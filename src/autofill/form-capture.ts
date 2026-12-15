@@ -44,6 +44,9 @@ const metaOf = (el: Field): string =>
 const valOf = (el: Field): string => el.value.trim();
 
 export function parseExpiry(raw: string): { month: string; year: string } {
+  // <input type=month> gives YYYY-MM.
+  const iso = raw.match(/^(\d{4})-(\d{2})$/);
+  if (iso) return parseExpiry(`${iso[2]}/${iso[1]}`);
   const m = raw.match(/^(\d{1,2})\s*[/\-.\s]\s*(\d{2,4})$/);
   if (!m) return { month: "", year: "" };
   const mo = Number(m[1]);
@@ -108,8 +111,12 @@ const CARD_SETTERS: [keyof CapturedCard, string, RegExp, (v: string) => string][
 function applyCardField(out: CapturedCard, f: Field, v: string): void {
   const ac = acTokens(f);
   const meta = metaOf(f);
-  for (const [key, token, re, map] of CARD_SETTERS) {
-    if (!out[key] && fieldMatches(ac, meta, token, re)) { out[key] = map(v); return; }
+  // An exact autocomplete token decides alone (cc-exp included); only a field without one goes by its name and id.
+  const byToken = CARD_SETTERS.find(([, token]) => ac.includes(token));
+  const hit = byToken ?? (ac.includes("cc-exp") ? undefined : CARD_SETTERS.find(([key, , re]) => !out[key] && re.test(meta)));
+  if (hit) {
+    if (!out[hit[0]]) out[hit[0]] = hit[3](v);
+    return;
   }
   if ((!out.expMonth || !out.expYear) && fieldMatches(ac, meta, "cc-exp", CC_EXP_RE)) {
     const parsed = parseExpiry(v);
@@ -142,12 +149,9 @@ function applyIdentityField(out: CapturedIdentity, f: Field, v: string): void {
     out.lastName = parts.slice(1).join(" ");
     return;
   }
-  for (const [key, tokens, re] of ID_MAP) {
-    if (!out[key] && (tokens.some((t) => ac.includes(t)) || re.test(meta))) {
-      out[key] = v;
-      return;
-    }
-  }
+  // An exact autocomplete token decides alone; only a field without one goes by its name, id and labels.
+  const hit = ID_MAP.find(([, tokens]) => tokens.some((t) => ac.includes(t))) ?? ID_MAP.find(([key, , re]) => !out[key] && re.test(meta));
+  if (hit && !out[hit[0]]) out[hit[0]] = v;
 }
 
 /** Pure helper to cap and classify a single identity key/value pair (also used in tests). */

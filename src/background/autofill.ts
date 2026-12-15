@@ -47,7 +47,8 @@ export async function pageMatches(): Promise<PageMatches> {
   if (!url) return { items: [] };
   const settings = await getSettings();
   const items = await matches(url);
-  const hasLogin = items.length > 0;
+  // A match only through the server's equivalent domains never mutes the lookalike warning (SECURITY.md 10a).
+  const hasLogin = items.some((i) => !i.equivOnly);
   const wanted = [settings.showCardsOnTab ? 3 : 0, settings.showIdentitiesOnTab ? 4 : 0].filter(Boolean);
   if (wanted.length) items.push(...(await coreCall<VaultList>({ op: "listVault" })).items.filter((i) => wanted.includes(i.type) && !i.failed));
   const [priv, lookalike] = await Promise.all([

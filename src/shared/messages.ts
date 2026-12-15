@@ -370,7 +370,7 @@ const fieldDetails = obj({
   label: pageString, labelAria: pageString, labelData: pageString, labelBefore: pageString, labelAfter: pageString,
   blockPath: blockPathField,
 });
-const formDetails = obj({ formId: num, htmlId: pageString, htmlName: pageString, action: pageString, text: opt(capped(MAX_FORM_TEXT)) });
+const formDetails = obj({ formId: num, htmlId: pageString, htmlName: pageString, action: pageString, target: opt(pageString), text: opt(capped(MAX_FORM_TEXT)) });
 const buttonDetails = obj({ fieldId: num, formId: opt(num), text: pageString, isSubmit: opt(bool), isHidden: opt(bool), blockPath: blockPathField });
 const collectedPageDetails = obj({
   origin: capped(MAX_FIELD), forms: bounded(MAX_FORMS, formDetails), fields: bounded(MAX_FIELDS, fieldDetails),

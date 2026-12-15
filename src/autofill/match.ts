@@ -96,8 +96,8 @@ export function buildEquivMap(groups: readonly (readonly string[])[], psl: Psl):
   for (const group of groups) {
     const bases = [...new Set(group.flatMap((raw) => {
       const host = parseUri(raw)?.hostname;
-      if (!host || psl.isPublicSuffix(host)) return [];
-      const base = psl.baseDomain(host);
+      // A public suffix (co.uk, github.io) maps to itself and would join every site under it.
+      const base = host ? psl.baseDomain(host) : "";
       return base && !psl.isPublicSuffix(base) ? [base] : [];
     }))];
     if (bases.length >= 2) linkEquivGroup(map, bases);

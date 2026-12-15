@@ -3,6 +3,7 @@
 import { cardBrand, cardDedupKey, identityDedupKey, storableBrand } from "../shared/card.ts";
 import type { BarInfo } from "../shared/messages.ts";
 import { coreCall } from "./core.ts";
+import { msg } from "./errors.ts";
 import { lockEpoch } from "./lock.ts";
 import { pageHost, readPrivate } from "./private.ts";
 import { getSettings, setTabState } from "./store.ts";
@@ -74,7 +75,7 @@ export async function cardSubmitted(
   const epoch = lockEpoch();
   if (!(await canOfferFormSave(url)) || (await cardAlreadySaved(card.number)) || epoch !== lockEpoch()) return;
   const brand = cardBrand(card.number) ?? "";
-  const label = `${brand || "Card"} •••• ${cardDedupKey(card.number).slice(-4)}`;
+  const label = `${brand || msg("typeCard")} •••• ${cardDedupKey(card.number).slice(-4)}`;
   await setTabState("save", tabId, { kind: "card", url, token: "", expiresAt: Date.now() + FORM_SAVE_TTL_MS, card, brand, label });
   await showBar(tabId, epoch);
 }
@@ -100,6 +101,8 @@ export function formBarInfo(p: CardSave | IdentitySave): BarInfo {
 }
 
 export async function applyFormBarSave(p: CardSave | IdentitySave): Promise<void> {
+  // Another tab's prompt may have saved it meanwhile: check again against the vault as it is now.
+  if (await (p.kind === "card" ? cardAlreadySaved(p.card.number) : identityAlreadySaved(p.identity))) return;
   if (p.kind === "card") {
     const brand = storableBrand(p.brand);
     await save({

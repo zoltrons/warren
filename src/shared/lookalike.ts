@@ -68,7 +68,8 @@ export function findLookalike(pageHost: string, savedBaseDomains: readonly strin
   return undefined;
 }
 
-const domainBase = (host: string, psl?: Psl): string => (psl ? psl.baseDomain(host) : host.split(".").slice(-2).join("."));
+/** Without the suffix list the whole host counts: guessing the last two labels makes bank.co.uk and evil.co.uk one site. */
+const domainBase = (host: string, psl?: Psl): string => (psl ? psl.baseDomain(host) : host);
 const isHttp = (u: URL): boolean => u.protocol === "http:" || u.protocol === "https:";
 const isDowngrade = (page: URL, target: URL): boolean => page.protocol === "https:" && target.protocol === "http:" && !isLoopback(target.hostname);
 
