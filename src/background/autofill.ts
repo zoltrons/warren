@@ -12,7 +12,8 @@ import { customFieldsOf, fillActiveField, type FillRequest, focusClickedField, f
 import { lockEpoch, touchAutoLock } from "./lock.ts";
 import { applyOrgGenPolicy, getLocal, getSession, getSettings, updateSession } from "./store.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
-import { copyToClipboard, ensureLoaded, isUnlocked, markUsed } from "./vault.ts";
+import { copyToClipboard } from "./clipboard.ts";
+import { ensureLoaded, isUnlocked, markUsed } from "./vault.ts";
 import { addGeneratorHistory } from "./seal.ts";
 import { generatorPrefs, isBlocked, readPrivate, ssoProviderFor, withWordlist } from "./private.ts";
 import { saveSelection, securityAnswer } from "./recovery.ts";

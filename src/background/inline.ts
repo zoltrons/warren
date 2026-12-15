@@ -15,7 +15,8 @@ import { conditionalCandidates, openConditional, rememberFill } from "./passkey.
 import { applyOrgGenPolicy, getLocal, getSettings, getTabState, setTabState, updateSession } from "./store.ts";
 import { generateAlias, readyAliasVendor } from "./alias.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
-import { copyToClipboard, ensureLoaded, isUnlocked, markUsed } from "./vault.ts";
+import { copyToClipboard } from "./clipboard.ts";
+import { ensureLoaded, isUnlocked, markUsed } from "./vault.ts";
 import { addGeneratorHistory } from "./seal.ts";
 import { type GeneratorPrefs, generatorPrefs, isBlocked, pageHost, readPrivate, ssoProviderFor, updatePrivate, withWordlist } from "./private.ts";
 import { handleBarFrame, loginSubmitted, offerGeneratedSave, showBar } from "./save-bar.ts";

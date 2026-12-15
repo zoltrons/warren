@@ -3283,5 +3283,23 @@
   },
   "noticePasskeyStaleSub": {
     "message": "The site says so; open the item to remove it."
+  },
+  "savedOffline": {
+    "message": "Saved on this device. It goes to the server once it can be reached."
+  },
+  "noticeOfflineCopy": {
+    "message": "An offline change was kept as a copy"
+  },
+  "noticeOfflineCopySub": {
+    "message": "The item changed elsewhere meanwhile; compare the two and delete one."
+  },
+  "errItemWaitsForSync": {
+    "message": "This item has an offline change the server does not have yet. Try again once the server can be reached."
+  },
+  "noticeOfflineRefused": {
+    "message": "The server refused an offline change"
+  },
+  "noticeOfflineRefusedSub": {
+    "message": "The item stays as the server has it; make the change again."
   }
 }

@@ -34,16 +34,18 @@ import { ensurePasskeyScripts, onPasskeyPort, onWindowRemoved, passkeyDecision, 
 import { startFieldPicker, takeFieldPick } from "./picker.ts";
 import { omniboxOpen, omniboxSuggest } from "./omnibox.ts";
 import { alertCounts, dismissNotice, NOTICE_PREFIX, openPopup } from "./notices.ts";
-import { runWatch } from "./watch.ts";
+import { breachEmails, runWatch } from "./watch.ts";
 import { continuePasswordChange, openPasskeyEnroll, startPasswordChange } from "./change-password.ts";
 import { AUTOFILL_CARD_COMMAND, AUTOFILL_COMMAND, AUTOFILL_IDENTITY_COMMAND, autofillFromGesture, autofillTypeFromGesture, copyNewPassword, fillShownTab, onContextMenu, pageMatches, readPageLogin, resumeFill, updateTabUi } from "./autofill.ts";
 import { registerBasicAuthEarly, setBasicAuth, syncBasicAuthListener } from "./basic-auth.ts";
 import { generateAlias, getAliasSettings, saveAliasSettings } from "./alias.ts";
 import {
-  addAttachment, archive, breachEmails, clearClipboard, CLIPBOARD_ALARM, deleteAttachment, deleteFolder, deleteSend,
-  downloadAttachment, ensureLoaded, exportVault, getSend, importVault, list as vaultList, moveToOrg, purge,
-  readItemSecret, requireUnlocked, restore, save, saveFolder, saveSend, scheduleClipboardClear, sendList, setCollections, sync, trash,
+  addAttachment, archive, deleteAttachment, deleteFolder, deleteSend, downloadAttachment, ensureLoaded,
+  getSend, list as vaultList, moveToOrg, purge, readItemSecret, requireUnlocked, restore, save,
+  saveFolder, saveSend, sendList, setCollections, sync, trash,
 } from "./vault.ts";
+import { clearClipboard, CLIPBOARD_ALARM, scheduleClipboardClear } from "./clipboard.ts";
+import { exportVault, importVault } from "./vault-io.ts";
 import { addGeneratorHistory, clearGeneratorHistory, generatorHistory } from "./seal.ts";
 
 async function isSessionUnlocked(session: Awaited<ReturnType<typeof getSession>>): Promise<boolean> {

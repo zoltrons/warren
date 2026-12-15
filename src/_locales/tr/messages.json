@@ -3282,5 +3282,23 @@
   },
   "noticePasskeyStaleSub": {
     "message": "Site bunu bildirdi; kaldırmak için öğeyi açın."
+  },
+  "savedOffline": {
+    "message": "Bu cihaza kaydedildi. Sunucuya ulaşılınca oraya da gider."
+  },
+  "noticeOfflineCopy": {
+    "message": "Çevrimdışı bir değişiklik kopya olarak saklandı"
+  },
+  "noticeOfflineCopySub": {
+    "message": "Öğe bu arada başka yerde değişti; ikisini karşılaştırıp birini silin."
+  },
+  "errItemWaitsForSync": {
+    "message": "Bu öğenin sunucuya henüz gitmemiş çevrimdışı bir değişikliği var. Sunucuya ulaşılınca yeniden deneyin."
+  },
+  "noticeOfflineRefused": {
+    "message": "Sunucu çevrimdışı bir değişikliği reddetti"
+  },
+  "noticeOfflineRefusedSub": {
+    "message": "Öğe sunucudaki hâliyle kalıyor; değişikliği yeniden yapın."
   }
 }

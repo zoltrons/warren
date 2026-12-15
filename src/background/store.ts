@@ -12,6 +12,7 @@ import type { fullSync } from "../transport/vault.ts";
 import type { HistoryEntry, KdfParams, Notice, Settings, TwoFactorChallenge } from "../shared/messages.ts";
 import type { InlineContext, PendingSave } from "./inline.ts";
 import type { PickedField } from "./picker.ts";
+import type { QueuedSave } from "./outbox.ts";
 
 export type PickerState =
   | { tabId: number; panel: boolean; done?: false }
@@ -210,6 +211,8 @@ type StoredSettings = Partial<Omit<Settings, "neverSave" | "blocked" | "clearCli
 
 interface LocalSchema {
   vault: VaultCache;
+  /** Saves made while the server could not be reached, already encrypted and shown in `vault` (outbox.ts). */
+  outbox: QueuedSave[];
   /** `vault.orgPolicy` on its own: read on every popup request (auto-lock), so never through the whole vault. */
   orgPolicy: OrgPolicy;
   /** When the last sync finished (epoch ms), kept apart so a sync that finds nothing new does not rewrite the vault. */

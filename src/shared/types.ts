@@ -89,6 +89,10 @@ export type NoticeBody =
   | { kind: "passkeyUpgraded"; itemId: string; rpId: string }
   /** The site said (Signal API) it no longer accepts a passkey of this item: the user decides whether it goes. */
   | { kind: "passkeyStale"; itemId: string; rpId: string }
+  /** A change saved offline met a newer copy on the server: it was kept as this new item instead. */
+  | { kind: "offlineCopy"; itemId: string }
+  /** The server refused a change saved offline: the item stays as the server has it. */
+  | { kind: "offlineRefused"; itemId: string }
   | { kind: "exposed"; itemIds: string[] }
   | { kind: "emergency"; who: string; waitDays: number };
 export type Notice = NoticeBody & { id: string; at: number };
@@ -106,6 +110,8 @@ export interface SecurityReport { reused: string[]; weak: string[]; insecure: st
 export interface VaultList {
   items: VaultItem[]; folders: Folder[]; trash: VaultItem[]; archive: VaultItem[];
   organizations?: Folder[]; collections?: Collection[]; syncedAt?: number;
+  /** This save waits on this device for the server (outbox.ts). */
+  queued?: true;
   collectionUnavailable?: true;
   opened?: Record<string, { n: number; at: number }>;
 }

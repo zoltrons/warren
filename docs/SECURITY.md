@@ -114,7 +114,8 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
 5. **Only the service worker may talk to the offscreen document.** `sender.url === background.js`,
    `sender.tab` absent (`src/offscreen/offscreen.ts`). Conversely the worker answers only its parent.
 
-6. **Vault secrets are never written unencrypted to disk.** `storage.local` holds the encrypted cache, the
+6. **Vault secrets are never written unencrypted to disk.** `storage.local` holds the encrypted cache (with saves made
+   while the server was out of reach: `outbox`, the cipher request exactly as it would have been sent, see 8e), the
    protected user key, the wrapped PIN, an encrypted generator history, encrypted alias settings and the refresh token
    sealed with the user key (`storeRefreshToken`). The 2FA remember tokens are the exception, see Known gaps. Access tokens, and a typed password waiting in the
    save bar until it expires (5 minutes; 30 for one Warren generated into the page) or the vault locks (one typed while
@@ -230,6 +231,20 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
     worker with their key wrapped for this account, kept only for that view and dropped by the lock; their key never
     joins this account's session (`emergency_view`, `crates/core-wasm/src/api.rs`). A takeover derives the new master
     key with the KDF the server reports, which must pass the same floor as a login (invariant 7a).
+
+8e. **An offline save never overwrites a newer copy and never goes to another account.** A save of a personal item
+    whose request found no server (no answer, or a proxy's 502/503/504) waits in `storage.local` `outbox` as the
+    ciphertext request it was, and the vault shows it (`background/outbox.ts`). Organization items and new items with
+    collections never wait. The next sync sends the queue before storing what it fetched, with the account's own
+    token and user id, only while the account that queued it is still the one signed in (`ownerEpoch`); login and
+    logout delete the queue with the cache. An edit keeps its `lastKnownRevisionDate`: the server refuses it if the
+    item changed meanwhile, and the save is then kept as a new item with an in-app notice; a later offline edit of
+    the same item keeps the first one's revision, so it never overwrites another device's change unseen. A save whose
+    name ciphertext the server already holds (an attempt landed after all) is not sent twice, and an earlier one that
+    landed is edited instead of created again. Any other server-side change to a waiting item (trash, archive,
+    attachments, collections, move to an organization, a passkey) first sends the queue and is refused while the item
+    still waits. A save the server refuses outright (4xx, not a conflict) leaves the queue with a notice; a server error
+    keeps it for the next sync.
 
 9. **Origin keys are best effort, never fatal.** One undecryptable organization key must not make the
    personal vault unreadable (`crates/core-wasm/src/api.rs` `set_org_keys`, plus the `try/catch` in

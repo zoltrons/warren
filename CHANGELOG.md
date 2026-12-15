@@ -36,6 +36,9 @@ All notable changes to Warren. Versions match the `v*` release tags.
   passkeys.
 - A site that says a saved passkey is no longer valid gets an in-app notice for that item; the editor can remove the
   passkey.
+- Offline saves: when the server cannot be reached, a change to a personal item (from the editor or the save bar) is
+  kept on this device, encrypted, and shows in the vault at once. The next sync sends it. If the item changed
+  elsewhere in the meantime, your version is kept as a separate item and a notice says so.
 
 ### Changed
 

@@ -256,7 +256,7 @@ async function saveEdit(ctx: Ctx, d: EditDraft, isNew: boolean) {
   st.item = undefined;
   await refreshPageMatches(); // a new login for this site joins "On this site"
   open(ctx, isNew ? { kind: "list" } : { kind: "item", id: str(d.base.id) });
-  toast(ctx, t("saved"));
+  toast(ctx, t(r.data.queued ? "savedOffline" : "saved"));
   maybeCheckBreachOnSave(ctx, d);
 }
 

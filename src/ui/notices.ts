@@ -62,6 +62,14 @@ function describe(ctx: Ctx, n: Notice): { ic: IconName; title: string; sub: stri
       const name = itemName(n.itemId);
       return { ic: "key", title: t("noticePasskeyStale", n.rpId), sub: [name, t("noticePasskeyStaleSub")].filter(Boolean).join(" · "), ...(name ? { go: () => open(ctx, { kind: "item", id: n.itemId }) } : {}) };
     }
+    case "offlineCopy": {
+      const name = itemName(n.itemId);
+      return { ic: "copy", title: t("noticeOfflineCopy"), sub: [name, t("noticeOfflineCopySub")].filter(Boolean).join(" · "), ...(name ? { go: () => open(ctx, { kind: "item", id: n.itemId }) } : {}) };
+    }
+    case "offlineRefused": {
+      const name = itemName(n.itemId);
+      return { ic: "error", title: t("noticeOfflineRefused"), sub: [name, t("noticeOfflineRefusedSub")].filter(Boolean).join(" · "), ...(name ? { go: () => open(ctx, { kind: "item", id: n.itemId }) } : {}) };
+    }
     case "exposed": {
       const names = n.itemIds.flatMap((id) => itemName(id) ?? []);
       return { ic: "error", title: plural("noticeExposed", n.itemIds.length), sub: names.join(", "), go: () => open(ctx, { kind: "report", check: true }) };
