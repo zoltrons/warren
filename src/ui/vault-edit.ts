@@ -11,6 +11,7 @@ import { pwnedCount } from "./pwned.ts";
 import {
   barcodeDetector,
   buildItem,
+  dropTarget,
   moveButtons,
   pickFromPage,
   scanPageQr,
@@ -178,7 +179,7 @@ function customFieldRow(ctx: Ctx, d: EditDraft, f: EditDraft["fields"][number], 
   if (linkable.length) typeOpts.push(["3", t("fieldLinked")]);
   return h(
     "div",
-    { class: "field-card", "data-row": "field" },
+    { class: "field-card", "data-row": "field", ...dropTarget(ctx, d.fields, i) },
     h(
       "div",
       { class: "field-card-top" },

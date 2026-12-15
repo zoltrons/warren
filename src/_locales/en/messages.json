@@ -3258,5 +3258,8 @@
   },
   "reportSitesFailed": {
     "message": "The list of breached sites could not be downloaded."
+  },
+  "dragToReorder": {
+    "message": "Drag to reorder"
   }
 }

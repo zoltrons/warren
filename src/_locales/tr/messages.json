@@ -3257,5 +3257,8 @@
   },
   "reportSitesFailed": {
     "message": "İhlal edilen siteler listesi indirilemedi."
+  },
+  "dragToReorder": {
+    "message": "Sıralamak için sürükleyin"
   }
 }

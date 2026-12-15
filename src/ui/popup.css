@@ -1162,6 +1162,10 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
   background: transparent; border: 1px solid var(--outline);
 }
 .field-card-top, .field-card-bottom { display: flex; align-items: center; gap: 4px; }
+/* Drag to reorder: the grip leads the card's actions; the card dims while dragged, its target gets an outline. */
+.drag-grip { display: inline-flex; padding: 6px 2px; color: var(--on-surface-variant); cursor: grab; touch-action: none; }
+.field-card.dragging { opacity: 0.5; }
+.field-card.drop-target { outline: 2px solid var(--primary); outline-offset: -2px; }
 .field-card-top { padding-bottom: 4px; border-bottom: 1px solid var(--outline-variant); }
 .field-card-top:last-child { padding-bottom: 0; border-bottom: 0; }
 .field-card input {

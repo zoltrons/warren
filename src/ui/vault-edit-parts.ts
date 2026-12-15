@@ -1,4 +1,5 @@
 // Item editor support: draft init/build, field picker stash/return, URI editor, strength meter, QR scan, reorder.
+import { moveTo } from "./list-order.ts";
 import { URI_MATCH, URI_MATCH_ADVANCED } from "../shared/constants.ts";
 import { linkedIdFor, linkedKey } from "../shared/linked-fields.ts";
 import { type Child, enter, h, inPanel, inputVal, isRecord, leave, rowOf, send, t, withChevron } from "./dom.ts";
@@ -237,7 +238,7 @@ export function uriEditor(ctx: Ctx, d: EditDraft): Child[] {
     const isOpen = st.uriOpen.has(i);
     return h(
       "div",
-      { class: "field-card", "data-row": "uri" },
+      { class: "field-card", "data-row": "uri", ...dropTarget(ctx, d.uris, i, () => st.uriOpen.clear()) },
       h(
         "div",
         { class: "field-card-top" },
@@ -304,7 +305,47 @@ export function moveItem(list: unknown[], i: number, by: -1 | 1) {
   list[j] = a;
 }
 
+/** The card being dragged, by the list it belongs to: a drop on a card of another list does nothing. */
+let dragging: { list: unknown[]; from: number } | undefined;
+
+/**
+ * A grip to drag the card onto another card of the same list. The card is draggable only while the grip is held, so
+ * text in its inputs still selects with the mouse. Move up / down stay for the keyboard.
+ */
+function dragGrip(list: unknown[], i: number): HTMLElement {
+  const grip = h("span", { class: "drag-grip", "aria-hidden": "true", title: t("dragToReorder") }, icon("grip"));
+  grip.addEventListener("pointerdown", () => {
+    const card = grip.closest<HTMLElement>(".field-card");
+    if (!card) return;
+    card.draggable = true;
+    const stop = () => ((card.draggable = false), card.classList.remove("dragging"));
+    grip.addEventListener("pointerup", stop, { once: true });
+    card.addEventListener("dragstart", (e) => ((dragging = { list, from: i }), e.dataTransfer?.setData("text/plain", ""), card.classList.add("dragging")), { once: true });
+    card.addEventListener("dragend", () => ((dragging = undefined), stop()), { once: true });
+  });
+  return grip;
+}
+
+/** Drop handlers for the card at `list[i]`. */
+export const dropTarget = (ctx: Ctx, list: unknown[], i: number, reset?: () => void) => ({
+  ondragover: (e: DragEvent) => {
+    if (dragging?.list !== list) return;
+    e.preventDefault();
+    if (e.currentTarget instanceof HTMLElement) e.currentTarget.classList.add("drop-target");
+  },
+  ondragleave: (e: DragEvent) => e.currentTarget instanceof HTMLElement && e.currentTarget.classList.remove("drop-target"),
+  ondrop: (e: DragEvent) => {
+    if (dragging?.list !== list) return;
+    e.preventDefault();
+    moveTo(list, dragging.from, i);
+    dragging = undefined;
+    reset?.();
+    ctx.rerender();
+  },
+});
+
 export const moveButtons = (ctx: Ctx, list: unknown[], i: number, reset?: () => void): Child[] => [
+  list.length > 1 ? dragGrip(list, i) : null,
   i > 0 ? iconButton("arrowUp", t("moveUp"), () => (moveItem(list, i, -1), reset?.(), ctx.rerender()), { class: "icon-btn sm up" }) : null,
   i < list.length - 1 ? iconButton("arrowUp", t("moveDown"), () => (moveItem(list, i, 1), reset?.(), ctx.rerender()), { class: "icon-btn sm down" }) : null,
 ];
