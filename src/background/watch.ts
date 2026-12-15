@@ -5,7 +5,9 @@
 // A notice names only what is new since the last check, so a known leak is not announced every week.
 import type { Grant } from "../transport/emergency.ts";
 import { fetchRange } from "../shared/pwned-range.ts";
-import type { SecurityReport } from "../shared/types.ts";
+import type { BreachResults, SecurityReport } from "../shared/types.ts";
+import { emailBreaches } from "../transport/vault.ts";
+import { auth } from "./account.ts";
 import { coreCall } from "./core.ts";
 import { emergencyList } from "./emergency.ts";
 import { msg } from "./errors.ts";
@@ -98,4 +100,26 @@ export async function runWatch(): Promise<void> {
   } finally {
     running = false;
   }
+}
+
+const MAX_BREACH_EMAILS = 40;
+
+/**
+ * Asks the user's own server (which asks HIBP) about each address, one at a time; stops when the server has no key or
+ * throttles. Past MAX_BREACH_EMAILS the answer is `stopped`, so the report never calls unchecked addresses clean.
+ */
+export async function breachEmails(emails: string[]): Promise<BreachResults> {
+  const { base, token } = await auth();
+  const results: BreachResults["results"] = [];
+  const unique = [...new Set(emails)];
+  for (const email of unique.slice(0, MAX_BREACH_EMAILS)) {
+    try {
+      const r = await emailBreaches(base, token, email);
+      if (r.status === "unconfigured") return { unconfigured: true, results: [] };
+      if (r.status === "found") results.push({ email, names: r.names });
+    } catch {
+      return { results, stopped: true };
+    }
+  }
+  return unique.length > MAX_BREACH_EMAILS ? { results, stopped: true } : { results };
 }

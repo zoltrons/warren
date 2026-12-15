@@ -135,7 +135,9 @@ only ever be sent to the service it belongs to.
 while the clipboard still holds them), `unlimitedStorage` (the encrypted vault cache is one `storage.local`
 value; without it a vault over 10 MB could not be stored and would not load), `scripting`,
 `contextMenus`, `sidePanel` (the popup UI also opens in the side panel: `sidepanel.html`, same bundle),
-`notifications` (another device's "log in with device" request arrives by push while the popup is closed).
+`notifications` (another device's "log in with device" request arrives by push while the popup is closed),
+`cookies` (one cookie of Warren's own on `warren.invalid`, the OS-encrypted device key that seals the PIN-only key and
+2FA remember tokens on disk: `background/device-key.ts`, SECURITY.md).
 
 ## Push and log in with device
 
@@ -220,7 +222,9 @@ Other content scripts are registered at runtime (`chrome.scripting.registerConte
 
 ## Storage and lock model
 
-* `chrome.storage.local`: server URL, device id, encrypted vault (as returned by `/api/sync`),
+* `chrome.storage.local`: server URL, device id, encrypted vault (as returned by `/api/sync`), saves made
+  while the server was out of reach (`outbox`, `background/outbox.ts`: encrypted like the vault, shown in it at
+  once, sent by the next sync before it fetches; an edit the server finds stale is kept as a new item instead),
   protected user key, KDF parameters, settings and encrypted history. A persisted refresh token is sealed
   with the user key. Legacy plaintext tokens migrate on unlock. Two-step remember tokens are plaintext
   unless disabled. `account.ts:setSignInStorage` clears them and refuses to enable the restriction while

@@ -5,7 +5,8 @@ import type { LookalikeWarning } from "./lookalike.ts";
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 export type SignupUsernames = "private" | "usual" | "off";
 export type InlineMenuTrigger = "focus" | "icon";
-export type FieldKind = "login" | "card" | "identity";
+/** `document`: bank account, driver's license, passport and SSH public key fields. */
+export type FieldKind = "login" | "card" | "identity" | "document";
 export type Phase = "setup" | "loggedOut" | "twoFactor" | "deviceLogin" | "locked" | "unlocked";
 
 export interface LoginRequest { id: string; fingerprint: string; device: string; ip: string; createdAt: number; }
@@ -41,6 +42,10 @@ export interface Settings {
   badgeCounter: boolean;
   /** Check the vault's passwords against Have I Been Pwned once a week in the background (background/watch.ts). */
   leakWatch: boolean;
+  /** Warn before a site on the Phishing.Database list opens; the list is downloaded daily (background/phishing.ts). */
+  phishingWarnings: boolean;
+  /** Warn before a site whose name imitates one in the vault opens (unlocked only; nothing leaves the device). */
+  lookalikeWarnings: boolean;
 }
 
 interface StateBase {
@@ -86,6 +91,12 @@ export interface VaultItem {
 /** What an in-app notice is about. Ids and server data only, never a decrypted name: the popup looks those up. */
 export type NoticeBody =
   | { kind: "passkeyUpgraded"; itemId: string; rpId: string }
+  /** The site said (Signal API) it no longer accepts a passkey of this item: the user decides whether it goes. */
+  | { kind: "passkeyStale"; itemId: string; rpId: string }
+  /** A change saved offline met a newer copy on the server: it was kept as this new item instead. */
+  | { kind: "offlineCopy"; itemId: string }
+  /** The server refused a change saved offline: the item stays as the server has it. */
+  | { kind: "offlineRefused"; itemId: string }
   | { kind: "exposed"; itemIds: string[] }
   | { kind: "emergency"; who: string; waitDays: number };
 export type Notice = NoticeBody & { id: string; at: number };
@@ -97,10 +108,14 @@ export interface PageMatches {
 export interface Folder { id: string; name: string; }
 export interface Collection extends Folder { organizationId: string; readOnly: boolean; myItems?: true; }
 export interface BreachResults { unconfigured?: true; stopped?: true; results: { email: string; names: string[] }[]; }
+/** A login whose site had a breach with passwords after its password was last changed in the vault. */
+export interface BreachedSite { id: string; title: string; date: string }
 export interface SecurityReport { reused: string[]; weak: string[]; insecure: string[]; noTotp: string[]; prefixes: string[]; }
 export interface VaultList {
   items: VaultItem[]; folders: Folder[]; trash: VaultItem[]; archive: VaultItem[];
   organizations?: Folder[]; collections?: Collection[]; syncedAt?: number;
+  /** This save waits on this device for the server (outbox.ts). */
+  queued?: true;
   collectionUnavailable?: true;
   opened?: Record<string, { n: number; at: number }>;
 }
@@ -125,6 +140,8 @@ export type BarInfo =
   | {
       kind: "add" | "update"; host: string; username: string;
       choices?: { id: string; name: string; sub: string }[]; generated?: true; usernames?: string[]; addUsername?: true;
+      /** The typed password is a vault login's for another site (worker `passwordOwners`): phishing, or reuse. */
+      reusedFrom?: { name: string; site: string };
     }
   | { kind: "card"; host: string; label: string }
   | { kind: "identity"; host: string; label: string; sub: string };

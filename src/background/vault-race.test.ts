@@ -100,7 +100,10 @@ local.server = { url: "https://vault.test" };
 local.account = { email: "a@b.test", userId: "user-a", kdf: { type: 0, iterations: 600_000, memory: 0, parallelism: 0 }, protectedUserKey: "2.k|k|k" };
 session.session = { unlocked: true, accessToken: "token", accessExpiresAt: Date.now() + 3_600_000 };
 
-const { breachEmails, clearClipboard, ensureLoaded, longNotesError, putCipher, sync } = await import("./vault.ts");
+const { ensureLoaded, putCipher, sync } = await import("./vault.ts");
+const { longNotesError } = await import("./vault-io.ts");
+const { breachEmails } = await import("./watch.ts");
+const { clearClipboard } = await import("./clipboard.ts");
 const { dropLoginRequest } = await import("./account.ts");
 const { coreAlive, coreCall } = await import("./core.ts");
 const { lockNow, newOwner } = await import("./lock.ts");
@@ -731,4 +734,66 @@ test("a lock cancels queued reads before the handler starts", async () => {
   assert.equal(started, false);
   assert.equal(replies.length, 1);
   assert.partialDeepStrictEqual(replies[0], { ok: false, code: "sessionExpired" });
+});
+
+test("offline: a save the server could not be reached for waits, shows at once, and the next sync sends it once", async () => {
+  const { saveEncrypted } = await import("./vault.ts");
+  offscreen = true;
+  session.session = { unlocked: true, accessToken: "token", accessExpiresAt: Date.now() + 3_600_000 };
+  local.vault = { revision: 5, ciphers: [{ id: "srv", name: "2.old", revisionDate: "r1" }], folders: [], sends: [], orgKeys: {}, collections: [], orgs: [] };
+  delete local.outbox;
+  local.server = { url: "https://vault.test" };
+  local.account = { email: "a@b.test", userId: "user-a", kdf: { type: 0, iterations: 600_000, memory: 0, parallelism: 0 }, protectedUserKey: "2.k|k|k" };
+  const saving = saveEncrypted({ id: "srv", name: "2.new", lastKnownRevisionDate: "r1" });
+  await answer("/api/ciphers/srv", new TypeError("Failed to fetch"));
+  await saving;
+  assert.deepEqual((local.outbox as { id: string }[]).map((q) => q.id), ["srv"]);
+  assert.partialDeepStrictEqual((local.vault as { ciphers: unknown[] }).ciphers, [{ id: "srv", name: "2.new", revisionDate: "r1" }]);
+  assert.partialDeepStrictEqual(lastReq.upsertCipher, { cipher: { id: "srv", name: "2.new" } });
+
+  // The revision did not move, yet the waiting save makes the sync fetch, send it and fetch again.
+  const before = sent.length;
+  const syncing = sync(false);
+  await answer("/api/accounts/revision-date", 5);
+  await answer("/api/sync", syncBody([{ id: "srv", name: "2.old", revisionDate: "r1" }]));
+  await answer("/api/ciphers/srv", { id: "srv", name: "2.new", revisionDate: "r2" });
+  await answer("/api/accounts/revision-date", 6);
+  await answer("/api/sync", syncBody([{ id: "srv", name: "2.new", revisionDate: "r2" }]));
+  await syncing;
+  const puts = sent.slice(before).filter((r) => r.method === "PUT");
+  assert.deepEqual(puts.map((r) => r.body), [{ id: "srv", name: "2.new", lastKnownRevisionDate: "r1", encryptedFor: "user-a" }]);
+  assert.deepEqual(local.outbox, []);
+  assert.deepEqual((local.vault as { ciphers: unknown[] }).ciphers, [{ id: "srv", name: "2.new", revisionDate: "r2" }]);
+});
+
+test("offline: an editor still holding a sent item's made-up id saves to the server's id", async () => {
+  const { saveEncrypted, save } = await import("./vault.ts");
+  local.vault = cache(5);
+  delete local.outbox;
+  delete local.outboxIds;
+  const creating = saveEncrypted({ name: "2.made" });
+  await answer("/api/ciphers", new TypeError("Failed to fetch"));
+  await creating;
+  const madeUp = (local.outbox as { id: string }[])[0]?.id ?? "";
+  assert.ok(madeUp, "queued under a made-up id");
+
+  const syncing = sync(false);
+  await answer("/api/accounts/revision-date", 5);
+  await answer("/api/sync", syncBody([]));
+  await answer("/api/ciphers", { id: "srv-new", name: "2.made", revisionDate: "r1" });
+  await answer("/api/accounts/revision-date", 6);
+  await answer("/api/sync", syncBody([{ id: "srv-new", name: "2.made", revisionDate: "r1" }]));
+  await syncing;
+  assert.deepEqual(local.outboxIds, { [madeUp]: "srv-new" });
+
+  // The editor opened while offline saves with the id it was given.
+  reply.prepareSave = { id: "srv-new", name: "2.edit", lastKnownRevisionDate: "r1" };
+  try {
+    const saving = save({ id: madeUp, name: "edit" });
+    await answer("/api/ciphers/srv-new", { id: "srv-new", name: "2.edit", revisionDate: "r2" });
+    await saving;
+    assert.equal((lastReq.prepareSave as { item?: { id?: string } }).item?.id, "srv-new");
+  } finally {
+    delete reply.prepareSave;
+  }
 });

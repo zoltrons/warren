@@ -3231,5 +3231,143 @@
   },
   "emConfirmAction": {
     "message": "Tap again to confirm"
+  },
+  "reportScore": {
+    "message": "Security score"
+  },
+  "scorePoor": {
+    "message": "Poor"
+  },
+  "scoreFair": {
+    "message": "Fair"
+  },
+  "scoreGood": {
+    "message": "Good"
+  },
+  "scoreExcellent": {
+    "message": "Excellent"
+  },
+  "reportScoreHint": {
+    "message": "Check for exposed passwords below for the full score."
+  },
+  "reportBreachedSites": {
+    "message": "Sites breached after the password was set"
+  },
+  "reportSitesNote": {
+    "message": "The list of breaches comes from Have I Been Pwned and is checked on this device; nothing about your vault is sent. Change these passwords. Source:"
+  },
+  "reportSitesFailed": {
+    "message": "The list of breached sites could not be downloaded."
+  },
+  "dragToReorder": {
+    "message": "Drag to reorder"
+  },
+  "removePasskey": {
+    "message": "Remove passkey"
+  },
+  "passkeyCreatedOn": {
+    "message": "created $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noticePasskeyStale": {
+    "message": "$P1$ no longer accepts this passkey",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noticePasskeyStaleSub": {
+    "message": "The site says so; open the item to remove it."
+  },
+  "savedOffline": {
+    "message": "Saved on this device. It goes to the server once it can be reached."
+  },
+  "noticeOfflineCopy": {
+    "message": "An offline change was kept as a copy"
+  },
+  "noticeOfflineCopySub": {
+    "message": "The item changed elsewhere meanwhile; compare the two and delete one."
+  },
+  "errItemWaitsForSync": {
+    "message": "This item has an offline change the server does not have yet. Try again once the server can be reached."
+  },
+  "noticeOfflineRefused": {
+    "message": "The server refused an offline change"
+  },
+  "noticeOfflineRefusedSub": {
+    "message": "The item stays as the server has it; make the change again."
+  },
+  "errNoDeviceKey": {
+    "message": "The browser does not keep Warren's device key (are cookies blocked for every site?). PIN-only unlock needs it; keep \"Ask for master password after browser restart\" on."
+  },
+  "phishingWarnings": {
+    "message": "Warn about phishing sites"
+  },
+  "phishingWarningsHint": {
+    "message": "Downloads the public Phishing.Database list once a day from GitHub and checks each site you open against it on this device. The sites you visit are never sent anywhere."
+  },
+  "phishTitle": {
+    "message": "Warren blocked a phishing site"
+  },
+  "phishSource": {
+    "message": "This site is on the public phishing list from"
+  },
+  "phishLeave": {
+    "message": "Go to safety"
+  },
+  "phishContinue": {
+    "message": "Continue anyway"
+  },
+  "phishBody": {
+    "message": "$P1$ is on a list of known phishing sites. It may imitate a site you trust to take your password or card.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "barReusedShort": {
+    "message": "Same as on $P1$",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "barReusedPassword": {
+    "message": "This is the password of \"$P1$\" for $P2$. If this page is not $P2$, someone may be trying to steal it: change it on $P2$ now.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "lookalikeWarnings": {
+    "message": "Warn about sites imitating yours"
+  },
+  "lookalikeWarningsHint": {
+    "message": "While Warren is unlocked, a site whose name looks like one of your saved sites (rnicrosoft.com for microsoft.com) shows a warning first. Checked on this device."
+  },
+  "lookalikeTitle": {
+    "message": "This site imitates one of yours"
+  },
+  "lookalikeBody": {
+    "message": "$P1$ is not $P2$, though its name looks like it. Sites like this copy a real one to take your password.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
   }
 }

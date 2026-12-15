@@ -12,6 +12,7 @@ import type { fullSync } from "../transport/vault.ts";
 import type { HistoryEntry, KdfParams, Notice, Settings, TwoFactorChallenge } from "../shared/messages.ts";
 import type { InlineContext, PendingSave } from "./inline.ts";
 import type { PickedField } from "./picker.ts";
+import type { QueuedSave } from "./outbox.ts";
 
 export type PickerState =
   | { tabId: number; panel: boolean; done?: false }
@@ -210,6 +211,10 @@ type StoredSettings = Partial<Omit<Settings, "neverSave" | "blocked" | "clearCli
 
 interface LocalSchema {
   vault: VaultCache;
+  /** Saves made while the server could not be reached, already encrypted and shown in `vault` (outbox.ts). */
+  outbox: QueuedSave[];
+  /** The server's id of each item made offline and sent since, by the id made up for it (vault.ts sentAs). */
+  outboxIds: Record<string, string>;
   /** `vault.orgPolicy` on its own: read on every popup request (auto-lock), so never through the whole vault. */
   orgPolicy: OrgPolicy;
   /** When the last sync finished (epoch ms), kept apart so a sync that finds nothing new does not rewrite the vault. */
@@ -232,6 +237,8 @@ interface LocalSchema {
   private: string;
   /** The custom passphrase word list, newline-separated, encrypted with the user key. */
   wordlist: string;
+  /** The phishing list as sorted 64-bit host hashes, base64 (background/phishing.ts); public data. */
+  phishList: { at: number; data: string };
   /** Biometric unlock, when set up (removed on logout). */
   biometric: Biometric;
 }

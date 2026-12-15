@@ -27,6 +27,8 @@ export const DEFAULT_SETTINGS: Settings = {
   quickActionMenus: false,
   badgeCounter: true,
   leakWatch: false,
+  phishingWarnings: true,
+  lookalikeWarnings: true,
   neverSave: [],
   blocked: [],
 };

@@ -13,6 +13,7 @@ import {
 import { ApiError } from "../transport/http.ts";
 import { verifyPassword } from "../transport/vault.ts";
 import { coreAlive, coreCall } from "./core.ts";
+import { isDeviceSealed, openForDevice, sealForDevice } from "./device-key.ts";
 import { UserError, msg } from "./errors.ts";
 import { ARGON2_MIN, kdfDowngrade, kdfText, PBKDF2_MIN, pinOnlyStrong, raiseFloor, tooWeak } from "./kdf.ts";
 import { assertEpoch, assertOwner, lockEpoch, lockNow, newOwner, ownerEpoch, touchAutoLock } from "./lock.ts";
@@ -158,15 +159,12 @@ export async function completeLogin(ctx: LoginContext, t: TokenResponse): Promis
   const owner = await checkEpoch(ctx.epoch, async () => {
     // Another account from here: a refresh, a sync or a hub begun for the one before must not write over this one.
     const mine = newOwner();
-    await removeLocal("vault", "syncedAt", "orgPolicy"); // never show a previous account's cache
+    await removeLocal("vault", "outbox", "outboxIds", "syncedAt", "orgPolicy"); // never show a previous account's cache
     return mine;
   });
   await checkEpoch(ctx.epoch, () => setLocal("account", account));
   await storeRefreshToken(tokens.refreshToken, owner);
-  if (t.TwoFactorToken && !(await getSettings()).limitSignInStorage) {
-    const remember = (await getLocal("rememberTokens")) ?? {};
-    await setLocal("rememberTokens", { ...remember, [await rememberKey(ctx.base, ctx.email)]: t.TwoFactorToken });
-  }
+  if (t.TwoFactorToken && !(await getSettings()).limitSignInStorage) await rememberToken(ctx, t.TwoFactorToken);
   await checkEpoch(ctx.epoch, () =>
     updateSession({
       unlocked: true, accessToken: tokens.accessToken, accessExpiresAt: tokens.expiresAt,
@@ -178,13 +176,16 @@ export async function completeLogin(ctx: LoginContext, t: TokenResponse): Promis
   await touchAutoLock(ctx.epoch);
 }
 
-/**
- * The token grant of a password or device login, with the 2FA "remember me" token when we have one. A 2FA
- * challenge becomes a pending login (resolves); any other failure is thrown.
- */
-export async function passwordLogin(ctx: Omit<LoginContext, "via"> & { authHash: string; via: PendingOpener }): Promise<void> {
-  const deviceId = await getDeviceId();
-  const key = await rememberKey(ctx.base, ctx.email);
+/** Keeps a 2FA "remember me" token, sealed with the device key; none is kept when the browser refuses that key. */
+async function rememberToken(ctx: { base: string; email: string }, token: string): Promise<void> {
+  const sealed = await sealForDevice(token, "remember").catch(() => undefined);
+  if (!sealed) return;
+  const remember = (await getLocal("rememberTokens")) ?? {};
+  await setLocal("rememberTokens", { ...remember, [await rememberKey(ctx.base, ctx.email)]: sealed });
+}
+
+/** This account's remember token, moved off the old key format and sealed for the device on the way. */
+async function rememberedToken(ctx: { base: string; email: string }, key: string): Promise<string | undefined> {
   const tokens = (await getSettings()).limitSignInStorage ? {} : (await getLocal("rememberTokens")) ?? {};
   const legacy = `${ctx.base}|${ctx.email}`;
   if (tokens[legacy]) {
@@ -192,7 +193,21 @@ export async function passwordLogin(ctx: Omit<LoginContext, "via"> & { authHash:
     delete tokens[legacy];
     await setLocal("rememberTokens", tokens);
   }
-  const remembered = tokens[key];
+  const stored = tokens[key];
+  const remembered = stored === undefined ? undefined : await openForDevice(stored, "remember");
+  // One from before device sealing: sealed now (a refusal to keep the device key leaves it as it was).
+  if (remembered && stored && !isDeviceSealed(stored)) await rememberToken(ctx, remembered);
+  return remembered;
+}
+
+/**
+ * The token grant of a password or device login, with the 2FA "remember me" token when we have one. A 2FA
+ * challenge becomes a pending login (resolves); any other failure is thrown.
+ */
+export async function passwordLogin(ctx: Omit<LoginContext, "via"> & { authHash: string; via: PendingOpener }): Promise<void> {
+  const deviceId = await getDeviceId();
+  const key = await rememberKey(ctx.base, ctx.email);
+  const remembered = await rememberedToken(ctx, key);
   try {
     const t = await passwordToken(ctx.base, {
       email: ctx.email, authHash: ctx.authHash, deviceId,
@@ -261,14 +276,22 @@ async function migrateDiskPinKey(account: Account, plain: string, epoch: number)
     }
     return true;
   }
-  if (JSON.stringify(account.pinKdf) === JSON.stringify(PIN_KDF)) return false;
-  // A PIN-only key from an older build is wrapped through the account KDF: re-wrap it with PIN_KDF once.
-  const key = await armPinBackground(account, plain, epoch);
+  return resealDiskPinKey(account, account.pinKey, plain, epoch);
+}
+
+/**
+ * A PIN-only key from an older build (through the account KDF, or not sealed for the device), or one whose device key
+ * went with cleared browser data: wrapped again with PIN_KDF where needed, sealed with this device's key.
+ */
+async function resealDiskPinKey(account: Account, pinKey: string, plain: string, epoch: number): Promise<boolean> {
+  const opened = await openForDevice(pinKey, "pin");
+  const current = opened !== undefined && JSON.stringify(account.pinKdf) === JSON.stringify(PIN_KDF);
+  if (current && isDeviceSealed(pinKey)) return false;
+  const key = current ? opened : await armPinBackground(account, plain, epoch);
   if (!key) return true;
+  const sealed = await sealForDevice(key, "pin");
   const fresh = await getLocal("account");
-  if (lockEpoch() === epoch && fresh?.pinKey === account.pinKey) {
-    await setLocal("account", { ...fresh, pinKey: key, pinKdf: PIN_KDF });
-  }
+  if (lockEpoch() === epoch && fresh?.pinKey === pinKey) await setLocal("account", { ...fresh, pinKey: sealed, pinKdf: PIN_KDF });
   return true;
 }
 
@@ -310,7 +333,7 @@ export async function logout(): Promise<void> {
   newOwner();
   stopPush();
   await lockNow();
-  await removeLocal("account", "vault", "syncedAt", "orgPolicy", "genHistory", "aliasSettings", "biometric", "private", "wordlist");
+  await removeLocal("account", "vault", "outbox", "outboxIds", "syncedAt", "orgPolicy", "genHistory", "aliasSettings", "biometric", "private", "wordlist");
   await chrome.storage.local.remove("lastUsed"); // clear-text stamps of older builds
   await clearPendingSaves(true);
   // An SSO login still waiting for its callback ends here too: a late one must not log an account back in.

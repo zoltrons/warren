@@ -1,9 +1,12 @@
 // Pure parts of the worker's vault (the rest needs the crypto core with a session).
+import "../shared/uint8-polyfill.ts"; // Node 24 in CI
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Psl } from "../autofill/match.ts";
-import { loginMatch, passkeyAssert, passkeyCreate, sendEdit, summary, withAuthType } from "./vault.ts";
+import { b64u } from "../shared/url.ts";
+import { store } from "./store-state.ts";
+import { loginMatch, passkeyAssert, passkeyCreate, passkeyStale, sendEdit, summary, withAuthType } from "./vault.ts";
 
 test("a send edit replaces stored fields in any casing and never sends the stored password hash back", () => {
   const stored = { Id: "s", Key: "wrapped", Name: "old", Text: { Text: "old", Hidden: false }, Password: "server-hash" };
@@ -48,6 +51,22 @@ test("passkeys: the worker checks the RP ID against the origin before it signs o
   await assert.rejects(passkeyAssert({ itemId: "item", credentialId: "cred", rpId: "bank.test", origin: "https://evil.test", challenge: "Y2g", uv: false }), /SecurityError/);
   const user = { id: "dQ", name: "u", displayName: "u" };
   await assert.rejects(passkeyCreate({ origin: "https://evil.test", rpId: "bank.test", rpName: "b", challenge: "Y2g", user, discoverable: true, uv: false }), /SecurityError/);
+});
+
+test("passkeys: a site signal names only its own disowned credentials and never another site's", async () => {
+  globalThis.fetch = (async () => new Response(readFileSync(new URL("../../dist/psl.json", import.meta.url)))) as typeof fetch;
+  // Credential ids as the Bitwarden model stores them (UUID), as the page sees them (base64url of the 16 bytes).
+  const uuid = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+  const wire = (n: number) => b64u(Uint8Array.fromHex(uuid(n).replace(/-/g, "")));
+  const item = (id: string, n: number, rpId: string, userHandle: string) => [id, { id, type: 1, login: { fido2Credentials: [{ credentialId: uuid(n), rpId, userHandle }] } }] as const;
+  store.ciphers = new Map([item("a", 1, "bank.test", "dQ"), item("b", 2, "bank.test", "dQ"), item("c", 3, "other.test", "dQ"), item("d", 4, "bank.test", "eA")]);
+  const base = { rpId: "bank.test", origin: "https://bank.test" };
+  assert.deepEqual(await passkeyStale({ ...base, unknown: wire(1) }), ["a"]);
+  assert.deepEqual(await passkeyStale({ ...base, unknown: wire(3) }), []);
+  assert.deepEqual(await passkeyStale({ ...base, userHandle: "dQ", accepted: [wire(2)] }), ["a"]);
+  assert.deepEqual(await passkeyStale({ ...base, userHandle: "dQ", accepted: [wire(1), wire(2)] }), []);
+  await assert.rejects(passkeyStale({ rpId: "bank.test", origin: "https://evil.test", unknown: wire(1) }), /SecurityError/);
+  store.ciphers = undefined;
 });
 
 test("delete and restore grants are independent of edit and fall back on older servers", () => {

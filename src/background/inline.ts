@@ -15,7 +15,8 @@ import { conditionalCandidates, openConditional, rememberFill } from "./passkey.
 import { applyOrgGenPolicy, getLocal, getSettings, getTabState, setTabState, updateSession } from "./store.ts";
 import { generateAlias, readyAliasVendor } from "./alias.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
-import { copyToClipboard, ensureLoaded, isUnlocked, markUsed } from "./vault.ts";
+import { copyToClipboard } from "./clipboard.ts";
+import { ensureLoaded, isUnlocked, markUsed } from "./vault.ts";
 import { addGeneratorHistory } from "./seal.ts";
 import { type GeneratorPrefs, generatorPrefs, isBlocked, pageHost, readPrivate, ssoProviderFor, updatePrivate, withWordlist } from "./private.ts";
 import { handleBarFrame, loginSubmitted, offerGeneratedSave, showBar } from "./save-bar.ts";
@@ -45,6 +46,9 @@ export interface InlineContext {
   suspiciousAction?: string;
 }
 
+/** The item types the inline menu lists on a field of each kind. */
+const MENU_TYPES: Record<Exclude<FieldKind, "login">, number[]> = { card: [3], identity: [4], document: [5, 6, 7, 8] };
+
 const pickMenuItem = ({ id, type, name, sub }: VaultItem): MenuItem => ({ id, type, name, sub });
 
 async function items({ kind, url, autofillType }: InlineContext): Promise<MenuItem[]> {
@@ -57,10 +61,10 @@ async function items({ kind, url, autofillType }: InlineContext): Promise<MenuIt
   const settings = await getSettings();
   if (kind === "card" && !settings.inlineMenuCards) return [];
   if (kind === "identity" && !settings.inlineMenuIdentities) return [];
-  const type = kind === "card" ? 3 : 4;
+  const types = MENU_TYPES[kind];
   // The bare list, as pageMatches takes it: list() would also decrypt the usage data, which is not needed here.
   await ensureLoaded();
-  return (await coreCall<VaultList>({ op: "listVault" })).items.filter((i) => i.type === type && !i.failed).map(pickMenuItem);
+  return (await coreCall<VaultList>({ op: "listVault" })).items.filter((i) => types.includes(i.type) && !i.failed).map(pickMenuItem);
 }
 
 /** Short-lived snapshot built during onFocus so menu.html's immediate inlineList needs 0 extra IPCs or decrypts. */

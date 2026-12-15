@@ -11,7 +11,9 @@ import { pwnedCount } from "./pwned.ts";
 import {
   barcodeDetector,
   buildItem,
+  dropTarget,
   moveButtons,
+  passkeyEditor,
   pickFromPage,
   scanPageQr,
   scanQr,
@@ -117,7 +119,7 @@ function secretSpecField(ctx: Ctx, d: EditDraft, f: Spec, opts: { id: string; ca
     ? editText(get, set, { area: true, autocomplete: "off", spellcheck: false, class: reveal ? "mono" : "mono masked" })
     : editText(get, set, { type: reveal ? "text" : "password", autocomplete: "new-password", spellcheck: false, class: "mono", onchange: opts.onchange, inputMode: opts.cardNumber ? "numeric" : undefined });
   const block = editField(opts.id, label(f.key), control, secretTrailing(ctx, d, f, opts.id, reveal));
-  return d.type === 1 && f.key === "password" ? h("div", { class: "field-block" }, block, strengthMeter(control, get())) : opts.wrap(block);
+  return d.type === 1 && f.key === "password" ? h("div", { class: "field-block" }, block, strengthMeter(control, get(), () => [d.name, d.data.username ?? ""])) : opts.wrap(block);
 }
 
 function specField(ctx: Ctx, d: EditDraft, f: Spec): HTMLElement {
@@ -178,7 +180,7 @@ function customFieldRow(ctx: Ctx, d: EditDraft, f: EditDraft["fields"][number], 
   if (linkable.length) typeOpts.push(["3", t("fieldLinked")]);
   return h(
     "div",
-    { class: "field-card", "data-row": "field" },
+    { class: "field-card", "data-row": "field", ...dropTarget(ctx, d.fields, i) },
     h(
       "div",
       { class: "field-card-top" },
@@ -254,7 +256,7 @@ async function saveEdit(ctx: Ctx, d: EditDraft, isNew: boolean) {
   st.item = undefined;
   await refreshPageMatches(); // a new login for this site joins "On this site"
   open(ctx, isNew ? { kind: "list" } : { kind: "item", id: str(d.base.id) });
-  toast(ctx, t("saved"));
+  toast(ctx, t(r.data.queued ? "savedOffline" : "saved"));
   maybeCheckBreachOnSave(ctx, d);
 }
 
@@ -360,6 +362,7 @@ export function editView(ctx: Ctx, isNew: boolean): HTMLElement {
     // The worker keeps a hidden password and puts it back on save: there is nothing here to edit.
     ...visibleSpecs.map((f) => specField(ctx, d, f)),
     ...(d.type === 1 ? uriEditor(ctx, d) : []),
+    ...passkeyEditor(ctx, d),
     autoPageLoadField(d),
     sectionTitle(t("customFields")),
     ...d.fields.map((f, i) => customFieldRow(ctx, d, f, i)),

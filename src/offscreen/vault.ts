@@ -20,8 +20,9 @@ export {
   decryptAttachment, encryptAttachment, encryptSendFile, exportVault, generate,
   getSend, listSends, prepareImport, prepareSend, removeSend, sendEdit, upsertSend, withAuthType,
 } from "./io.ts";
-export { passkeyAssert, passkeyCandidates, passkeyCreate, passkeyDetails } from "./passkeys.ts";
-export { checkLookalike, formExists } from "./vault-check.ts";
+export { passkeyAssert, passkeyCandidates, passkeyCreate, passkeyDetails, passkeyStale } from "./passkeys.ts";
+export { breachedSites, checkLookalike, formExists, passwordOwners } from "./vault-check.ts";
+import { documentFormValues } from "./vault-check.ts";
 
 export const loaded = (): boolean => store.ciphers !== undefined;
 
@@ -161,6 +162,8 @@ const sortedSummaries = (m: Map<string, Json>): VaultItem[] => [...m.values()].m
 const loginPasswordOf = (c: Json): string => s(o(c.login)?.password);
 const loginUriStrings = (c: Json): string[] => jsonList(o(c.login)?.uris).map((u) => s(u.uri));
 const hiddenFieldsOf = (x: Json): Json[] => jsonList(x.fields).filter((f) => Number(f.type) === 1 && Boolean(s(f.name)));
+/** Weak on its own, or built on the item's own name or username. */
+const isWeak = (c: Json, pw: string): boolean => passwordLevel(pw, [s(c.name), s(o(c.login)?.username)]) === 0;
 const uriMatchNum = (u: Json): number | null => (typeof u.match === "number" ? u.match : null);
 
 export function listVault(): VaultList | null {
@@ -184,7 +187,7 @@ export function listVault(): VaultList | null {
       const item = summary(c);
       if (!pw) return item;
       const count = uses.get(pw) ?? 1;
-      return { ...item, ...(count > 1 ? { reused: count } : {}), ...(passwordLevel(pw) === 0 ? { weak: true } : {}) };
+      return { ...item, ...(count > 1 ? { reused: count } : {}), ...(isWeak(c, pw) ? { weak: true } : {}) };
     })
     .toSorted(byName);
   const value: VaultList = {
@@ -209,7 +212,7 @@ export async function securityReport(): Promise<SecurityReport> {
   }
   return {
     reused: logins.filter((c) => (uses.get(loginPasswordOf(c)) ?? 0) > 1).map((c) => s(c.id)),
-    weak: logins.filter((c) => loginPasswordOf(c) && passwordLevel(loginPasswordOf(c)) === 0).map((c) => s(c.id)),
+    weak: logins.filter((c) => loginPasswordOf(c) && isWeak(c, loginPasswordOf(c))).map((c) => s(c.id)),
     noTotp: logins.filter((c) => !s(o(c.login)?.totp) && loginUriStrings(c).some((u) => offersTotp(URL.parse(u)?.hostname ?? ""))).map((c) => s(c.id)),
     insecure: logins.filter((c) => loginUriStrings(c).some(isInsecureUri)).map((c) => s(c.id)),
     prefixes: [...new Set([...store.reportHashes.values()].map((h) => h.hash.slice(0, 5)))],
@@ -436,5 +439,7 @@ export function formValues(id: string): Record<string, string> {
   const type = Number(c.type);
   if (type === 3) return cardFormValues(o(c.card) ?? {});
   if (type === 4) return identityFormValues(o(c.identity) ?? {});
-  throw new Error("not a card or identity");
+  const doc = documentFormValues(type, c);
+  if (doc) return doc;
+  throw new Error("not a card, identity or document");
 }

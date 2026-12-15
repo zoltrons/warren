@@ -4,7 +4,7 @@ import { createHash, createPublicKey, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Psl } from "../autofill/match.ts";
-import { assert as sign, checkRpId, checkRorRpId, createCredential } from "./fido2.ts";
+import { assert as sign, checkRpId, checkRorRpId, createCredential, prfResults } from "./fido2.ts";
 import { parseRelatedOrigins } from "../background/passkey.ts";
 
 // Needs dist/psl.json (node tools/fetch-psl.mjs).
@@ -48,8 +48,8 @@ test("passkeys: the UV flag is set only for a verified user", async () => {
   assert.equal(flagsOf(made.response.authenticatorData) & 0x01, 0x01, "user presence");
   assert.equal(flagsOf((await createCredential({ ...input, uv: true })).response.authenticatorData) & 0x04, 0x04);
   const cred = made.fido2Credential as Record<string, unknown>;
-  assert.equal(flagsOf((await sign(cred, input.origin, "Yw", false)).authenticatorData) & 0x04, 0);
-  assert.equal(flagsOf((await sign(cred, input.origin, "Yw", true)).authenticatorData) & 0x04, 0x04);
+  assert.equal(flagsOf((await sign(cred, { origin: input.origin, challenge: "Yw", uv: false })).authenticatorData) & 0x04, 0);
+  assert.equal(flagsOf((await sign(cred, { origin: input.origin, challenge: "Yw", uv: true })).authenticatorData) & 0x04, 0x04);
 });
 
 test("passkeys: a new credential carries Bitwarden's AAGUID", async () => {
@@ -72,7 +72,7 @@ test("passkeys: a call from a cross-origin frame says so in clientDataJSON, with
   assert.deepEqual(cd((await createCredential(input)).response.clientDataJSON), { type: "webauthn.create", challenge: "Yw", origin: "https://pay.example", crossOrigin: false });
   const made = await createCredential({ ...input, topOrigin: "https://shop.example" });
   assert.deepEqual(cd(made.response.clientDataJSON), { type: "webauthn.create", challenge: "Yw", origin: "https://pay.example", crossOrigin: true, topOrigin: "https://shop.example" });
-  const got = await sign(made.fido2Credential as Record<string, unknown>, "https://pay.example", "Yw", false, "https://shop.example");
+  const got = await sign(made.fido2Credential as Record<string, unknown>, { origin: "https://pay.example", challenge: "Yw", uv: false, topOrigin: "https://shop.example" });
   assert.equal(cd(got.clientDataJSON).topOrigin, "https://shop.example");
 });
 
@@ -117,7 +117,7 @@ test("passkeys: uppercase stored rpId hashes lowercase rpId in assertion authDat
     discoverable: true,
     uv: true,
   });
-  const got = await sign({ ...fido2Credential, rpId: "EXAMPLE.COM" }, "https://example.com", "Y2hhbGxlbmdl", true);
+  const got = await sign({ ...fido2Credential, rpId: "EXAMPLE.COM" }, { origin: "https://example.com", challenge: "Y2hhbGxlbmdl", uv: true });
   const auth = Buffer.from(got.authenticatorData, "base64url");
   assert.ok(auth.subarray(0, 32).equals(createHash("sha256").update("example.com").digest()));
 });
@@ -133,8 +133,27 @@ test("passkeys: an ES384 create makes a P-384 key (stored as Bitwarden clients s
   assert.ok(cose.includes(Buffer.from([0x03, 0x38, 0x22])), "alg -35");
   assert.ok(cose.includes(Buffer.from([0x20, 0x02])), "crv P-384");
   assert.equal(cose.length, 1 + 2 + 3 + 2 + 2 * (1 + 2 + 48), "x and y are 48 bytes each");
-  const got = await sign(made.fido2Credential, input.origin, "Yw", true);
+  const got = await sign(made.fido2Credential, { origin: input.origin, challenge: "Yw", uv: true });
   const signed = Buffer.concat([Buffer.from(got.authenticatorData, "base64url"), createHash("sha256").update(Buffer.from(got.clientDataJSON, "base64url")).digest()]);
   const key = createPublicKey({ key: Buffer.from(String(made.response.publicKey), "base64url"), format: "der", type: "spki" });
   assert.ok(verify("sha384", signed, key, Buffer.from(got.signature, "base64url")));
+});
+
+test("PRF: the same credential and input give the same 32 bytes, at creation and every sign-in; other inputs differ", async () => {
+  const input = { origin: "https://example.com", rpId: "example.com", rpName: "Ex", challenge: "Yw", user: { id: "dQ", name: "u", displayName: "U" }, discoverable: true, uv: true };
+  const salt = new Uint8Array(32).fill(7).toBase64({ alphabet: "base64url", omitPadding: true });
+  const other = new Uint8Array(32).fill(8).toBase64({ alphabet: "base64url", omitPadding: true });
+  const made = await createCredential({ ...input, prf: { eval: { first: salt } } });
+  const atCreate = made.response.prf;
+  assert.equal(atCreate?.enabled, true);
+  const got = await sign(made.fido2Credential, { origin: input.origin, challenge: "Yw", uv: true, prf: { first: salt, second: other } });
+  assert.equal(got.prf?.results.first, atCreate?.results?.first);
+  assert.notEqual(got.prf?.results.second, got.prf?.results.first);
+  assert.equal(Uint8Array.fromBase64(got.prf?.results.first ?? "", { alphabet: "base64url" }).length, 32);
+  const again = await prfResults(made.fido2Credential.keyValue, { first: salt });
+  assert.equal(again.first, atCreate?.results?.first);
+  const stranger = await createCredential(input);
+  assert.equal(stranger.response.prf, undefined);
+  assert.notEqual((await prfResults(stranger.fido2Credential.keyValue, { first: salt })).first, again.first);
+  assert.equal((await sign(made.fido2Credential, { origin: input.origin, challenge: "Yw", uv: true })).prf, undefined);
 });

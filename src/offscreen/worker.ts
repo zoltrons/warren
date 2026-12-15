@@ -61,6 +61,7 @@ const ops: HandlerMap = {
   cipherSummary: ({ id }) => vault.cipherSummary(id),
   securityReport: () => loadCommonWords().then(vault.securityReport),
   exposedRange: ({ prefix, body }) => vault.exposedFromRange(prefix, body),
+  breachedSites: ({ breaches }) => vault.breachedSites(breaches),
   prepareSave: ({ item }) => vault.prepareSave(item),
   prepareShare: ({ id, organizationId }) => vault.prepareShare(id, organizationId),
   preparePassword: ({ id, password, revisionDate, username }) => vault.preparePassword(id, password, revisionDate, username),
@@ -70,6 +71,7 @@ const ops: HandlerMap = {
   decryptText: ({ values }) => vault.decryptText(values),
   matchUri: ({ url, defaultMatch }) => vault.matchUri(url, defaultMatch),
   checkLookalike: ({ url }) => vault.checkLookalike(url),
+  passwordOwners: ({ password, url }) => vault.passwordOwners(password, url),
   formExists: ({ kind, key }) => vault.formExists(kind, key),
   fillData: ({ id }) => vault.fillData(id),
   formValues: ({ id }) => vault.formValues(id),
@@ -89,6 +91,7 @@ const ops: HandlerMap = {
   passkeyCandidates: ({ rpId, origin, ids, relatedOrigin }) => vault.passkeyCandidates(rpId, origin, ids, relatedOrigin),
   passkeyAssert: (r) => vault.passkeyAssert(r),
   passkeyDetails: (r) => vault.passkeyDetails(r),
+  passkeyStale: (r) => vault.passkeyStale(r),
   passkeyCreate: ({ input, itemId }) => vault.passkeyCreate(input, itemId),
 };
 

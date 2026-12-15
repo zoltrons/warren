@@ -1,7 +1,7 @@
 // Pure fill planning: login/form mapping, custom fields, card formats, and autosubmit ranking.
 import type { ButtonDetails, CollectedPageDetails, FieldDetails, FieldKind } from "../shared/messages.ts";
 import type { ExecuteFill, ValueFormat } from "./types.ts";
-import { AC_TOKENS, effectiveAutocompleteToken, fieldHint, FORM_RULES, hasAutocomplete, isFillable, isRealPassword, normalizeText, sharesBlock } from "./clues.ts";
+import { AC_TOKENS, DOC_RULES, effectiveAutocompleteToken, fieldHint, FORM_RULES, hasAutocomplete, isFillable, isRealPassword, normalizeText, sharesBlock } from "./clues.ts";
 import { isStandaloneOtp } from "./otp.ts";
 import { analyzePage, resolvePage, sameScope as sameLoginScope, type ScoredField } from "./classify.ts";
 import { compileSafeRegex, type RegexBudget, type SafeRegex } from "./safe-regex.ts";
@@ -194,7 +194,7 @@ function formKey(f: FieldDetails, keys: Set<string>): string | undefined {
   if (f.type === "email" || f.inputMode === "email" || ac === "email") return keys.has("email") ? "email" : undefined;
   if (AC_TOKENS.has(ac)) return keys.has(ac) ? ac : undefined;
   const hint = fieldHint(f);
-  return FORM_RULES.find(([t, re]) => keys.has(t) && re.test(hint))?.[0];
+  return (FORM_RULES.find(([t, re]) => keys.has(t) && re.test(hint)) ?? DOC_RULES.find(([t, re]) => keys.has(t) && re.test(hint)))?.[0];
 }
 
 function planForm(page: CollectedPageDetails, keys: readonly string[]): FillPlan {
@@ -204,7 +204,7 @@ function planForm(page: CollectedPageDetails, keys: readonly string[]): FillPlan
     if (!isFillable(f)) continue;
     let key = formKey(f, keySet);
     if (!key) continue;
-    if (f.type === "textarea") {
+    if (f.type === "textarea" && key !== "doc-ssh-public") {
       if (!key.startsWith("street-address") && !key.startsWith("address-line")) continue;
       if (keySet.has("street-address")) key = "street-address";
     }

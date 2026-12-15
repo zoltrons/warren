@@ -61,8 +61,11 @@ expected regression. CI runs them on scheduled and dispatched builds.
 
 For rules 1 and 7 use `inline-auth.test.ts`, `url.test.ts` and `http.test.ts`. For 6a and 7a use
 `private.test.ts`, `seal.test.ts`, `kdf.test.ts` and `account.test.ts`. Use device approval and
-emergency flows for 8c and 8d. Review 9 through 10b with Rust vectors and malformed-item cases.
-For 11 through 11c use `fido2.test.ts`, `vault-race.test.ts` and the passkeys group. Revisit
+emergency flows for 8c and 8d; for 8e `outbox.test.ts` and the offline test in `vault-race.test.ts`. For the
+device key (Known gaps, `cookies`) use `device-key.test.ts` (sealing, purpose binding, loss, the single `chrome.cookies`
+caller) and the PIN-only device-key test in `account.test.ts`. Review 9 through 10b with Rust vectors and malformed-item cases.
+For 11 through 11d use `fido2.test.ts` (PRF), `vault.test.ts` (site signals), `vault-race.test.ts` and the
+passkeys group. Revisit
 12 through 15 with DOM, clipboard, frame teardown and hidden-password tests. These are starting
 points for further verification. Record the precise test and revision before marking a rule verified.
 

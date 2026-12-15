@@ -1,9 +1,10 @@
 // Vault state shared by the vault screens (`st`), list loading, sync, navigation and re-exported UI primitives.
-import type { BreachResults, PageMatches, Response as Reply, SecurityReport, Settings, VaultList } from "../shared/messages.ts";
+import type { BreachedSite, BreachResults, PageMatches, Response as Reply, SecurityReport, Settings, VaultList } from "../shared/messages.ts";
 import { inPanel, isRecord, send } from "./dom.ts";
 import { type GeneratorPick, resetGenerator } from "./generator.ts";
 import { returnFromPicker, sitePrefill, startEdit } from "./vault-edit.ts";
-import { loadReport, orgDraft } from "./vault-tools.ts";
+import { orgDraft } from "./vault-tools.ts";
+import { loadReport } from "./vault-report.ts";
 import { closeMenu } from "./vault-ui.ts";
 
 export {
@@ -152,7 +153,11 @@ interface ReportState {
   failed: boolean;
   emails?: BreachResults;
   emailsRunning?: boolean;
+  /** The breached-sites check: absent until it starts. */
+  sites?: SitesCheck;
 }
+
+type SitesCheck = { state: "running" } | { state: "failed" } | { state: "done"; list: BreachedSite[] };
 
 interface VaultState {
   list: VaultList | undefined;

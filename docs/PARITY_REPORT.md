@@ -117,6 +117,8 @@ No new permissions, dependencies or remote code.
 | Autofill on page load | Off by default (experimental, like upstream). Worker picks a candidate using the per-item tri-state and the account default, prefers the login last used for the site, and fills only empty fields; never copies the TOTP (a fill nobody asked for; upstream does) | unit (`pageload.test.ts`) |
 | Per-login autofill on page load | Tri-state select in the login editor (Default (On/Off) / On / Off), shown only while the account setting is on | render |
 | Inline menu type toggles | Cards and identities can be hidden from the inline menu (logins are always offered) | — |
+| Lookalike and reused-password warnings | While unlocked, a top-level navigation to a site the worker's `checkLookalike` finds confusable with a vault site (not punycode alone) opens the same warning page (setting on by default). A typed password that a login for another site holds makes the save bar name that login and site (worker `passwordOwners`, never for a generated password) | `phishing.test.ts`, `vault-check.test.ts`, `inline-auth.test.ts`, render |
+| Phishing warnings | On by default (Settings → Autofill): the Phishing.Database list, downloaded whole once a day and kept as hashes in `storage.local`; a top-level navigation to a listed host opens `phishing.html` instead, which can let it through for the session. Exact host (± `www.`), never a parent | `phish-list.test.ts`, `phishing.test.ts`, render |
 | Tab view type toggles | Cards and identities can be hidden from the tab view; when shown they are listed under their own **Cards** / **Identities** headings (never under "On this site", which only holds URI-matched logins), and their **Fill** button fills the card/identity fields | render |
 | Context-menu toggle | "Show the context menu entry" removes/creates the menu and no-ops the handler | — |
 | Sync now | Settings → Vault: sync button, last-sync time (from the encrypted cache) and a completion toast | render |
@@ -240,8 +242,8 @@ Could be built:
 | Organization items | Done since: create in an org, move to an org, collection changes, org attachments (e2e "organizations: ..."), "Hide passwords" for a member (e2e "hide passwords: ...") |
 | Attachments | No delete |
 | Blocked / excluded domains | No editor for "blocked interaction" sites; never-save hosts can only be removed |
-| Inline menu | No SSH key entries (logins, cards and identities only) |
-| Passkey extensions | No `prf` (WebAuthn PRF) for vault passkeys: Bitwarden's `fido2Credentials` model has no field for a per-credential secret, so the official apps could not produce the same output and data a site encrypts with it would be lost. Also no `largeBlob`. Only `credProps`. Of the Signal API only `signalCurrentUserDetails`: a site's "unknown" or "all accepted" credential lists are not applied (SECURITY 11c) |
+| Inline menu | SSH keys show only on a form that asks for a public key (the private key is never filled) |
+| Passkey extensions | `prf` is derived from the passkey's private key (SECURITY 11d, unit test "PRF: ..." in `fido2.test.ts`); the official apps return none for vault passkeys, so a site's PRF-encrypted data opens only in Warren. No `largeBlob`: the Bitwarden model has no field for it. Signal API: "unknown" and "all accepted" lists become an in-app notice per item and the user removes the passkey in the editor (SECURITY 11c, unit test "passkeys: a site signal ..."), never an automatic delete |
 | Appearance | No extension width, compact mode, badge-counter toggle, animation toggle |
 | Change-password page | No "/.well-known/change-password" shortcut for a login |
 | Account operations | Change master password, rotate the account key, manage 2FA, delete account: web vault only |

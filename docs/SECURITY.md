@@ -114,7 +114,8 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
 5. **Only the service worker may talk to the offscreen document.** `sender.url === background.js`,
    `sender.tab` absent (`src/offscreen/offscreen.ts`). Conversely the worker answers only its parent.
 
-6. **Vault secrets are never written unencrypted to disk.** `storage.local` holds the encrypted cache, the
+6. **Vault secrets are never written unencrypted to disk.** `storage.local` holds the encrypted cache (with saves made
+   while the server was out of reach: `outbox`, the cipher request exactly as it would have been sent, see 8e), the
    protected user key, the wrapped PIN, an encrypted generator history, encrypted alias settings and the refresh token
    sealed with the user key (`storeRefreshToken`). The 2FA remember tokens are the exception, see Known gaps. Access tokens, and a typed password waiting in the
    save bar until it expires (5 minutes; 30 for one Warren generated into the page) or the vault locks (one typed while
@@ -231,6 +232,20 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
     joins this account's session (`emergency_view`, `crates/core-wasm/src/api.rs`). A takeover derives the new master
     key with the KDF the server reports, which must pass the same floor as a login (invariant 7a).
 
+8e. **An offline save never overwrites a newer copy and never goes to another account.** A save of a personal item
+    whose request found no server (no answer, or a proxy's 502/503/504) waits in `storage.local` `outbox` as the
+    ciphertext request it was, and the vault shows it (`background/outbox.ts`). Organization items and new items with
+    collections never wait. The next sync sends the queue before storing what it fetched, with the account's own
+    token and user id, only while the account that queued it is still the one signed in (`ownerEpoch`); login and
+    logout delete the queue with the cache. An edit keeps its `lastKnownRevisionDate`: the server refuses it if the
+    item changed meanwhile, and the save is then kept as a new item with an in-app notice; a later offline edit of
+    the same item keeps the first one's revision, so it never overwrites another device's change unseen. A save whose
+    name ciphertext the server already holds (an attempt landed after all) is not sent twice, and an earlier one that
+    landed is edited instead of created again. Any other server-side change to a waiting item (trash, archive,
+    attachments, collections, move to an organization, a passkey) first sends the queue and is refused while the item
+    still waits. A save the server refuses outright (4xx, not a conflict) leaves the queue with a notice; a server error
+    keeps it for the next sync.
+
 9. **Origin keys are best effort, never fatal.** One undecryptable organization key must not make the
    personal vault unreadable (`crates/core-wasm/src/api.rs` `set_org_keys`, plus the `try/catch` in
    `loadVault`); affected items surface as undecryptable instead.
@@ -304,7 +319,18 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
 11c. **A page's Signal API call changes names only.** `signalCurrentUserDetails` (no gesture, no window) renames
     the passkeys of the page's own RP ID (checked like any call) for that user handle, in editable items of an
     unlocked vault: `userName` and `userDisplayName`, nothing else. `signalUnknownCredential` and
-    `signalAllAcceptedCredentials` reach only the browser: they would let any page script remove or hide passkeys.
+    `signalAllAcceptedCredentials` never delete or hide a passkey (any page script could call them): the worker,
+    after the same RP ID check, names the items whose passkey for that RP ID the site disowns, and Warren adds an
+    in-app notice per item (no system notification, at most one open notice per item, rate-limited like renames).
+    The user opens the item and removes the passkey in the editor, or ignores it. Locked: nothing happens.
+
+11d. **PRF output is derived, never stored, and stays Warren's.** The Bitwarden `fido2Credentials` model has no
+    per-credential secret, so the `prf` extension's key is HMAC-SHA-256 of the passkey's own private key with a fixed
+    label (`offscreen/fido2.ts:prfResults`), then HMAC of SHA-256("WebAuthn PRF" ‖ 0 ‖ input) as the spec's
+    hmac-secret salt. The output reveals nothing about the private key, is the same on every Warren install that
+    syncs the item, and is only computed for a request that already passed the assertion checks (RP ID, user
+    presence, re-prompt). The official Bitwarden apps return no PRF for vault passkeys: a site that encrypts data
+    under a Warren PRF result gets no result there (it sees `prf` unsupported, never a wrong key).
 
 12. **Rendered data is text, not markup.** No `innerHTML` anywhere; the `h()` helper sets properties
     from static keys and `textContent` for values, so vault, server and page strings cannot become
@@ -414,14 +440,19 @@ short on purpose. Either way the reason is given here or in Known gaps.
   restart a locked vault neither syncs nor receives push until the first unlock. A token that arrives while locked
   (SSO login, rotation) is kept in memory and sealed at the next unlock. With "Log out" as the timeout action it is
   never on disk, like the official clients.
-- **When enabled, 2FA remember tokens are on disk in clear text**, because a login needs them before any key exists. With a
-  copied profile *and* the master password, someone can skip the second factor once; the master password alone
-  already opens the copied vault cache.
+- **When enabled, 2FA remember tokens are on disk**, because a login needs them before any key exists. They are sealed
+  with the OS-held device key (see `cookies` below), so a copied profile alone does not give them; malware running as
+  the user on the same machine can still read them, as it could read the browser's own cookies. Tokens of older builds
+  are sealed at the next login that uses them, but their clear-text copies can linger in `storage.local`'s LevelDB
+  files until compaction, and in backups made before.
 - **PIN-only unlock ("Lock with master password on restart" off) puts the vault behind the PIN on disk.** The user
   key wrapped with the PIN key stays in `storage.local` (`setPin` in `src/background/account.ts`). The 5-try cap only
   holds inside Warren: from a copied profile the PIN can be tried offline. Each try costs Argon2id at `PIN_KDF`
   (256 MiB, 3 passes, `src/shared/constants.ts`) whatever the account KDF is, so guessing is slow and memory-bound,
-  but a short numeric PIN would fall and the whole vault with it. So PIN-only needs at least 8 characters and one
+  but a short numeric PIN would fall and the whole vault with it. The key on disk is sealed with the OS-held device
+  key (see `cookies` below; one from an older build is sealed at the next unlock, its old copy lingering in LevelDB
+  files until compaction and in older backups), so offline guessing needs the profile *and* the OS account's key
+  store, on Linux only with a keyring. PIN-only still needs at least 8 characters and one
   that is not a digit (`pinOnlyStrong`, `src/background/kdf.ts`); a weaker PIN-only key from an older build is
   removed from disk on the next unlock (the PIN keeps working until the browser restarts). In PIN-only mode the
   wrong-PIN count is kept on disk with the key (`pinAttempts`), so restarting the browser between tries does not
@@ -461,14 +492,30 @@ short on purpose. Either way the reason is given here or in Known gaps.
   window instead, so the flag is never bypassed by this path. The request is still tied to the
   current menu nonce and the browser-reported origin (invariants 1 and 4).
 
-- **Third parties are reached only on an explicit click or an opt-in setting.** There are four: the data breach
-  check and OpenStreetMap (this entry), the icon service the server may redirect to (website icons, off by default)
+- **Third parties are reached only on an explicit click or an opt-in setting, except the phishing list** (public
+  data, fetched with nothing about the user or the vault). There are six: the data breach
+  check, the breach catalogue, the phishing list and OpenStreetMap (this entry), the icon service the server may redirect to (website icons, off by default)
   and the selected email forwarding service (aliases), the two entries below. "Check for data breaches" on a
   login sends the first 5 hex digits of the password's SHA-1 to `api.pwnedpasswords.com` (k-anonymity,
   padded responses, no cookies, no referrer; `src/ui/pwned.ts`). It needs no new permission (the broad
   host permission already covers it). The one automatic run is the opt-in "Watch for leaked passwords" (off by
   default): once a week while unlocked, the service worker sends the same prefixes and the crypto worker matches the
-  answers (`src/background/watch.ts`); which items were exposed is kept only in the encrypted private record. Maps
+  answers (`src/background/watch.ts`); which items were exposed is kept only in the encrypted private record. Opening the
+  security report downloads Have I Been Pwned's public breach catalogue (`/api/v3/breaches`, no key, at most once a
+  week, cached in the popup's `localStorage` because it is public data; `src/ui/vault-report.ts`) and the crypto worker
+  matches its domains against the logins (`breachedSites`, `src/offscreen/vault-check.ts`): the request carries no
+  cookies, no referrer and nothing about the vault. "Warn about phishing sites" (on by default, Settings → Autofill turns it off) downloads
+  the public Phishing.Database list from `raw.githubusercontent.com` at most once a day, whole, with no cookies or
+  referrer, so GitHub learns only that this browser fetched it; every site opened is matched on the device against
+  64-bit hashes of the hosts (`src/shared/phish-list.ts`, `src/background/phishing.ts`). A download under 1 000 hosts
+  never replaces a working list. A match sends the tab to `phishing.html`; its "Continue anyway" allows that host for
+  the browser session (`storage.session`, which content scripts cannot reach). The same page warns, while unlocked,
+  before a site whose registrable name is confusable with a vault site (the worker's `checkLookalike`, the popup's
+  check). A typed password that a login for another site holds makes the worker name that login and its site to the
+  save bar (`passwordOwners`, `src/offscreen/vault-check.ts`): the bar frame gets a name and a domain, as it already
+  gets the choices of an update, never a password. The bar shows it on the masked password's own line (one line,
+  ellipsized), because the frame's height reaches the page: a taller bar would tell a page that submits guessed
+  passwords which one the vault holds. Maps
   links go to OpenStreetMap only when the user opens them.
 - **In-app notices hold no decrypted vault data.** The bell's notices (`src/background/notices.ts`) live in
   `storage.session` (memory only, `TRUSTED_CONTEXTS`) and go at logout. They name items by id and sites by the
@@ -503,6 +550,22 @@ short on purpose. Either way the reason is given here or in Known gaps.
   avoid erasing something the user copied after a secret; nothing read is stored or sent. `unlimitedStorage`
   lifts the 10 MB `storage.local` quota for the encrypted vault cache, which is a single value: over the quota
   a sync could not store it and the vault would not load. It grants no access to anything.
+- **`cookies`, for one cookie of Warren's own.** Chromium encrypts cookies at rest with an OS-held key (macOS
+  Keychain, Windows DPAPI, a Linux keyring), which extension storage never gets. Warren keeps a random 32-byte device
+  key in one cookie on `warren.invalid` (a reserved name that never resolves; secure, httpOnly and SameSite=strict, so
+  no page script reads it, and only a server answering as `warren.invalid` with a trusted certificate could ever be
+  sent it) and seals with it, AES-GCM with the purpose as associated data, the
+  two things that must sit on disk before any vault key exists: the PIN-only key and 2FA remember tokens
+  (`src/background/device-key.ts`). A copied profile then opens neither without the OS account that made it. The
+  price: together with the host permissions below, `cookies` would let Warren read any site's cookies. It reads and
+  writes only that one cookie, by name and URL; a review must refuse any other `chrome.cookies` call. Another
+  extension with `cookies` and every host can read the device key too, but not Warren's storage it unlocks. Cleared
+  browser data takes the key along: the PIN then asks for the master password once, and that unlock seals the
+  PIN-only key again under a new device key; the next login asks for the second factor. A failed cookie read is
+  never taken for a missing key. Where the key does not last (cookies cleared at every exit, or Warren's site access
+  set to "on click" or "on specific sites", which keeps it from `warren.invalid`), PIN-only costs one
+  master-password unlock per browser start. On Linux without a keyring Chromium's cookie key is a fixed one, and the
+  seal adds nothing.
 - **The extension holds broad host permissions** (`https://*/*`, `http://*/*`) because autofill needs to
   inject into arbitrary sites. It is the largest standing privilege we have; do not add more without a
   written reason.

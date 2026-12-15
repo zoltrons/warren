@@ -287,7 +287,7 @@ function dynamicFilterChips(onPick: (id: string) => void): Child[] {
   const items = st.list?.items ?? [];
   const folders = st.list?.folders ?? [];
   const out: Child[] = [];
-  for (const [type, ic] of [[6, "landmark"], [7, "card"], [8, "globe"]] as const) {
+  for (const [type, ic] of [[5, "key"], [6, "landmark"], [7, "card"], [8, "globe"]] as const) {
     if (items.some((i) => i.type === type)) out.push(filterChip(`t:${type}`, t(TYPE_LABEL[type] ?? "untitled"), onPick, ic));
   }
   if (items.some((i) => i.reused)) out.push(filterChip("reused", t("filterReused"), onPick, "error"));

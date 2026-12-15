@@ -1,10 +1,7 @@
 // Vault orchestration in the service worker: encrypted cache in storage.local, sync, and writes.
 // Decryption happens in the offscreen worker; the SW only moves encrypted JSON around.
-import { CLEAR_CLIPBOARD_MS, PIN_KDF } from "../shared/constants.ts";
-import { clipboardDigest } from "../shared/digest.ts";
 import { sendAccessChanged, type PreviousAccess, type SendList } from "../shared/send-access.ts";
-import type { BreachResults, CoreRequest, ExportFormat, VaultItem, VaultList } from "../shared/messages.ts";
-import { safeKdf } from "./kdf.ts";
+import type { CoreRequest, VaultItem, VaultList } from "../shared/messages.ts";
 import { revisionDate } from "../transport/auth.ts";
 import {
   addAttachment as apiAddAttachment,
@@ -15,11 +12,9 @@ import {
   deleteSend as apiDeleteSend,
   downloadAttachment as apiDownloadAttachment,
   fullSync,
-  importCiphers,
   purgeCipher,
   removeSendPassword as apiRemoveSendPassword,
   archiveCipher,
-  emailBreaches,
   restoreCipher,
   saveCipher,
   saveFolder as apiSaveFolder,
@@ -32,15 +27,15 @@ import {
 } from "../transport/vault.ts";
 import { ApiError } from "../transport/http.ts";
 import { asObject, asString, ci } from "../shared/validate.ts";
-import { auth, endIfKdfChanged, relocateRefreshToken, requireServer, UserError, verifyMasterPassword } from "./account.ts";
+import { auth, endIfKdfChanged, relocateRefreshToken, requireServer, UserError } from "./account.ts";
 import { msg } from "./errors.ts";
-import { coreAlive, coreCall, coreCalls, coreGeneration, coreInflight } from "./core.ts";
+import { coreAlive, coreCall, coreGeneration } from "./core.ts";
 import { assertEpoch, lockEpoch, ownerEpoch, touchAutoLock } from "./lock.ts";
 import { readPrivate, updatePrivate } from "./private.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
-import { getLocal, getSession, getSettings, setLocal, updateSession, vaultCache, type VaultCache } from "./store.ts";
-
-export const CLIPBOARD_ALARM = "clipboard";
+import { getLocal, getSession, setLocal, vaultCache, type VaultCache } from "./store.ts";
+import { addNotice } from "./notices.ts";
+import { canQueue, enqueue, localCopy, replay, type Replayed, unreachable, withOutbox } from "./outbox.ts";
 
 export const isUnlocked = async (): Promise<boolean> => (await getSession()).unlocked && (await coreAlive());
 
@@ -56,6 +51,9 @@ const load = (c: VaultCache, epoch: number) => coreCall({
 
 /** Changes this browser made on the server, counted as each one is answered: a sync asked before one may lack it. */
 let changes = 0;
+export function noteChange(): void {
+  changes++;
+}
 let commits: Promise<unknown> = Promise.resolve();
 
 /**
@@ -77,7 +75,7 @@ function commit<T>(epoch: number, run: (cache: VaultCache | undefined) => Promis
  * After the server took a change: updating the local copy may fail (offline, locked meanwhile), but that must not
  * read as a failed change, or a retry would make it twice. The next sync catches up.
  */
-const refreshAfter = (p: Promise<unknown>): Promise<void> => p.then(
+export const refreshAfter = (p: Promise<unknown>): Promise<void> => p.then(
   () => undefined,
   (e: unknown) => console.warn("refresh after a saved change", e),
 );
@@ -85,6 +83,9 @@ const refreshAfter = (p: Promise<unknown>): Promise<void> => p.then(
 /** Syncs in the order they began (a cache counter, see `changes`), and the last one stored. */
 let syncsStarted = 0;
 let syncStored = 0;
+
+/** Nothing to fetch and nothing waiting to be sent. */
+const upToDate = async (cache: VaultCache | undefined, revision: number) => !!cache && cache.revision >= revision && !(await getLocal("outbox"))?.length;
 
 /** Full sync when the server's revision date moved (or `force`). Returns true if data changed. */
 export async function sync(force: boolean): Promise<boolean> {
@@ -95,13 +96,14 @@ export async function sync(force: boolean): Promise<boolean> {
   const { base, token } = await auth();
   const cache = await getLocal("vault");
   const revision = await revisionDate(base, token);
-  if (!force && cache && cache.revision >= revision) {
+  if (!force && (await upToDate(cache, revision))) {
     assertEpoch(epoch);
     await setLocal("syncedAt", Date.now());
     return false;
   }
   const r = await fullSync(base, token);
   await endIfKdfChanged(owner, r.userDecryption?.masterPasswordUnlock?.kdf);
+  if (await sendWaiting(r.ciphers, owner, epoch, { base, token })) return sync(true);
   // shortcut: whole vault in one storage.local key (no quota: unlimitedStorage); move to IndexedDB if one set() of it gets slow.
   const next = vaultCache(r, revision);
   const again = await commit(epoch, async () => {
@@ -110,11 +112,14 @@ export async function sync(force: boolean): Promise<boolean> {
     // A sync that began after this one was stored already: its answer is the newer one.
     if (ticket < syncStored) return false;
     syncStored = ticket;
-    await chrome.storage.local.set({ vault: next, syncedAt: Date.now(), orgPolicy: next.orgPolicy ?? {} });
+    // Saves still waiting stay on show over the server's copy.
+    const outbox = (await getLocal("outbox")) ?? [];
+    const shown = outbox.length ? { ...next, ciphers: withOutbox(next.ciphers, outbox) } : next;
+    await chrome.storage.local.set({ vault: shown, syncedAt: Date.now(), orgPolicy: next.orgPolicy ?? {} });
     // Locked, the worker cannot load (no key) and the next unlock does. Unlocked, a failed load must not leave the
     // cache claiming this revision, or every later sync would stop at it while the worker keeps the old vault.
-    await load(next, epoch).catch(async (e: unknown) => {
-      if (epoch === lockEpoch() && (await isUnlocked())) await setLocal("vault", { ...next, revision: 0 });
+    await load(shown, epoch).catch(async (e: unknown) => {
+      if (epoch === lockEpoch() && (await isUnlocked())) await setLocal("vault", { ...shown, revision: 0 });
       throw e;
     });
     return false;
@@ -127,6 +132,73 @@ export async function sync(force: boolean): Promise<boolean> {
   const policy = Boolean(cache?.orgPolicy || next.orgPolicy);
   if (await isUnlocked()) await Promise.all([updatePrivate((d) => ((d.lastUsed = keep(d.lastUsed)), (d.opened = keep(d.opened)))), ...(policy ? [touchAutoLock(epoch), relocateRefreshToken()] : [])]).catch(() => undefined);
   return true;
+}
+
+let replaying: Promise<boolean> | undefined;
+
+/** Sends the saves made while the server was out of reach (outbox.ts). True when it took any: the sync asks again. */
+function sendWaiting(server: unknown[], owner: number, epoch: number, conn: { base: string; token: string }): Promise<boolean> {
+  return (replaying ??= (async () => {
+    const [outbox, account] = [await getLocal("outbox"), await getLocal("account")];
+    // The queue, the account and the token must be one account's: another one's login empties the queue.
+    if (!outbox?.length || !account?.userId || owner !== ownerEpoch()) return false;
+    assertEpoch(epoch);
+    // Checked before every request: a lock or another login meanwhile stops the replay (the rest stays queued).
+    const r = await replay(outbox, server, (enc) => {
+      assertEpoch(epoch);
+      if (owner !== ownerEpoch()) throw new UserError("sessionExpired", msg("errPleaseLogInAgain"));
+      return saveCipher(conn.base, conn.token, { ...enc, encryptedFor: account.userId });
+    });
+    if (!r.done.length && !r.refused.length) return false;
+    changes++;
+    await commit(epoch, (cache) => forgetSent(cache, r, epoch));
+    for (const itemId of r.copies) await addNotice({ kind: "offlineCopy", itemId });
+    for (const q of r.refused) await addNotice({ kind: "offlineRefused", itemId: q.id });
+    return true;
+  })().finally(() => (replaying = undefined)));
+}
+
+async function forgetSent(cache: VaultCache | undefined, r: Replayed, epoch: number): Promise<void> {
+  const gone = [...r.done, ...r.refused];
+  // By id and time: a save made since replaced its entry and still waits.
+  await setLocal("outbox", ((await getLocal("outbox")) ?? []).filter((q) => !gone.some((d) => d.id === q.id && d.at === q.at)));
+  // A new item sent: the server's copy takes the place of the made-up id, even if the sync after this fails; an open
+  // editor still holding that id finds the new one (sentAs).
+  if (r.created.length) {
+    const ids: [string, string][] = [...Object.entries((await getLocal("outboxIds")) ?? {}), ...r.created.map((x): [string, string] => [x.id, String(ci(x.saved, "id"))])];
+    await setLocal("outboxIds", Object.fromEntries(ids.slice(-50)));
+  }
+  if (!cache || (!r.created.length && !r.refused.length)) return;
+  // A refused save still shows: revision 0 makes the next sync fetch the server's copy even if the one after this fails.
+  const next = { ...cache, ...(r.refused.length ? { revision: 0 } : {}), ciphers: cache.ciphers.map((c) => r.created.find((x) => x.id === ci(c, "id"))?.saved ?? c) };
+  await setLocal("vault", next);
+  await load(next, epoch).catch(() => undefined);
+}
+
+/** The server's id of an item made offline and sent since (`id` itself otherwise). */
+const sentAs = async (id: string): Promise<string> => (await getLocal("outboxIds"))?.[id] ?? id;
+
+/** A waiting item (outbox.ts) goes to the server first: a change on top of it must not race its own offline save. */
+async function settle(id: string): Promise<string> {
+  const waits = async () => (await getLocal("outbox"))?.some((q) => q.id === id) ?? false;
+  if (!(await waits())) return sentAs(id);
+  await sync(false).catch(() => undefined);
+  if (await waits()) throw new UserError("invalid", msg("errItemWaitsForSync"));
+  return sentAs(id);
+}
+
+/** Puts a save the server could not be reached for in the queue, and the item in the vault as it will be. */
+function queueSave(enc: Record<string, unknown>, epoch: number): Promise<void> {
+  return commit(epoch, async (cache) => {
+    if (!cache) throw new UserError("invalid", msg("errTheVaultIsLocked"));
+    const { outbox, entry } = enqueue((await getLocal("outbox")) ?? [], enc, Date.now());
+    const ciphers = withOutbox(cache.ciphers, [entry]);
+    // After the read: a logout meanwhile removed both, and they must stay removed.
+    assertEpoch(epoch);
+    await chrome.storage.local.set({ vault: { ...cache, ciphers }, outbox });
+    // Queued is saved: a lock now must not read as a failure (a retry would queue a new item twice). Unlock reloads.
+    await coreCall({ op: "upsertCipher", cipher: localCopy(entry, cache.ciphers.find((c) => ci(c, "id") === entry.id)) }, () => assertEpoch(epoch)).catch(() => undefined);
+  });
 }
 
 let loading: Promise<void> | undefined;
@@ -163,6 +235,13 @@ export async function list(): Promise<VaultList> {
   return { ...l, syncedAt: await getLocal("syncedAt"), opened: await readPrivate().then((d) => d.opened, () => ({})) };
 }
 
+/** A change to an item on the server: its own waiting offline save goes first, then the re-prompt check. The id to use. */
+async function requireWritable(given: string, permission?: "canDelete" | "canRestore"): Promise<string> {
+  const id = await settle(given);
+  await requireReprompt(id, permission);
+  return id;
+}
+
 async function requireReprompt(id: string, permission?: "canDelete" | "canRestore"): Promise<void> {
   const epoch = lockEpoch();
   const item = await coreCall<VaultItem>({ op: "cipherSummary", id }, () => assertEpoch(epoch));
@@ -178,24 +257,26 @@ export async function readItemSecret(op: "getCipher" | "totp", id: string): Prom
   return coreCall({ op, id }, () => assertEpoch(epoch));
 }
 
-export async function save(item: Record<string, unknown>, collectionIds?: string[]): Promise<VaultList> {
-  const [epoch, existingId] = [lockEpoch(), ci(item, "id")];
-  if (typeof existingId === "string" && existingId) await requireReprompt(existingId);
+export async function save(edited: Record<string, unknown>, collectionIds?: string[]): Promise<VaultList> {
+  const [epoch, given] = [lockEpoch(), ci(edited, "id")];
+  const existingId = typeof given === "string" && given ? await sentAs(given) : undefined;
+  if (existingId) await requireReprompt(existingId);
+  const item = existingId ? { ...edited, id: existingId } : edited;
   return saveEncrypted(await coreCall<Record<string, unknown>>({ op: "prepareSave", item }), () => assertEpoch(epoch), collectionIds);
 }
 
-export async function moveToOrg(id: string, organizationId: string, collectionIds: string[]): Promise<VaultList> {
+export async function moveToOrg(given: string, organizationId: string, collectionIds: string[]): Promise<VaultList> {
   const epoch = lockEpoch();
-  await requireReprompt(id);
+  const id = await requireWritable(given);
   const account = await getLocal("account");
   if (!account?.userId) throw new UserError("sessionExpired", msg("errPleaseLogInAgain"));
   const enc = await coreCall<Record<string, unknown>>({ op: "prepareShare", id, organizationId }, () => assertEpoch(epoch));
   return thenSync((b, t) => shareCipher(b, t, id, { ...enc, encryptedFor: account.userId }, collectionIds), epoch);
 }
 
-export async function setCollections(id: string, collectionIds: string[]): Promise<VaultList> {
+export async function setCollections(given: string, collectionIds: string[]): Promise<VaultList> {
   const epoch = lockEpoch();
-  await requireReprompt(id);
+  const id = await requireWritable(given);
   const { base, token } = await auth();
   assertEpoch(epoch);
   const unavailable = await setCipherCollections(base, token, id, collectionIds);
@@ -218,6 +299,8 @@ export async function setCollections(id: string, collectionIds: string[]): Promi
 export async function putCipher(enc: Record<string, unknown>, guard?: () => void, collectionIds?: string[]): Promise<Record<string, unknown>> {
   const epoch = lockEpoch();
   const owner = ownerEpoch();
+  const given = ci(enc, "id");
+  if (typeof given === "string") await settle(given);
   const account = await getLocal("account");
   if (!account?.userId) throw new UserError("sessionExpired", msg("errPleaseLogInAgain"));
   // The item, the account it is for and the token are one account's (auth checks `owner` once all are read).
@@ -241,9 +324,26 @@ export async function putCipher(enc: Record<string, unknown>, guard?: () => void
   return saved;
 }
 
+/**
+ * A save from the editor or the save bar. With the server out of reach, a personal item waits in the outbox and the
+ * vault shows it at once. An item already waiting keeps waiting, behind its earlier save.
+ */
 export async function saveEncrypted(enc: Record<string, unknown>, guard?: () => void, collectionIds?: string[]): Promise<VaultList> {
-  await putCipher(enc, guard, collectionIds);
-  return list();
+  const epoch = lockEpoch();
+  // A replay running now may be sending this very item: wait for it, never queue beside it.
+  await replaying?.catch(() => undefined);
+  const id = ci(enc, "id");
+  let queued = (await getLocal("outbox"))?.some((q) => q.id === id) ?? false;
+  if (queued) {
+    guard?.();
+    await queueSave(enc, epoch);
+    void sync(false).catch(() => undefined);
+  } else await putCipher(enc, guard, collectionIds).catch(async (e: unknown) => {
+    if (!unreachable(e) || !canQueue(enc, collectionIds)) throw e;
+    await queueSave(enc, epoch);
+    queued = true;
+  });
+  return queued ? { ...(await list()), queued: true } : list();
 }
 
 /** Trash, restore, permanent delete and folder changes re-sync instead of patching the cache by hand. */
@@ -256,17 +356,17 @@ async function thenSync(change: (base: string, token: string) => Promise<void>, 
   return list();
 }
 
-async function changeTrash(id: string, change: typeof trashCipher, permission: "canDelete" | "canRestore") {
+async function changeTrash(given: string, change: typeof trashCipher, permission: "canDelete" | "canRestore") {
   const epoch = lockEpoch();
-  await requireReprompt(id, permission);
+  const id = await requireWritable(given, permission);
   return thenSync((b, t) => change(b, t, id), epoch);
 }
 export const trash = (id: string) => changeTrash(id, trashCipher, "canDelete");
 export const restore = (id: string) => changeTrash(id, restoreCipher, "canRestore");
 export const purge = (id: string) => changeTrash(id, purgeCipher, "canDelete");
-export async function archive(id: string, archived: boolean): Promise<VaultList> {
+export async function archive(given: string, archived: boolean): Promise<VaultList> {
   const epoch = lockEpoch();
-  await requireReprompt(id);
+  const id = await requireWritable(given);
   return thenSync((b, t) => archiveCipher(b, t, id, archived), epoch);
 }
 export const deleteFolder = (id: string) => thenSync((b, t) => apiDeleteFolder(b, t, id));
@@ -279,26 +379,6 @@ export async function saveFolder(name: string, id?: string): Promise<VaultList> 
   return thenSync((b, t) => apiSaveFolder(b, t, enc, id), epoch);
 }
 
-/** Arms the clipboard clear according to the user's "Clear clipboard" setting (never = cancel). */
-export async function scheduleClipboardClear(hash: string): Promise<void> {
-  const { clearClipboardDelay } = await getSettings();
-  const ms = CLEAR_CLIPBOARD_MS[clearClipboardDelay];
-  if (!ms) {
-    await chrome.alarms.clear(CLIPBOARD_ALARM);
-    return;
-  }
-  await updateSession({ clipboardHash: hash });
-  await chrome.alarms.create(CLIPBOARD_ALARM, { delayInMinutes: ms / 60_000 });
-}
-
-/** Puts `text` on the clipboard from the offscreen document and arms the clear only if that worked. */
-export async function copyToClipboard(text: string): Promise<boolean> {
-  const ok = await coreCall<boolean>({ op: "writeClipboard", text });
-  // A failed write must not arm the clear: it would wipe whatever the user has on the clipboard.
-  if (ok) await scheduleClipboardClear(await clipboardDigest(text));
-  return ok;
-}
-
 /** Records a user-gesture fill; page-load autofill prefers the login last used for the site. */
 export async function markUsed(id: string): Promise<void> {
   // Best effort: a stamp that cannot be written must not turn a done fill into an error.
@@ -307,68 +387,6 @@ export async function markUsed(id: string): Promise<void> {
 
 /** The full decrypted send (for the edit form). */
 export const getSend = (id: string) => coreCall<Record<string, unknown>>({ op: "getSend", id });
-
-export async function clearClipboard(): Promise<void> {
-  // Close the document only if this call opened it: an open one may hold a pending 2FA key or an unlock in progress.
-  const wasAlive = await coreAlive();
-  // Only what we copied: something the user copied since stays. Without a hash (session gone) it clears as before.
-  const { clipboardHash } = await getSession();
-  const clearing = coreCall({ op: "clearClipboard", ...(clipboardHash ? { hash: clipboardHash } : {}) });
-  const mine = coreCalls; // taken as the request starts: any call after it is someone else's
-  await clearing;
-  const s = await updateSession({ clipboardHash: undefined });
-  // An unlock or login uses the document too, whether it began before this call (while the document was still being
-  // created), during it, or already finished (keys held, a pending login): then it stays.
-  const shared = coreInflight > 0 || coreCalls !== mine || s.unlocked || !!s.pending || !!s.deviceLogin;
-  if (!wasAlive && !shared) await chrome.offscreen.closeDocument().catch(() => undefined);
-}
-
-// ---------- Import / export ----------
-
-export async function exportVault(password: string, format: ExportFormat, filePassword?: string): Promise<string> {
-  const epoch = lockEpoch();
-  // The whole vault in clear text: ask the server to confirm the master password first, like the official clients.
-  await verifyMasterPassword(password);
-  assertEpoch(epoch);
-  if (format === "encrypted" && !filePassword) throw new UserError("invalid", msg("errEnterAFilePassword"));
-  await ensureLoaded();
-  // A file can be attacked offline: it gets the account's KDF only when that is a strong one.
-  const account = await getLocal("account");
-  const kdf = account && safeKdf(account.kdf) ? account.kdf : { ...PIN_KDF };
-  return coreCall<string>({ op: "exportVault", format, ...(format === "encrypted" ? { password: filePassword, kdf } : {}) }, () => assertEpoch(epoch));
-}
-
-export async function importVault(text: string, password?: string): Promise<{ imported: number; skipped: number }> {
-  const epoch = lockEpoch();
-  const owner = ownerEpoch();
-  const account = await getLocal("account");
-  if (!account?.userId) throw new UserError("sessionExpired", msg("errPleaseLogInAgain"));
-  await ensureLoaded();
-  const r = await coreCall<{ ciphers: Record<string, unknown>[]; folders: unknown[]; folderRelationships: unknown[]; skipped: number; longNotes: { index: number; name: string }[] }>({ op: "prepareImport", text, ...(password ? { password } : {}) }).catch((e: unknown) => {
-    throw new UserError("invalid", e instanceof Error ? e.message : String(e));
-  });
-  if (!r.ciphers.length) throw new UserError("invalid", msg("errNothingToImport"));
-  const ciphers = r.ciphers.map((c) => ({ ...c, encryptedFor: account.userId }));
-  const { base, token } = await auth(owner);
-  assertEpoch(epoch);
-  await importCiphers(base, token, { ciphers, folders: r.folders, folderRelationships: r.folderRelationships }).catch((e: unknown) => {
-    throw longNotesError(e, r.longNotes) ?? e;
-  });
-  changes++;
-  // Imported is imported: a failed refresh must not invite a second import of the same items.
-  await refreshAfter(sync(true));
-  return { imported: ciphers.length, skipped: r.skipped };
-}
-
-/** The server refused the import over notes too long (Vaultwarden validates every item first and imports none): the
- * error names those items, which the server knows only by index. */
-export function longNotesError(e: unknown, longNotes: { index: number; name: string }[]): UserError | undefined {
-  if (!(e instanceof ApiError) || !longNotes.length) return undefined;
-  const errors = ci(e.body, "validationErrors");
-  const refused = new Set(Object.keys(errors && typeof errors === "object" ? errors : {}).flatMap((k) => /^ciphers\[(\d+)\]\.notes$/i.exec(k)?.[1] ?? []).map(Number));
-  const names = longNotes.filter((n) => refused.has(n.index)).map((n) => n.name);
-  return names.length ? new UserError("invalid", msg("errImportNotesTooLong", names.join(", "))) : undefined;
-}
 
 // ---------- Attachments ----------
 // Bodies travel base64 through the message hops like Send files (same size cap).
@@ -385,9 +403,9 @@ export async function downloadAttachment(cipherId: string, attachmentId: string)
   );
 }
 
-export async function addAttachment(cipherId: string, file: { name: string; data: string }): Promise<VaultList> {
+export async function addAttachment(given: string, file: { name: string; data: string }): Promise<VaultList> {
   const epoch = lockEpoch();
-  await requireReprompt(cipherId);
+  const cipherId = await requireWritable(given);
   const enc = await coreCall<{ key: string; fileName: string; data: string }>(
     { op: "encryptAttachment", cipherId, fileName: file.name, data: file.data },
     () => assertEpoch(epoch),
@@ -395,9 +413,9 @@ export async function addAttachment(cipherId: string, file: { name: string; data
   return thenSync((b, t) => apiAddAttachment(b, t, cipherId, { key: enc.key, fileName: enc.fileName }, Uint8Array.fromBase64(enc.data)), epoch);
 }
 
-export async function deleteAttachment(cipherId: string, attachmentId: string): Promise<VaultList> {
+export async function deleteAttachment(given: string, attachmentId: string): Promise<VaultList> {
   const epoch = lockEpoch();
-  await requireReprompt(cipherId);
+  const cipherId = await requireWritable(given);
   return thenSync((b, t) => apiDeleteAttachment(b, t, cipherId, attachmentId), epoch);
 }
 
@@ -493,26 +511,4 @@ export async function deleteSend(id: string): Promise<SendList> {
   await apiDeleteSend(base, token, id);
   await cacheSends(epoch, (s) => s.filter((x) => asObject(x)?.id !== id), { op: "removeSend", id });
   return sendList();
-}
-
-const MAX_BREACH_EMAILS = 40;
-
-/**
- * Asks the user's own server (which asks HIBP) about each address, one at a time; stops when the server has no key or
- * throttles. Past MAX_BREACH_EMAILS the answer is `stopped`, so the report never calls unchecked addresses clean.
- */
-export async function breachEmails(emails: string[]): Promise<BreachResults> {
-  const { base, token } = await auth();
-  const results: BreachResults["results"] = [];
-  const unique = [...new Set(emails)];
-  for (const email of unique.slice(0, MAX_BREACH_EMAILS)) {
-    try {
-      const r = await emailBreaches(base, token, email);
-      if (r.status === "unconfigured") return { unconfigured: true, results: [] };
-      if (r.status === "found") results.push({ email, names: r.names });
-    } catch {
-      return { results, stopped: true };
-    }
-  }
-  return unique.length > MAX_BREACH_EMAILS ? { results, stopped: true } : { results };
 }

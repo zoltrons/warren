@@ -61,9 +61,12 @@ export { largeTypeView, qrView, repromptView, twoTap, vaultAction } from "./vaul
 const jsonList = (v: unknown): Json[] => (Array.isArray(v) ? v.filter(isRecord) : []);
 const fmtDate = (v: unknown) => (typeof v === "string" && v ? when(v) : "");
 
-/** Fill / open actions for the item, when a web page is open (a login for another site asks first) or the item has a site. */
-export function quickActions(ctx: Ctx, id: string, uris: string[], login: boolean): Child {
-  const onSite = login && !!st.page?.host;
+/**
+ * Fill / open actions for the item, when a web page is open (a login for another site asks first) or the item has a
+ * site. `fillable`: a login, card, identity, SSH key (its public key) or document, not in the trash.
+ */
+export function quickActions(ctx: Ctx, id: string, uris: string[], fillable: boolean): Child {
+  const onSite = fillable && !!st.page?.host;
   const url = uris.map(webUrl).find(Boolean);
   if (!onSite && !url) return null;
   return h(
@@ -139,9 +142,9 @@ export const notesFormatted = (): boolean => {
   }
 };
 
-function schemaFieldRow(ctx: Ctx, item: { id: string; name: string; type: number }, f: Spec, v: string): Child {
+function schemaFieldRow(ctx: Ctx, item: { id: string; name: string; type: number; username: string }, f: Spec, v: string): Child {
   if (item.type === 1 && f.key === "totp") return totpRow(ctx, item.id, v, item.name);
-  const s = item.type === 1 && f.key === "password" ? strength(v) : undefined;
+  const s = item.type === 1 && f.key === "password" ? strength(v, [item.name, item.username]) : undefined;
   return fieldRow(ctx, f.key, label(f.key), v, {
     icon: f.icon,
     secret: f.secret,
@@ -159,7 +162,7 @@ function schemaRows(ctx: Ctx, id: string, item: Json, type: number, data: Json):
   const expiry = type === 3 ? expiryRow(ctx, str(data.expMonth), str(data.expYear)) : undefined;
   // Like the official clients: the passkey sits after the password as "Created <date>"; creationDate is not encrypted.
   const passkey = passkeyOf(type, data);
-  const meta = { id, name: str(item.name), type };
+  const meta = { id, name: str(item.name), type, username: str(data.username) };
   for (const f of SCHEMA[type]?.fields ?? []) {
     if (passkey && f.key === "totp") rows.push(passkeyRow(passkey));
     const v = str(data[f.key]);
@@ -415,7 +418,7 @@ export function itemView(ctx: Ctx, id: string): HTMLElement {
     },
     itemHeader(ctx, item, m.editable),
     h("div", { class: "hero" }, tile(str(item.name), m.type, m.uris, m.brand), h("div", { class: "body" }, h("h1", {}, str(item.name) || t("untitled")), h("span", { class: "sub" }, t(TYPE_LABEL[m.type] ?? "untitled")))),
-    quickActions(ctx, id, m.uris, m.type === 1 && !m.inTrash),
+    quickActions(ctx, id, m.uris, m.type !== 2 && !m.inTrash),
     errorBox(),
     statusBanner(m.inTrash, m.inArchive, m.summary),
     item.viewPassword === false ? h("div", { class: "notice" }, icon("lock"), h("div", {}, t("passwordHiddenByOrg"))) : null,

@@ -6,9 +6,9 @@ import {
   type Request, type Response, type State,
 } from "../shared/messages.ts";
 import { dispatchBy } from "../shared/validate.ts";
-import { getServerInfo } from "../transport/config.ts";
-import { httpUrl, normalizeServerUrl } from "../shared/url.ts";
-import { NetworkError } from "../transport/http.ts";
+import { httpUrl } from "../shared/url.ts";
+import { refreshServerInfo, setServer } from "./server.ts";
+import "./phishing.ts";
 import {
   answerLoginRequest, cancelTwoFactor, checkDeviceLogin, confirmReprompt,
   duoTabUpdated, finishSso, login, loginPasskeyAdd, loginPasskeyCreateStart, loginPasskeyList,
@@ -18,10 +18,7 @@ import {
 } from "./account.ts";
 import { replyToRequest, requestMode, toError } from "./reply.ts";
 import { msg } from "./errors.ts";
-import {
-  emergencyAction, emergencyConfirm, emergencyFingerprint, emergencyInvite,
-  emergencyItem, emergencyList, emergencyTakeover, emergencyView,
-} from "./emergency.ts";
+import { emergencyAction, emergencyConfirm, emergencyFingerprint, emergencyInvite, emergencyItem, emergencyList, emergencyTakeover, emergencyView } from "./emergency.ts";
 import { clearLoginNote, ensurePush, LOGIN_REQUEST_NOTE, PUSH_ALARM, setPushQueue, syncIfStale } from "./push.ts";
 import { repromptGranted } from "./reprompt.ts";
 import { coreAlive, coreCall } from "./core.ts";
@@ -29,7 +26,7 @@ import { safeKdf } from "./kdf.ts";
 import { AUTOLOCK_ALARM, assertEpoch, lockEpoch, lockNow, touchAutoLock } from "./lock.ts";
 import {
   applyOrgGenPolicy, clearTabState, effectiveTimeoutAction, getLocal, getManagedServerUrl, getSession, getSettings, restrictStorageAccess,
-  type Server, setDefaultManager, setLocal, updateSession, updateSettings,
+  type Server, setDefaultManager, updateSession, updateSettings,
 } from "./store.ts";
 import { generatorPrefs, hostOf, readPrivate, setGeneratorPrefs, setWordlist, updatePrivate, withWordlist } from "./private.ts";
 import { handleFrame, handlePage, resumeSaves, showBar } from "./inline.ts";
@@ -37,16 +34,18 @@ import { ensurePasskeyScripts, onPasskeyPort, onWindowRemoved, passkeyDecision, 
 import { startFieldPicker, takeFieldPick } from "./picker.ts";
 import { omniboxOpen, omniboxSuggest } from "./omnibox.ts";
 import { alertCounts, dismissNotice, NOTICE_PREFIX, openPopup } from "./notices.ts";
-import { runWatch } from "./watch.ts";
+import { breachEmails, runWatch } from "./watch.ts";
 import { continuePasswordChange, openPasskeyEnroll, startPasswordChange } from "./change-password.ts";
 import { AUTOFILL_CARD_COMMAND, AUTOFILL_COMMAND, AUTOFILL_IDENTITY_COMMAND, autofillFromGesture, autofillTypeFromGesture, copyNewPassword, fillShownTab, onContextMenu, pageMatches, readPageLogin, resumeFill, updateTabUi } from "./autofill.ts";
 import { registerBasicAuthEarly, setBasicAuth, syncBasicAuthListener } from "./basic-auth.ts";
 import { generateAlias, getAliasSettings, saveAliasSettings } from "./alias.ts";
 import {
-  addAttachment, archive, breachEmails, clearClipboard, CLIPBOARD_ALARM, deleteAttachment, deleteFolder, deleteSend,
-  downloadAttachment, ensureLoaded, exportVault, getSend, importVault, list as vaultList, moveToOrg, purge,
-  readItemSecret, requireUnlocked, restore, save, saveFolder, saveSend, scheduleClipboardClear, sendList, setCollections, sync, trash,
+  addAttachment, archive, deleteAttachment, deleteFolder, deleteSend, downloadAttachment, ensureLoaded,
+  getSend, list as vaultList, moveToOrg, purge, readItemSecret, requireUnlocked, restore, save,
+  saveFolder, saveSend, sendList, setCollections, sync, trash,
 } from "./vault.ts";
+import { clearClipboard, CLIPBOARD_ALARM, scheduleClipboardClear } from "./clipboard.ts";
+import { exportVault, importVault } from "./vault-io.ts";
 import { addGeneratorHistory, clearGeneratorHistory, generatorHistory } from "./seal.ts";
 
 async function isSessionUnlocked(session: Awaited<ReturnType<typeof getSession>>): Promise<boolean> {
@@ -96,36 +95,6 @@ async function getState(): Promise<State> {
   return buildAccountState(base, account, session, bio);
 }
 
-const redirects = (base: string) =>
-  fetch(`${base}/api/config`, { redirect: "manual", credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(10_000) }).then(
-    (r) => r.type === "opaqueredirect", () => false,
-  );
-
-async function setServer(input: string): Promise<void> {
-  let url: string;
-  try {
-    url = normalizeServerUrl(input);
-  } catch (e) {
-    throw new UserError("invalid", e instanceof Error ? e.message : String(e));
-  }
-  const info = await getServerInfo(url).catch(async (e: unknown) => {
-    if (e instanceof NetworkError && (await redirects(url))) throw new UserError("badServer", msg("errThisAddressRedirectsElsewhereEnter"));
-    if (e instanceof NetworkError) throw e;
-    throw new UserError("badServer", msg("errThisDoesNotLookLike"));
-  });
-  const previous = await getLocal("server");
-  if (previous && previous.url !== url) await logout();
-  await setLocal("server", { url, ...info });
-}
-
-/** An extension update or a browser start may meet a server upgraded since its version was stored. */
-async function refreshServerInfo(): Promise<void> {
-  const server = await getLocal("server");
-  if (!server) return;
-  const info = await getServerInfo(server.url);
-  if ((await getLocal("server"))?.url === server.url) await setLocal("server", { url: server.url, ...info });
-}
-
 const parseSettingHost = (v: string | undefined): string | undefined => {
   if (v === undefined) return undefined;
   const h = hostOf(v);
@@ -137,7 +106,7 @@ const DIRECT_SETTING_KEYS = [
   "autoLockMinutes", "timeoutAction", "lockOnSystemLock", "inlineMenu", "savePrompt", "favicons",
   "autoCopyTotp", "defaultUriMatch", "clearClipboardDelay", "autofillOnPageLoad", "autofillOnPageLoadDefault",
   "autosubmit", "inlineMenuCards", "inlineMenuIdentities", "inlineMenuTrigger", "signupUsernames", "contextMenu",
-  "showCardsOnTab", "showIdentitiesOnTab", "quickActionMenus", "badgeCounter", "leakWatch",
+  "showCardsOnTab", "showIdentitiesOnTab", "quickActionMenus", "badgeCounter", "leakWatch", "phishingWarnings", "lookalikeWarnings",
 ] as const;
 
 async function applySettings(req: Extract<Request, { type: "setSettings" }>): Promise<void> {
@@ -248,6 +217,7 @@ const routes: { [K in Request["type"]]: (req: Extract<Request, { type: K }>) => 
   securityReport: withUnlocked(() => coreCall({ op: "securityReport" })),
   breachEmails: withUnlocked((r) => breachEmails(r.emails)),
   exposedRange: withUnlocked((r) => coreCall({ op: "exposedRange", prefix: r.prefix, body: r.body })),
+  breachedSites: withUnlocked((r) => coreCall({ op: "breachedSites", breaches: r.breaches })),
   downloadAttachment: withUnlocked((r) => downloadAttachment(r.cipherId, r.attachmentId)),
   addAttachment: withUnlocked((r) => addAttachment(r.cipherId, r.file)),
   deleteAttachment: withUnlocked((r) => deleteAttachment(r.cipherId, r.attachmentId)),

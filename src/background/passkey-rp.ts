@@ -10,7 +10,7 @@ import { assertEpoch, lockEpoch } from "./lock.ts";
 import { addNotice } from "./notices.ts";
 import { isBlocked } from "./private.ts";
 import { repromptPending } from "./reprompt.ts";
-import { getLocal, getTabState, setTabState } from "./store.ts";
+import { getLocal, getSession, getTabState, setTabState } from "./store.ts";
 import { ensureLoaded, isUnlocked, putCipher } from "./vault.ts";
 
 export interface RpScope {
@@ -216,7 +216,7 @@ export async function conditionalCreate(call: Extract<PasskeyCall, { kind: "crea
     const o = call.options;
     const r = await coreCall<{ cipher: Record<string, unknown>; response: Record<string, unknown> }>({
       op: "passkeyCreate",
-      input: { origin, rpId, rpName: o.rpName, challenge: o.challenge, user: o.user, discoverable: o.discoverable, uv: false, up: false, ...curveInput(chosen) },
+      input: { origin, rpId, rpName: o.rpName, challenge: o.challenge, user: o.user, discoverable: o.discoverable, uv: false, up: false, ...curveInput(chosen), ...(o.prf ? { prf: o.prf } : {}) },
       itemId: item.id,
     });
     await putCipher(r.cipher, () => assertEpoch(epoch));
@@ -243,5 +243,24 @@ export async function handleDetailsSignal(call: Extract<PasskeyCall, { kind: "de
     ...(rp.relatedOrigin ? { relatedOrigin: true } : {}),
   }).catch(() => []);
   for (const item of items) await putCipher(item, () => assertEpoch(epoch)).catch(() => undefined);
+  return { fallback: true };
+}
+
+/**
+ * Signal API: the site no longer accepts a passkey (`signalUnknownCredential`) or names every one it still accepts for
+ * an account (`signalAllAcceptedCredentials`). A page script could send either to hide the user's passkeys, so nothing
+ * is removed: each item it concerns gets one notice, and the user removes the passkey in the editor (SECURITY 11c).
+ */
+export async function handleStaleSignal(call: Extract<PasskeyCall, { kind: "signal" }>, tabId: number, rp: RpScope): Promise<PasskeyResult> {
+  const o = call.options;
+  const asked = o.unknown !== undefined || (o.user !== undefined && o.accepted !== undefined);
+  if (!asked || renamedTooOften(tabId, rp.rpId) || !(await isUnlocked())) return { fallback: true };
+  await ensureLoaded();
+  const itemIds = await coreCall<string[]>({
+    op: "passkeyStale", rpId: rp.rpId, origin: rp.origin, ...(rp.relatedOrigin ? { relatedOrigin: true } : {}),
+    ...(o.unknown !== undefined ? { unknown: o.unknown } : { userHandle: o.user, accepted: o.accepted }),
+  }).catch(() => []);
+  const known = new Set(((await getSession()).notices ?? []).flatMap((n) => (n.kind === "passkeyStale" ? [n.itemId] : [])));
+  for (const itemId of itemIds) if (!known.has(itemId)) await addNotice({ kind: "passkeyStale", itemId, rpId: rp.rpId });
   return { fallback: true };
 }

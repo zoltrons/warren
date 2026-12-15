@@ -3230,5 +3230,143 @@
   },
   "emConfirmAction": {
     "message": "Onaylamak için tekrar dokun"
+  },
+  "reportScore": {
+    "message": "Güvenlik puanı"
+  },
+  "scorePoor": {
+    "message": "Zayıf"
+  },
+  "scoreFair": {
+    "message": "Orta"
+  },
+  "scoreGood": {
+    "message": "İyi"
+  },
+  "scoreExcellent": {
+    "message": "Mükemmel"
+  },
+  "reportScoreHint": {
+    "message": "Tam puan için aşağıdan açığa çıkmış parolaları kontrol edin."
+  },
+  "reportBreachedSites": {
+    "message": "Parola belirlendikten sonra ihlal edilen siteler"
+  },
+  "reportSitesNote": {
+    "message": "İhlal listesi Have I Been Pwned'den gelir ve bu cihazda kontrol edilir; kasanızla ilgili hiçbir şey gönderilmez. Bu parolaları değiştirin. Kaynak:"
+  },
+  "reportSitesFailed": {
+    "message": "İhlal edilen siteler listesi indirilemedi."
+  },
+  "dragToReorder": {
+    "message": "Sıralamak için sürükleyin"
+  },
+  "removePasskey": {
+    "message": "Passkey'i kaldır"
+  },
+  "passkeyCreatedOn": {
+    "message": "$P1$ tarihinde oluşturuldu",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noticePasskeyStale": {
+    "message": "$P1$ artık bu passkey'i kabul etmiyor",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noticePasskeyStaleSub": {
+    "message": "Site bunu bildirdi; kaldırmak için öğeyi açın."
+  },
+  "savedOffline": {
+    "message": "Bu cihaza kaydedildi. Sunucuya ulaşılınca oraya da gider."
+  },
+  "noticeOfflineCopy": {
+    "message": "Çevrimdışı bir değişiklik kopya olarak saklandı"
+  },
+  "noticeOfflineCopySub": {
+    "message": "Öğe bu arada başka yerde değişti; ikisini karşılaştırıp birini silin."
+  },
+  "errItemWaitsForSync": {
+    "message": "Bu öğenin sunucuya henüz gitmemiş çevrimdışı bir değişikliği var. Sunucuya ulaşılınca yeniden deneyin."
+  },
+  "noticeOfflineRefused": {
+    "message": "Sunucu çevrimdışı bir değişikliği reddetti"
+  },
+  "noticeOfflineRefusedSub": {
+    "message": "Öğe sunucudaki hâliyle kalıyor; değişikliği yeniden yapın."
+  },
+  "errNoDeviceKey": {
+    "message": "Tarayıcı Warren'ın cihaz anahtarını saklamıyor (tüm siteler için çerezler mi engelli?). Yalnız PIN ile açma bunu gerektirir; \"Tarayıcı yeniden başlayınca ana parolayı sor\" açık kalsın."
+  },
+  "phishingWarnings": {
+    "message": "Oltalama sitelerine karşı uyar"
+  },
+  "phishingWarningsHint": {
+    "message": "Herkese açık Phishing.Database listesini günde bir kez GitHub'dan indirir ve açtığınız her siteyi bu cihazda onunla karşılaştırır. Ziyaret ettiğiniz siteler hiçbir yere gönderilmez."
+  },
+  "phishTitle": {
+    "message": "Warren bir oltalama sitesini engelledi"
+  },
+  "phishSource": {
+    "message": "Bu site şu kaynağın herkese açık oltalama listesinde:"
+  },
+  "phishLeave": {
+    "message": "Güvenli sayfaya git"
+  },
+  "phishContinue": {
+    "message": "Yine de devam et"
+  },
+  "phishBody": {
+    "message": "$P1$ bilinen oltalama siteleri listesinde. Parolanızı veya kartınızı almak için güvendiğiniz bir siteyi taklit ediyor olabilir.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "barReusedShort": {
+    "message": "$P1$ ile aynı",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "barReusedPassword": {
+    "message": "Bu, $P2$ için \"$P1$\" öğesinin parolası. Bu sayfa $P2$ değilse biri onu çalmaya çalışıyor olabilir: hemen $P2$ üzerinde değiştirin.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "lookalikeWarnings": {
+    "message": "Sitelerinizi taklit eden sitelere karşı uyar"
+  },
+  "lookalikeWarningsHint": {
+    "message": "Warren açıkken, adı kayıtlı sitelerinizden birine benzeyen bir site (microsoft.com yerine rnicrosoft.com) önce bir uyarı gösterir. Bu cihazda denetlenir."
+  },
+  "lookalikeTitle": {
+    "message": "Bu site sizin sitelerinizden birini taklit ediyor"
+  },
+  "lookalikeBody": {
+    "message": "$P1$, adı benzese de $P2$ değil. Bu tür siteler parolanızı almak için gerçek bir siteyi kopyalar.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
   }
 }

@@ -1,7 +1,8 @@
 // Item editor support: draft init/build, field picker stash/return, URI editor, strength meter, QR scan, reorder.
+import { moveTo } from "./list-order.ts";
 import { URI_MATCH, URI_MATCH_ADVANCED } from "../shared/constants.ts";
 import { linkedIdFor, linkedKey } from "../shared/linked-fields.ts";
-import { type Child, enter, h, inPanel, inputVal, isRecord, leave, rowOf, send, t, withChevron } from "./dom.ts";
+import { type Child, enter, h, inPanel, inputVal, isRecord, leave, rowOf, send, t, when, withChevron } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { SCHEMA, strength } from "./vault-schema.ts";
 import { type Ctx, type EditDraft, iconButton, type Json, obj, open, refreshPageMatches, sectionTitle, settingsOf, st, str, toast } from "./vault-shared.ts";
@@ -175,12 +176,12 @@ export function buildItem(d: EditDraft): Json {
 }
 
 /** Live strength readout under the password field; updated in place so the caret stays put. */
-export function strengthMeter(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
+export function strengthMeter(input: HTMLInputElement | HTMLTextAreaElement, value: string, inputs: () => string[]) {
   const fill = h("i");
   const bar = h("div", { class: "meter", "aria-hidden": "true" }, fill);
   const text = h("span", { class: "meter-label" });
   const sync = (v: string) => {
-    const s = strength(v);
+    const s = strength(v, inputs());
     bar.dataset.level = String(s.level);
     text.textContent = v ? s.label : "";
     bar.hidden = !v;
@@ -237,7 +238,7 @@ export function uriEditor(ctx: Ctx, d: EditDraft): Child[] {
     const isOpen = st.uriOpen.has(i);
     return h(
       "div",
-      { class: "field-card", "data-row": "uri" },
+      { class: "field-card", "data-row": "uri", ...dropTarget(ctx, d.uris, i, () => st.uriOpen.clear()) },
       h(
         "div",
         { class: "field-card-top" },
@@ -294,17 +295,78 @@ export async function scanQr(file: File): Promise<string | undefined> {
   return (await new Reader({ formats: ["qr_code"] }).detect(await createImageBitmap(file)))[0]?.rawValue;
 }
 
-/** Swap `list[i]` with its neighbour, for the editor's move up / down buttons. */
-export function moveItem(list: unknown[], i: number, by: -1 | 1) {
-  const j = i + by;
-  const a = list[i];
-  const b = list[j];
-  if (j < 0 || j >= list.length || a === undefined || b === undefined) return;
-  list[i] = b;
-  list[j] = a;
+/** The card being dragged, by the list it belongs to: a drop on a card of another list does nothing. */
+let dragging: { list: unknown[]; from: number } | undefined;
+
+/**
+ * A grip to drag the card onto another card of the same list. The card is draggable only while the grip is held, so
+ * text in its inputs still selects with the mouse. Move up / down stay for the keyboard.
+ */
+function dragGrip(list: unknown[], i: number): HTMLElement {
+  const grip = h("span", { class: "drag-grip", "aria-hidden": "true", title: t("dragToReorder") }, icon("grip"));
+  let held: AbortController | undefined;
+  grip.addEventListener("pointerdown", () => {
+    const card = grip.closest<HTMLElement>(".field-card");
+    if (!card) return;
+    held?.abort();
+    const { signal } = (held = new AbortController());
+    card.draggable = true;
+    // A click with no drag ends here too: a later text drag inside the card must not move it.
+    const stop = () => ((card.draggable = false), card.classList.remove("dragging"), held?.abort());
+    grip.addEventListener("pointerup", stop, { signal });
+    card.addEventListener("dragstart", (e) => ((dragging = { list, from: i }), e.dataTransfer?.setData("text/plain", ""), card.classList.add("dragging")), { signal });
+    card.addEventListener("dragend", () => ((dragging = undefined), stop()), { signal });
+  });
+  return grip;
 }
 
+/** Drop handlers for the card at `list[i]`. */
+export const dropTarget = (ctx: Ctx, list: unknown[], i: number, reset?: () => void) => ({
+  ondragover: (e: DragEvent) => {
+    if (dragging?.list !== list) return;
+    e.preventDefault();
+    if (e.currentTarget instanceof HTMLElement) e.currentTarget.classList.add("drop-target");
+  },
+  ondragleave: (e: DragEvent) => e.currentTarget instanceof HTMLElement && e.currentTarget.classList.remove("drop-target"),
+  ondrop: (e: DragEvent) => {
+    if (dragging?.list !== list) return;
+    e.preventDefault();
+    moveTo(list, dragging.from, i);
+    dragging = undefined;
+    reset?.();
+    ctx.rerender();
+  },
+});
+
 export const moveButtons = (ctx: Ctx, list: unknown[], i: number, reset?: () => void): Child[] => [
-  i > 0 ? iconButton("arrowUp", t("moveUp"), () => (moveItem(list, i, -1), reset?.(), ctx.rerender()), { class: "icon-btn sm up" }) : null,
-  i < list.length - 1 ? iconButton("arrowUp", t("moveDown"), () => (moveItem(list, i, 1), reset?.(), ctx.rerender()), { class: "icon-btn sm down" }) : null,
+  list.length > 1 ? dragGrip(list, i) : null,
+  i > 0 ? iconButton("arrowUp", t("moveUp"), () => (moveTo(list, i, i - 1), reset?.(), ctx.rerender()), { class: "icon-btn sm up" }) : null,
+  i < list.length - 1 ? iconButton("arrowUp", t("moveDown"), () => (moveTo(list, i, i + 1), reset?.(), ctx.rerender()), { class: "icon-btn sm down" }) : null,
 ];
+
+/**
+ * The login's passkeys, each with Remove: the draft drops that one and the save takes it off the item (Cancel keeps
+ * it). The popup never holds the private keys (invariant 11), so there is nothing else to clear here.
+ */
+export function passkeyEditor(ctx: Ctx, d: EditDraft): Child[] {
+  const login = obj(d.base.login);
+  const creds = Array.isArray(login?.fido2Credentials) ? login.fido2Credentials.filter(isRecord) : [];
+  if (d.type !== 1 || !login || !creds.length) return [];
+  const card = (cred: Json, i: number) => {
+    const created = str(cred.creationDate);
+    const rest = creds.filter((_, j) => j !== i);
+    const remove = (e: Event) => leave(rowOf(e, ".field-card"), () => ((d.base = { ...d.base, login: { ...login, fido2Credentials: rest } }), ctx.rerender()));
+    return h(
+      "div",
+      { class: "field-card", "data-row": "passkey" },
+      h(
+        "div",
+        { class: "field-card-top" },
+        icon("key"),
+        h("span", { class: "name" }, [str(cred.rpId), str(cred.userName), created ? t("passkeyCreatedOn", when(created)) : ""].filter(Boolean).join(" · ")),
+        iconButton("trash", t("removePasskey"), remove, { class: "icon-btn sm" }),
+      ),
+    );
+  };
+  return [sectionTitle(t("passkey")), ...creds.map(card)];
+}

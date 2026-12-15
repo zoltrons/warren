@@ -66,20 +66,21 @@ export async function passkeyAssert(req: {
   uv: boolean;
   topOrigin?: string;
   relatedOrigin?: boolean;
+  prf?: fido2.PrfEval;
 }): Promise<Json> {
-  const { itemId, credentialId: wanted, rpId, origin, challenge, uv, topOrigin, relatedOrigin = false } = req;
+  const { itemId, credentialId: wanted, rpId, origin, challenge, uv, topOrigin, relatedOrigin = false, prf } = req;
   await checkRp(rpId, origin, relatedOrigin);
   const creds = jsonList(o(getLiveCipher(itemId).login)?.fido2Credentials);
   const wantRp = rpId.toLowerCase();
   const cred = creds.find((x) => s(x.rpId).toLowerCase() === wantRp && credentialId(x) === wanted);
   if (!cred) throw new Error("passkey not found");
   const counter = Number(s(cred.counter)) || 0;
-  if (counter === 0 || summary(getAnyCipher(itemId)).readOnly) return fido2.assert(cred, origin, challenge, uv, topOrigin);
+  if (counter === 0 || summary(getAnyCipher(itemId)).readOnly) return fido2.assert(cred, { origin, challenge, uv, topOrigin, prf });
   const next = { ...cred, [ciKey(cred, "counter")]: String(counter + 1) };
   const item = structuredClone(getLiveCipher(itemId));
   const login = o(item.login);
   if (login) login.fido2Credentials = creds.map((x) => (x === cred ? next : x));
-  return { ...(await fido2.assert(next, origin, challenge, uv, topOrigin)), cipher: prepareSave(item) };
+  return { ...(await fido2.assert(next, { origin, challenge, uv, topOrigin, prf })), cipher: prepareSave(item) };
 }
 
 function updateCipherPasskeys(c: Json, wantRp: string, normHandle: string, name: string, displayName: string): Json | undefined {
@@ -130,4 +131,30 @@ export async function passkeyCreate(input: fido2.CreateInput, itemId?: string): 
   const { fido2Credential, response } = await fido2.createCredential(input);
   const cipher = prepareSave({ ...base, login: { ...o(base.login), fido2Credentials: [fido2Credential] } });
   return { cipher, response, ...(itemId && summary(getAnyCipher(itemId)).hasPasskey ? { undo: prepareSave(base) } : {}) };
+}
+
+/**
+ * Items holding a passkey for `rpId` the site disowns: the credential `unknown`, or (for the account `userHandle`) any
+ * not in `accepted`. Read-only: the user decides.
+ */
+export async function passkeyStale(req: { rpId: string; origin: string; relatedOrigin?: boolean; unknown?: string; userHandle?: string; accepted?: string[] }): Promise<string[]> {
+  await checkRp(req.rpId, req.origin, req.relatedOrigin ?? false);
+  const wantRp = req.rpId.toLowerCase();
+  const disowns = disownedBy(req);
+  const out = new Set<string>();
+  for (const c of store.ciphers?.values() ?? []) {
+    const creds = Number(c.type) === 1 && !c.failed ? jsonList(o(c.login)?.fido2Credentials) : [];
+    if (creds.some((x) => s(x.rpId).toLowerCase() === wantRp && disowns(x))) out.add(s(c.id));
+  }
+  return [...out];
+}
+
+function disownedBy(req: { unknown?: string; userHandle?: string; accepted?: string[] }): (x: Json) => boolean {
+  if (req.unknown !== undefined) return (x) => credentialId(x) === req.unknown;
+  const handle = (req.userHandle ?? "").replace(/=+$/, "");
+  const accepted = new Set(req.accepted ?? []);
+  return (x) => {
+    const id = credentialId(x);
+    return s(x.userHandle).replace(/=+$/, "") === handle && id !== undefined && !accepted.has(id);
+  };
 }

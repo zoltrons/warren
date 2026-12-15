@@ -108,6 +108,25 @@ async function authData(rpId: string, flagBits: number, counter: number, atteste
 const clientData = (type: "webauthn.create" | "webauthn.get", challenge: string, origin: string, topOrigin?: string) =>
   new TextEncoder().encode(JSON.stringify(topOrigin ? { type, challenge, origin, crossOrigin: true, topOrigin } : { type, challenge, origin, crossOrigin: false }));
 
+/** PRF inputs for one credential (base64url), WebAuthn's `prf.eval`. */
+export interface PrfEval { first: string; second?: string }
+
+const PRF_CONTEXT = new TextEncoder().encode("WebAuthn PRF\0");
+const PRF_KEY_LABEL = new TextEncoder().encode("warren webauthn prf v1");
+
+/**
+ * The PRF extension (hmac-secret): HMAC-SHA-256 under a key derived from the credential's private key, over
+ * SHA-256("WebAuthn PRF" || 0 || input) as WebAuthn salts it. Derived, not stored: Bitwarden's credential record has
+ * no field for it, and every copy of the passkey (another device, an export) gives the same output.
+ */
+export async function prfResults(keyValue: string, ev: PrfEval): Promise<PrfEval> {
+  const base = await crypto.subtle.importKey("raw", fromB64u(keyValue), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const derived = await crypto.subtle.sign("HMAC", base, PRF_KEY_LABEL);
+  const key = await crypto.subtle.importKey("raw", derived, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const one = async (input: string) => b64u(new Uint8Array(await crypto.subtle.sign("HMAC", key, await sha256(new Uint8Array([...PRF_CONTEXT, ...fromB64u(input)])))));
+  return ev.second === undefined ? { first: await one(ev.first) } : { first: await one(ev.first), second: await one(ev.second) };
+}
+
 export interface CreateInput {
   origin: string;
   rpId: string;
@@ -125,6 +144,8 @@ export interface CreateInput {
   p384?: boolean;
   /** True only after the service worker verified `origin` in `https://<rpId>/.well-known/webauthn`. */
   relatedOrigin?: boolean;
+  /** The site asked for the PRF extension, with inputs to evaluate at once or none. */
+  prf?: { eval?: PrfEval };
 }
 
 /** New ES256 (or ES384) credential: the stored fido2Credential plus the attestation response for the page. */
@@ -167,6 +188,7 @@ export async function createCredential(i: CreateInput) {
       transports: ["internal", "hybrid"],
       // Reported back through getClientExtensionResults(): tells the site the passkey is discoverable.
       credProps: { rk: i.discoverable },
+      ...(i.prf ? { prf: { enabled: true, ...(i.prf.eval ? { results: await prfResults(b64u(pkcs8), i.prf.eval) } : {}) } } : {}),
     },
   };
 }
@@ -175,7 +197,8 @@ export async function createCredential(i: CreateInput) {
 const curveOf = (cred: Json) => (s(ci(cred, "keyCurve")) === "P-384" ? { namedCurve: "P-384", hash: "SHA-384" } : { namedCurve: "P-256", hash: "SHA-256" });
 
 /** Assertion with a stored credential. Bitwarden keeps synced counters at 0, so we do too. */
-export async function assert(cred: Json, origin: string, challenge: string, uv: boolean, topOrigin?: string) {
+export async function assert(cred: Json, req: { origin: string; challenge: string; uv: boolean; topOrigin?: string; prf?: PrfEval }) {
+  const { origin, challenge, uv, topOrigin, prf } = req;
   const { namedCurve, hash } = curveOf(cred);
   const key = await crypto.subtle.importKey("pkcs8", fromB64u(s(ci(cred, "keyValue"))), { name: "ECDSA", namedCurve }, false, ["sign"]);
   const data = await authData(s(ci(cred, "rpId")).toLowerCase(), flags(uv), Number(s(ci(cred, "counter"))) || 0);
@@ -187,5 +210,6 @@ export async function assert(cred: Json, origin: string, challenge: string, uv: 
     authenticatorData: b64u(data),
     signature: b64u(derSignature(sig)),
     userHandle: s(ci(cred, "userHandle")) || null,
+    ...(prf ? { prf: { results: await prfResults(s(ci(cred, "keyValue")), prf) } } : {}),
   };
 }

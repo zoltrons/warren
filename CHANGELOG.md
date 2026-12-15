@@ -6,9 +6,19 @@ All notable changes to Warren. Versions match the `v*` release tags.
 
 ### Security
 
+- The PIN-only unlock key and 2FA "remember me" tokens on disk are sealed with a device key that the browser
+  encrypts with the operating system's key store (macOS Keychain, Windows DPAPI), so a copied browser profile no
+  longer lets anyone guess the PIN offline or skip the second factor. This needs the new `cookies` permission:
+  Warren keeps that one key in a cookie of its own and reads no other cookie. After clearing browser data, PIN-only
+  unlock asks for the master password once.
+
 - Page-load autofill skips a login form that submits to another site or downgrades https to http, and the inline
   menu warns about it.
 - The popup warns on punycode addresses and on sites whose name looks like one of your saved sites.
+- While Warren is unlocked, opening a site whose name imitates one of your saved sites (rnicrosoft.com for
+  microsoft.com) shows a warning page first (Settings → Autofill, on by default).
+- When you type a password on a site and it belongs to a login saved for another site, the save bar names that login
+  and its site, so a phishing page that just took it gets noticed.
 
 ### Added
 
@@ -26,6 +36,31 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - Organization policies apply: password generator rules and the maximum vault timeout with its action.
 - Administrators can preset the server address through managed storage (`managed_schema.json`).
 - Import from Proton Pass JSON and Dashlane JSON exports.
+- The vault report shows a security score, and lists logins whose site had a password breach after you last
+  changed the password. The breach list is Have I Been Pwned's public catalogue, fetched once a week without an
+  API key; your sites and usernames never leave the device.
+- Bank accounts, driver's licenses, passports and SSH public keys fill into matching forms, and the inline menu
+  offers them there. The vault list gets an SSH key filter.
+- Drag websites and custom fields into order in the editor.
+- Passkeys support the WebAuthn `prf` extension, so sites that encrypt data with a passkey work with Warren's
+  passkeys.
+- A site that says a saved passkey is no longer valid gets an in-app notice for that item; the editor can remove the
+  passkey.
+- Phishing warnings (on by default, Settings → Autofill): Warren downloads the public Phishing.Database list once a day
+  and shows a warning page instead of a site on it. The check runs on this device; the sites you open are never
+  sent anywhere.
+- Offline saves: when the server cannot be reached, a change to a personal item (from the editor or the save bar) is
+  kept on this device, encrypted, and shows in the vault at once. The next sync sends it. If the item changed
+  elsewhere in the meantime, your version is kept as a separate item and a notice says so.
+
+### Changed
+
+- The password strength meter and the weak-password report rate passwords by the patterns an attacker tries first
+  (common words, keyboard walks, dates, sequences, the item's own name and username), not only by length and
+  character classes.
+- Card, identity and address fields are recognized by their labels in German, French, Spanish, Italian,
+  Portuguese, Russian, Polish and Dutch as well as English and Turkish, and so are usernames, one-time codes,
+  search boxes, sign-up forms and sign-in buttons.
 
 ### Fixed
 

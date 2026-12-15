@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { MATCH } from "../autofill/match.ts";
 import { invalidateCaches, store } from "./store-state.ts";
-import { checkLookalike, formExists } from "./vault-check.ts";
+import { breachedSites, checkLookalike, documentFormValues, formExists, passwordOwners } from "./vault-check.ts";
 
 const pslJson = readFileSync(new URL("../../dist/psl.json", import.meta.url), "utf8");
 
@@ -44,3 +44,54 @@ test("checkLookalike flags confusables and punycode without overwriting a non-Do
     globalThis.fetch = realFetch;
   }
 });
+
+test("breachedSites lists logins whose password predates a breach of their site, newest breach first", () => {
+  const login = (id: string, uri: string, changed: string, extra: object = {}) =>
+    [id, { id, type: 1, creationDate: "2010-01-01T00:00:00Z", login: { password: "pw", passwordRevisionDate: changed, uris: [{ uri }] }, ...extra }] as const;
+  store.ciphers = new Map([
+    login("old", "https://account.adobe.com/login", "2012-05-01T00:00:00Z"),
+    login("changed", "https://adobe.com", "2014-01-01T00:00:00Z"),
+    login("other", "https://notadobe.com", "2012-05-01T00:00:00Z"),
+    login("failed", "https://adobe.com", "2012-05-01T00:00:00Z", { failed: true }),
+    ["nopass", { id: "nopass", type: 1, creationDate: "2010-01-01T00:00:00Z", login: { uris: [{ uri: "https://adobe.com" }] } }],
+  ]);
+  const breaches = [
+    { domain: "adobe.com", title: "Adobe", date: "2013-10-04" },
+    { domain: "adobe.com", title: "Adobe 2", date: "2012-01-01" },
+  ];
+  assert.deepEqual(breachedSites(breaches), [{ id: "old", title: "Adobe", date: "2013-10-04" }]);
+});
+
+test("documentFormValues maps passports, licenses and bank accounts, and an SSH key only by its public key", () => {
+  const passport = documentFormValues(8, { passport: { givenName: "Ada", surname: "Lovelace", passportNumber: "U123", dateOfBirth: "1815-12-10", expirationDate: "2030-01-01" } });
+  assert.equal(passport?.["doc-passport-number"], "U123");
+  assert.equal(passport?.name, "Ada Lovelace");
+  assert.equal(passport?.bday, "1815-12-10");
+  assert.equal(passport?.["doc-expiry"], "2030-01-01");
+  assert.equal(documentFormValues(7, { driversLicense: { licenseNumber: "L9", issuingState: "CA" } })?.["doc-issuing-state"], "CA");
+  assert.equal(documentFormValues(6, { bankAccount: { iban: "TR00" } })?.["doc-iban"], "TR00");
+  assert.deepEqual(documentFormValues(5, { sshKey: { privateKey: "secret", publicKey: "ssh-ed25519 AAA" } }), { "doc-ssh-public": "ssh-ed25519 AAA" });
+  assert.equal(documentFormValues(2, {}), undefined);
+});
+
+test("passwordOwners names logins with this password saved for another site, never this site's own", async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(pslJson)) as unknown as typeof fetch;
+  try {
+    invalidateCaches();
+    store.ciphers = new Map([
+      ["bank", { id: "bank", type: 1, name: "My bank", login: { password: "s3cret!", uris: [{ uri: "https://login.mybank.com/" }] } }],
+      ["here", { id: "here", type: 1, name: "Shop", login: { password: "s3cret!", uris: [{ uri: "shop.example.co.uk" }] } }],
+      ["other", { id: "other", type: 1, name: "Mail", login: { password: "different", uris: [{ uri: "https://mail.test" }] } }],
+      ["bad", { id: "bad", type: 1, failed: true, name: "x", login: { password: "s3cret!", uris: [{ uri: "https://x.test" }] } }],
+      ["nouri", { id: "nouri", type: 1, name: "No site", login: { password: "s3cret!" } }],
+    ]);
+    assert.deepEqual(await passwordOwners("s3cret!", "https://mybank-secure-login.example/"), [{ id: "bank", name: "My bank", site: "mybank.com" }, { id: "here", name: "Shop", site: "example.co.uk" }]);
+    // On a page of the login's own site (another subdomain too) it is not someone else's password.
+    assert.deepEqual((await passwordOwners("s3cret!", "https://www.mybank.com/")).map((x) => x.id), ["here"]);
+    assert.deepEqual(await passwordOwners("", "https://a.test/"), []);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
