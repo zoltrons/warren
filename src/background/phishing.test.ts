@@ -11,8 +11,9 @@ const area = (data: Record<string, unknown>) => ({
 });
 const updates: { tabId: number; url: string }[] = [];
 const noop = () => undefined;
+let onSettings: ((changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, area: string) => void) | undefined;
 (globalThis as { chrome?: unknown }).chrome = {
-  storage: { local: area(local), session: area(session), onChanged: { addListener: noop } },
+  storage: { local: area(local), session: area(session), onChanged: { addListener: (f: typeof onSettings) => void (onSettings = f) } },
   tabs: { onUpdated: { addListener: noop }, update: async (tabId: number, p: { url: string }) => void updates.push({ tabId, url: p.url }) },
   alarms: { onAlarm: { addListener: noop }, get: async () => ({}), create: noop },
   runtime: {
@@ -72,3 +73,9 @@ test("lookalike: while unlocked, a site imitating a vault site gets the warning 
   assert.equal(await checkNavigation(3, "https://rnicrosoft.com/login"), false);
 });
 
+test("phishing: turning the setting off drops the list, also when the saved settings predate it (on by default)", async () => {
+  local.phishList = { at: 1, data: "" };
+  onSettings?.({ settings: { oldValue: { theme: "dark" }, newValue: { theme: "dark", phishingWarnings: false } } }, "local");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(local.phishList, undefined);
+});

@@ -1,4 +1,4 @@
-// Warns before a known phishing site (opt-in, Settings → Autofill) or one imitating a vault site (on by default) opens. The list comes whole from Phishing.Database
+// Warns before a known phishing site or one imitating a vault site opens (both on by default, Settings → Autofill). The list comes whole from Phishing.Database
 // (shared/phish-list.ts) at most once a day and is matched here: nothing about the sites visited leaves the device.
 // A listed site's tab goes to `phishing.html`, which can let it through for this browser session.
 import { buildIndex, listed, MIN_HOSTS, PHISH_LIST_URL } from "../shared/phish-list.ts";
@@ -6,6 +6,7 @@ import { httpUrl } from "../shared/url.ts";
 import { readBytes } from "../transport/http.ts";
 import type { LookalikeWarning } from "../shared/lookalike.ts";
 import { coreCall } from "./core.ts";
+import { DEFAULT_SETTINGS } from "../shared/settings.ts";
 import { getLocal, getSettings, removeLocal, setLocal } from "./store.ts";
 import { isUnlocked } from "./vault.ts";
 
@@ -82,7 +83,9 @@ export async function checkNavigation(tabId: number, url: string): Promise<boole
 chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (info.url) void checkNavigation(tabId, info.url).catch((e: unknown) => console.warn("phishing check", e));
 });
-const phishingOn = (v: unknown) => typeof v === "object" && v !== null && "phishingWarnings" in v && v.phishingWarnings === true;
+// Settings saved before the key existed lack it: those follow the default.
+const phishingOn = (v: unknown) =>
+  typeof v === "object" && v !== null && "phishingWarnings" in v ? v.phishingWarnings === true : DEFAULT_SETTINGS.phishingWarnings;
 
 // The setting turned on fetches the list now; turned off, the list goes.
 chrome.storage.onChanged.addListener((changes, area) => {
