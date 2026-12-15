@@ -440,14 +440,19 @@ short on purpose. Either way the reason is given here or in Known gaps.
   restart a locked vault neither syncs nor receives push until the first unlock. A token that arrives while locked
   (SSO login, rotation) is kept in memory and sealed at the next unlock. With "Log out" as the timeout action it is
   never on disk, like the official clients.
-- **When enabled, 2FA remember tokens are on disk in clear text**, because a login needs them before any key exists. With a
-  copied profile *and* the master password, someone can skip the second factor once; the master password alone
-  already opens the copied vault cache.
+- **When enabled, 2FA remember tokens are on disk**, because a login needs them before any key exists. They are sealed
+  with the OS-held device key (see `cookies` below), so a copied profile alone does not give them; malware running as
+  the user on the same machine can still read them, as it could read the browser's own cookies. Tokens of older builds
+  are sealed at the next login that uses them, but their clear-text copies can linger in `storage.local`'s LevelDB
+  files until compaction, and in backups made before.
 - **PIN-only unlock ("Lock with master password on restart" off) puts the vault behind the PIN on disk.** The user
   key wrapped with the PIN key stays in `storage.local` (`setPin` in `src/background/account.ts`). The 5-try cap only
   holds inside Warren: from a copied profile the PIN can be tried offline. Each try costs Argon2id at `PIN_KDF`
   (256 MiB, 3 passes, `src/shared/constants.ts`) whatever the account KDF is, so guessing is slow and memory-bound,
-  but a short numeric PIN would fall and the whole vault with it. So PIN-only needs at least 8 characters and one
+  but a short numeric PIN would fall and the whole vault with it. The key on disk is sealed with the OS-held device
+  key (see `cookies` below; one from an older build is sealed at the next unlock, its old copy lingering in LevelDB
+  files until compaction and in older backups), so offline guessing needs the profile *and* the OS account's key
+  store, on Linux only with a keyring. PIN-only still needs at least 8 characters and one
   that is not a digit (`pinOnlyStrong`, `src/background/kdf.ts`); a weaker PIN-only key from an older build is
   removed from disk on the next unlock (the PIN keeps working until the browser restarts). In PIN-only mode the
   wrong-PIN count is kept on disk with the key (`pinAttempts`), so restarting the browser between tries does not
@@ -533,6 +538,22 @@ short on purpose. Either way the reason is given here or in Known gaps.
   avoid erasing something the user copied after a secret; nothing read is stored or sent. `unlimitedStorage`
   lifts the 10 MB `storage.local` quota for the encrypted vault cache, which is a single value: over the quota
   a sync could not store it and the vault would not load. It grants no access to anything.
+- **`cookies`, for one cookie of Warren's own.** Chromium encrypts cookies at rest with an OS-held key (macOS
+  Keychain, Windows DPAPI, a Linux keyring), which extension storage never gets. Warren keeps a random 32-byte device
+  key in one cookie on `warren.invalid` (a reserved name that never resolves; secure, httpOnly and SameSite=strict, so
+  no page script reads it, and only a server answering as `warren.invalid` with a trusted certificate could ever be
+  sent it) and seals with it, AES-GCM with the purpose as associated data, the
+  two things that must sit on disk before any vault key exists: the PIN-only key and 2FA remember tokens
+  (`src/background/device-key.ts`). A copied profile then opens neither without the OS account that made it. The
+  price: together with the host permissions below, `cookies` would let Warren read any site's cookies. It reads and
+  writes only that one cookie, by name and URL; a review must refuse any other `chrome.cookies` call. Another
+  extension with `cookies` and every host can read the device key too, but not Warren's storage it unlocks. Cleared
+  browser data takes the key along: the PIN then asks for the master password once, and that unlock seals the
+  PIN-only key again under a new device key; the next login asks for the second factor. A failed cookie read is
+  never taken for a missing key. Where the key does not last (cookies cleared at every exit, or Warren's site access
+  set to "on click" or "on specific sites", which keeps it from `warren.invalid`), PIN-only costs one
+  master-password unlock per browser start. On Linux without a keyring Chromium's cookie key is a fixed one, and the
+  seal adds nothing.
 - **The extension holds broad host permissions** (`https://*/*`, `http://*/*`) because autofill needs to
   inject into arbitrary sites. It is the largest standing privilege we have; do not add more without a
   written reason.

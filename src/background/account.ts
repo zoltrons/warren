@@ -4,6 +4,7 @@ import type { KdfParams } from "../shared/messages.ts";
 import { passwordToken, prelogin, sendEmailLogin, TwoFactorRequired } from "../transport/auth.ts";
 import { ApiError } from "../transport/http.ts";
 import { CoreError, coreAlive, coreCall } from "./core.ts";
+import { openForDevice, sealForDevice } from "./device-key.ts";
 import { UserError, msg } from "./errors.ts";
 import { PIN_ONLY_MIN, pinOnlyStrong, sameKdf } from "./kdf.ts";
 import { assertEpoch, assertOwner, lockEpoch, ownerEpoch } from "./lock.ts";
@@ -201,6 +202,10 @@ export async function unlock(password: string): Promise<void> {
 
 const PIN_MAX_ATTEMPTS = 5;
 
+const noDeviceKey = (): never => {
+  throw new UserError("invalid", msg("errNoDeviceKey"));
+};
+
 /** Turns PIN unlock on, or off without `pin`. Needs the unlocked vault. */
 export async function setPin(pin?: string, pinOnly = false): Promise<void> {
   const epoch = lockEpoch();
@@ -217,9 +222,13 @@ export async function setPin(pin?: string, pinOnly = false): Promise<void> {
   if (pinOnly && !pinOnlyStrong(pin)) throw new UserError("invalid", msg("errPinOnlyWeak", String(PIN_ONLY_MIN)));
   const [protectedPin] = await seal([pin], BLOCK.secret);
   if (!protectedPin) throw new Error("PIN could not be encrypted");
+  // PIN-only: on disk only under the OS-held device key, so a copied profile cannot try PINs offline. Checked before
+  // the PIN is armed: a refusal must not leave a new PIN working for the session behind an error.
+  if (pinOnly) await sealForDevice("", "pin").catch(noDeviceKey);
   const key = await armPin(account, pin, epoch);
+  const onDisk = pinOnly && key ? await sealForDevice(key, "pin").catch(noDeviceKey) : undefined;
   const { pinKey: _, pinKdf: __, ...rest } = account;
-  await checkEpoch(epoch, () => setLocal("account", { ...rest, protectedPin, ...(pinOnly ? { pinKey: key, pinKdf: PIN_KDF } : {}) }));
+  await checkEpoch(epoch, () => setLocal("account", { ...rest, protectedPin, ...(onDisk ? { pinKey: onDisk, pinKdf: PIN_KDF } : {}) }));
 }
 
 /** Serialized with PIN changes and logins by the UI write queue. Never silently remove an unlock method. */
@@ -258,8 +267,12 @@ export async function unlockWithPin(pin: string): Promise<void> {
   const account = await getLocal("account");
   const p = resolvePinCredential(account, (await getSession()).pin);
   if (!account || !p) throw new UserError("wrongPhase", msg("errUnlockWithTheMasterPassword"));
+  const key = p.key === account.pinKey ? await openForDevice(p.key, "pin") : p.key;
+  // The device key went with cleared browser data (or cannot be read now): the master password unlocks, and the
+  // unlock seals the PIN-only key again under a new device key (resealDiskPinKey). Not a wrong PIN.
+  if (!key) throw new UserError("wrongPhase", msg("errUnlockWithTheMasterPassword"));
   try {
-    await coreCall({ op: "unlockPin", pin, email: account.email, kdf: p.kdf, protectedUserKey: p.key, encryptedPrivateKey: account.encryptedPrivateKey });
+    await coreCall({ op: "unlockPin", pin, email: account.email, kdf: p.kdf, protectedUserKey: key, encryptedPrivateKey: account.encryptedPrivateKey });
   } catch (e) {
     if (!(e instanceof CoreError)) throw e;
     // A lock meanwhile closed the worker ("locked"): not a wrong PIN, so it must not count toward the cap.

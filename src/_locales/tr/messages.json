@@ -3300,5 +3300,8 @@
   },
   "noticeOfflineRefusedSub": {
     "message": "Öğe sunucudaki hâliyle kalıyor; değişikliği yeniden yapın."
+  },
+  "errNoDeviceKey": {
+    "message": "Tarayıcı Warren'ın cihaz anahtarını saklamıyor (tüm siteler için çerezler mi engelli?). Yalnız PIN ile açma bunu gerektirir; \"Tarayıcı yeniden başlayınca ana parolayı sor\" açık kalsın."
   }
 }

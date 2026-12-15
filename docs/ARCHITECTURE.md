@@ -135,7 +135,9 @@ only ever be sent to the service it belongs to.
 while the clipboard still holds them), `unlimitedStorage` (the encrypted vault cache is one `storage.local`
 value; without it a vault over 10 MB could not be stored and would not load), `scripting`,
 `contextMenus`, `sidePanel` (the popup UI also opens in the side panel: `sidepanel.html`, same bundle),
-`notifications` (another device's "log in with device" request arrives by push while the popup is closed).
+`notifications` (another device's "log in with device" request arrives by push while the popup is closed),
+`cookies` (one cookie of Warren's own on `warren.invalid`, the OS-encrypted device key that seals the PIN-only key and
+2FA remember tokens on disk: `background/device-key.ts`, SECURITY.md).
 
 ## Push and log in with device
 

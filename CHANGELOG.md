@@ -6,6 +6,12 @@ All notable changes to Warren. Versions match the `v*` release tags.
 
 ### Security
 
+- The PIN-only unlock key and 2FA "remember me" tokens on disk are sealed with a device key that the browser
+  encrypts with the operating system's key store (macOS Keychain, Windows DPAPI), so a copied browser profile no
+  longer lets anyone guess the PIN offline or skip the second factor. This needs the new `cookies` permission:
+  Warren keeps that one key in a cookie of its own and reads no other cookie. After clearing browser data, PIN-only
+  unlock asks for the master password once.
+
 - Page-load autofill skips a login form that submits to another site or downgrades https to http, and the inline
   menu warns about it.
 - The popup warns on punycode addresses and on sites whose name looks like one of your saved sites.

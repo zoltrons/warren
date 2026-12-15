@@ -3301,5 +3301,8 @@
   },
   "noticeOfflineRefusedSub": {
     "message": "The item stays as the server has it; make the change again."
+  },
+  "errNoDeviceKey": {
+    "message": "The browser does not keep Warren's device key (are cookies blocked for every site?). PIN-only unlock needs it; keep \"Ask for master password after browser restart\" on."
   }
 }

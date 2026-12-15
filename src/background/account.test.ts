@@ -25,6 +25,9 @@ let lockMidPin = false;
 let holdPinProtect: (() => void) | undefined;
 let pinProtectDeferred = false;
 const coreOps: string[] = [];
+const coreReqs: Record<string, Record<string, unknown>> = {};
+/** The browser's cookie store: the OS-protected device key (device-key.ts). */
+const jar = new Map<string, unknown>();
 const noop = async () => undefined;
 (globalThis as { chrome?: unknown }).chrome = {
   i18n,
@@ -32,6 +35,10 @@ const noop = async () => undefined;
   alarms: { create: noop, clear: noop },
   tabs: { query: async () => [], sendMessage: noop, remove: noop },
   scripting: { unregisterContentScripts: noop },
+  cookies: {
+    get: async ({ name }: { name: string }) => jar.get(name) ?? null,
+    set: async (c: { name: string }) => (jar.set(c.name, c), c),
+  },
   offscreen: {
     Reason: { WORKERS: "WORKERS", CLIPBOARD: "CLIPBOARD" },
     hasDocument: async () => offscreen,
@@ -42,6 +49,7 @@ const noop = async () => undefined;
     // The crypto worker, scripted: every op succeeds.
     sendMessage: async ({ req }: { req: { op: string } }) => {
       coreOps.push(req.op);
+      coreReqs[req.op] = req;
       if (req.op === "unlockPin" && wrongPin) return { ok: false, error: "wrong PIN" };
       if (req.op === "unlockPin" && lockMidPin) return (await lockNow(), { ok: false, error: "locked" });
       if (req.op === "pinProtect" && pinProtectDeferred) {
@@ -419,3 +427,30 @@ test("limited sign-in storage clears every remembered login and rejects persiste
   await setSignInStorage(false);
   assert.deepEqual(local.rememberTokens, {});
 });
+
+test("PIN-only: the key on disk is sealed with the device key, and a lost device key falls back to the master password", async () => {
+  const { setPin } = await import("./account.ts");
+  local.account = { email: "p@b.test", userId: "user-p", kdf: { type: 0, iterations: 600_000, memory: 0, parallelism: 0 }, protectedUserKey: "2.k|k|k" };
+  local.settings = {};
+  session.session = { unlocked: true };
+  await setPin("correct-horse-9", true);
+  const onDisk = String((local.account as { pinKey?: string }).pinKey);
+  assert.ok(onDisk.startsWith("d1.") && !onDisk.includes("armed-pin"), "never the PIN-wrapped key itself");
+  session.session = { unlocked: false }; // a browser restart
+  await unlockWithPin("correct-horse-9");
+  assert.equal(coreReqs.unlockPin?.protectedUserKey, "2.armed-pin");
+  // Cleared browser data took the device key: the master password, not a wrong-PIN count.
+  jar.clear();
+  session.session = { unlocked: false };
+  await assert.rejects(unlockWithPin("correct-horse-9"), /master password/i);
+  assert.equal((local.account as { pinKey?: string }).pinKey, onDisk, "kept: the next unlock seals it again");
+  assert.equal((local.account as { pinAttempts?: number }).pinAttempts, undefined);
+  await unlock("master password");
+  for (let i = 0; i < 100 && (local.account as { pinKey?: string }).pinKey === onDisk; i++) await new Promise((r) => setTimeout(r, 5));
+  const resealed = String((local.account as { pinKey?: string }).pinKey);
+  assert.ok(resealed !== onDisk && resealed.startsWith("d1."), "PIN-only is back, under the new device key");
+  session.session = { unlocked: false };
+  await unlockWithPin("correct-horse-9");
+  assert.equal(coreReqs.unlockPin?.protectedUserKey, "2.armed-pin");
+});
+
