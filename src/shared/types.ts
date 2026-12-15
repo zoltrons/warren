@@ -47,6 +47,7 @@ interface StateBase {
   serverUrl?: string;
   managedServerUrl?: string;
   serverVersion?: string;
+  webVaultVersion?: string;
   syncedAt?: number;
   ssoError?: string;
   settings: Settings;

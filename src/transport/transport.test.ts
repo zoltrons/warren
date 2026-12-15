@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { normalizeServerUrl } from "../shared/url.ts";
 import { accountKeysOf, parseTwoFactorChallenge, prelogin, type TokenResponse } from "./auth.ts";
+import { getServerInfo } from "./config.ts";
 import { errorMessage } from "./http.ts";
 
 test("prelogin refuses a KDF the crypto core would read as another one", async () => {
@@ -18,6 +19,23 @@ test("prelogin refuses a KDF the crypto core would read as another one", async (
   await assert.rejects(run(), /0\|1/);
   serve({ kdf: 1, kdfIterations: 3, kdfMemory: 2 ** 32 + 64, kdfParallelism: 4 });
   await assert.rejects(run(), /whole number/);
+});
+
+test("server version: Vaultwarden's own release and web vault build, not the Bitwarden level /api/config reports", async () => {
+  const json = (v: unknown) => new Response(JSON.stringify(v));
+  const serve = (paths: Record<string, unknown>) =>
+    (globalThis.fetch = (async (url: string) => {
+      const path = new URL(url).pathname;
+      return path in paths ? json(paths[path]) : new Response("not found", { status: 404 });
+    }) as typeof fetch);
+  const config = { version: "2026.6.0", server: { name: "Vaultwarden" } };
+  serve({ "/api/config": config, "/api/version": "1.37.5-37b3da1b", "/vw-version.json": { version: "2026.11.2" }, "/version.json": { version: "2026.11.0" } });
+  assert.deepEqual(await getServerInfo("https://vault.test"), { version: "1.37.5-37b3da1b", name: "Vaultwarden", webVault: "2026.11.2" });
+  // A server without /api/version and with only the Bitwarden web vault; then one with no web vault at all.
+  serve({ "/api/config": config, "/version.json": { version: "2026.11.0" } });
+  assert.deepEqual(await getServerInfo("https://vault.test"), { version: "2026.6.0", name: "Vaultwarden", webVault: "2026.11.0" });
+  serve({ "/api/config": config });
+  assert.deepEqual(await getServerInfo("https://vault.test"), { version: "2026.6.0", name: "Vaultwarden" });
 });
 
 test("errorMessage skips Vaultwarden's empty error_description", () => {

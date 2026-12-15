@@ -373,7 +373,7 @@ function aboutSection(s: Unlocked): HTMLElement {
       { class: "group" },
       row(t("version"), chrome.runtime.getManifest().version),
       row(t("helpCenter"), undefined, icon("external"), { type: "button", onclick: () => openExternal("https://github.com/zoltrons/warren#readme") }, "button"),
-      s.serverUrl ? row(t("webVault"), host(s.serverUrl), icon("external"), { type: "button", onclick: () => openExternal(`${s.serverUrl}/#/`) }, "button") : null,
+      s.serverUrl ? row(t("webVault"), [host(s.serverUrl), s.webVaultVersion].filter(Boolean).join(" · "), icon("external"), { type: "button", onclick: () => openExternal(`${s.serverUrl}/#/`) }, "button") : null,
     ),
     h("p", { class: "note" }, t("disclaimer")),
   );

@@ -262,6 +262,8 @@ export async function unlockWithPin(pin: string): Promise<void> {
     await coreCall({ op: "unlockPin", pin, email: account.email, kdf: p.kdf, protectedUserKey: p.key, encryptedPrivateKey: account.encryptedPrivateKey });
   } catch (e) {
     if (!(e instanceof CoreError)) throw e;
+    // A lock meanwhile closed the worker ("locked"): not a wrong PIN, so it must not count toward the cap.
+    assertEpoch(epoch);
     // Like the official clients: a few wrong PINs end the session instead of allowing a slow brute force.
     if (p.attempts + 1 >= PIN_MAX_ATTEMPTS) {
       await logout();

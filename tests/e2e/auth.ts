@@ -24,6 +24,11 @@ await step("setup: server URL + host permission", async () => {
   await fill("Server URL", BASE);
   await click("Continue");
   await page.getByRole("heading", { name: "Log in" }).waitFor();
+  // Vaultwarden's own release and web vault build, not the Bitwarden level /api/config reports.
+  const own = async (path: string) => (await fetch(BASE + path)).json() as Promise<unknown>;
+  const [release, web] = await Promise.all([own("/api/version"), own("/vw-version.json")]);
+  const server = await sw.evaluate(async () => (await chrome.storage.local.get("server")).server as { version: string; webVault?: string });
+  assert.deepEqual([server.version, server.webVault], [release, (web as { version: string }).version]);
 });
 
 await step("login PBKDF2-600k", async () => {
@@ -111,6 +116,8 @@ async function triggerAutolock(what: string, done: () => Promise<boolean>) {
     });
     return false;
   });
+  // A poll between the alarm firing and the lock landing re-armed it: left alone it would lock the next unlock.
+  await sw.evaluate(() => chrome.alarms.clear("autolock"));
 }
 
 await step("auto-lock alarm locks the vault", async () => {

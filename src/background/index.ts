@@ -29,7 +29,7 @@ import { safeKdf } from "./kdf.ts";
 import { AUTOLOCK_ALARM, assertEpoch, lockEpoch, lockNow, touchAutoLock } from "./lock.ts";
 import {
   applyOrgGenPolicy, clearTabState, effectiveTimeoutAction, getLocal, getManagedServerUrl, getSession, getSettings, restrictStorageAccess,
-  setDefaultManager, setLocal, updateSession, updateSettings,
+  type Server, setDefaultManager, setLocal, updateSession, updateSettings,
 } from "./store.ts";
 import { generatorPrefs, hostOf, readPrivate, setGeneratorPrefs, setWordlist, updatePrivate, withWordlist } from "./private.ts";
 import { handleFrame, handlePage, resumeSaves, showBar } from "./inline.ts";
@@ -76,11 +76,13 @@ async function buildAccountState(
   };
 }
 
+const serverFields = (s: Server | undefined) => (s ? { serverUrl: s.url, serverVersion: s.version, webVaultVersion: s.webVault } : {});
+
 async function getState(): Promise<State> {
   const [server, account, session, settings, syncedAt, bio] = await Promise.all([
     getLocal("server"), getLocal("account"), getSession(), getSettings(), getLocal("syncedAt"), getLocal("biometric"),
   ]);
-  const base = { settings, serverUrl: server?.url, serverVersion: server?.version, syncedAt, ...(session.ssoError ? { ssoError: session.ssoError } : {}) };
+  const base = { settings, ...serverFields(server), syncedAt, ...(session.ssoError ? { ssoError: session.ssoError } : {}) };
   if (!server) {
     const managedServerUrl = await getManagedServerUrl();
     return { phase: "setup", ...base, ...(managedServerUrl ? { managedServerUrl } : {}) };
@@ -113,7 +115,15 @@ async function setServer(input: string): Promise<void> {
   });
   const previous = await getLocal("server");
   if (previous && previous.url !== url) await logout();
-  await setLocal("server", { url, version: info.version, name: info.name });
+  await setLocal("server", { url, ...info });
+}
+
+/** An extension update or a browser start may meet a server upgraded since its version was stored. */
+async function refreshServerInfo(): Promise<void> {
+  const server = await getLocal("server");
+  if (!server) return;
+  const info = await getServerInfo(server.url);
+  if ((await getLocal("server"))?.url === server.url) await setLocal("server", { url: server.url, ...info });
 }
 
 const parseSettingHost = (v: string | undefined): string | undefined => {
@@ -412,10 +422,11 @@ chrome.commands.onCommand.addListener((command, tab) => {
 chrome.omnibox.onInputChanged.addListener((text, suggest) => void omniboxSuggest(text, suggest).catch(() => suggest([])));
 chrome.omnibox.onInputEntered.addListener((text, how) => void omniboxOpen(text, how).catch((e: unknown) => console.error(e)));
 chrome.contextMenus.onClicked.addListener((info, tab) => void onContextMenu(info, tab));
-chrome.runtime.onInstalled.addListener(() => { void restrictStorageAccess(); void ensurePasskeyScripts(); void updateTabUi(); });
+const refreshServer = () => void refreshServerInfo().catch(() => undefined); // offline: keep the stored one
+chrome.runtime.onInstalled.addListener(() => { void restrictStorageAccess(); void ensurePasskeyScripts(); void updateTabUi(); refreshServer(); });
 declare const E2E: boolean;
 if (E2E) Object.assign(globalThis, { warrenTest: { autofillFromGesture, onContextMenu } });
-chrome.runtime.onStartup.addListener(() => { void restrictStorageAccess(); void ensurePasskeyScripts(); void timeout(); });
+chrome.runtime.onStartup.addListener(() => { void restrictStorageAccess(); void ensurePasskeyScripts(); void timeout(); refreshServer(); });
 registerBasicAuthEarly();
 void ensurePush().catch((e: unknown) => console.error(e));
 void ensurePasskeyScripts().catch((e: unknown) => console.error(e));

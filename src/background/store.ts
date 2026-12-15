@@ -21,6 +21,7 @@ export interface Server {
   url: string;
   version: string;
   name: string;
+  webVault?: string;
 }
 
 export interface Account {
