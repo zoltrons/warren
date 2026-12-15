@@ -44,6 +44,8 @@ export interface Settings {
   leakWatch: boolean;
   /** Warn before a site on the Phishing.Database list opens; the list is downloaded daily (background/phishing.ts). */
   phishingWarnings: boolean;
+  /** Warn before a site whose name imitates one in the vault opens (unlocked only; nothing leaves the device). */
+  lookalikeWarnings: boolean;
 }
 
 interface StateBase {
@@ -138,6 +140,8 @@ export type BarInfo =
   | {
       kind: "add" | "update"; host: string; username: string;
       choices?: { id: string; name: string; sub: string }[]; generated?: true; usernames?: string[]; addUsername?: true;
+      /** The typed password is a vault login's for another site (worker `passwordOwners`): phishing, or reuse. */
+      reusedFrom?: { name: string; site: string };
     }
   | { kind: "card"; host: string; label: string }
   | { kind: "identity"; host: string; label: string; sub: string };

@@ -111,6 +111,9 @@ test("frame secret: a save bar without the token of the bar this tab was shown c
   await assert.rejects(handleFrame(parseFrameRequest({ type: "barInfo", token: "guessed" }), 1), /no longer active/);
   await assert.rejects(handleFrame(parseFrameRequest({ type: "barAction", token: "guessed", action: "save" }), 1), /no longer active/);
   assert.deepEqual(await handleFrame(parseFrameRequest({ type: "barInfo", token: "t1" }), 1), { kind: "add", host: "bank.test", username: "u" });
+  // A password that is another site's login: the bar names that login and its site.
+  session["save:1"] = { ...(session["save:1"] as object), reusedFrom: { name: "My bank", site: "mybank.com" } };
+  assert.deepEqual(await handleFrame(parseFrameRequest({ type: "barInfo", token: "t1" }), 1), { kind: "add", host: "bank.test", username: "u", reusedFrom: { name: "My bank", site: "mybank.com" } });
 });
 
 test("epoch: a lock while a submitted login is matched leaves no save prompt holding the typed password", async () => {

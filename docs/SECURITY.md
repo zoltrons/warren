@@ -508,7 +508,11 @@ short on purpose. Either way the reason is given here or in Known gaps.
   referrer, so GitHub learns only that this browser fetched it; every site opened is matched on the device against
   64-bit hashes of the hosts (`src/shared/phish-list.ts`, `src/background/phishing.ts`). A download under 1 000 hosts
   never replaces a working list. A match sends the tab to `phishing.html`; its "Continue anyway" allows that host for
-  the browser session (`storage.session`, which content scripts cannot reach). Maps
+  the browser session (`storage.session`, which content scripts cannot reach). The same page warns, while unlocked,
+  before a site whose registrable name is confusable with a vault site (the worker's `checkLookalike`, the popup's
+  check). A typed password that a login for another site holds makes the worker name that login and its site to the
+  save bar (`passwordOwners`, `src/offscreen/vault-check.ts`): the bar frame gets a name and a domain, as it already
+  gets the choices of an update, never a password. Maps
   links go to OpenStreetMap only when the user opens them.
 - **In-app notices hold no decrypted vault data.** The bell's notices (`src/background/notices.ts`) live in
   `storage.session` (memory only, `TRUSTED_CONTEXTS`) and go at logout. They name items by id and sites by the

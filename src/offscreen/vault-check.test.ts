@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { MATCH } from "../autofill/match.ts";
 import { invalidateCaches, store } from "./store-state.ts";
-import { breachedSites, checkLookalike, documentFormValues, formExists } from "./vault-check.ts";
+import { breachedSites, checkLookalike, documentFormValues, formExists, passwordOwners } from "./vault-check.ts";
 
 const pslJson = readFileSync(new URL("../../dist/psl.json", import.meta.url), "utf8");
 
@@ -73,3 +73,25 @@ test("documentFormValues maps passports, licenses and bank accounts, and an SSH 
   assert.deepEqual(documentFormValues(5, { sshKey: { privateKey: "secret", publicKey: "ssh-ed25519 AAA" } }), { "doc-ssh-public": "ssh-ed25519 AAA" });
   assert.equal(documentFormValues(2, {}), undefined);
 });
+
+test("passwordOwners names logins with this password saved for another site, never this site's own", async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(pslJson)) as unknown as typeof fetch;
+  try {
+    invalidateCaches();
+    store.ciphers = new Map([
+      ["bank", { id: "bank", type: 1, name: "My bank", login: { password: "s3cret!", uris: [{ uri: "https://login.mybank.com/" }] } }],
+      ["here", { id: "here", type: 1, name: "Shop", login: { password: "s3cret!", uris: [{ uri: "shop.example.co.uk" }] } }],
+      ["other", { id: "other", type: 1, name: "Mail", login: { password: "different", uris: [{ uri: "https://mail.test" }] } }],
+      ["bad", { id: "bad", type: 1, failed: true, name: "x", login: { password: "s3cret!", uris: [{ uri: "https://x.test" }] } }],
+      ["nouri", { id: "nouri", type: 1, name: "No site", login: { password: "s3cret!" } }],
+    ]);
+    assert.deepEqual(await passwordOwners("s3cret!", "https://mybank-secure-login.example/"), [{ id: "bank", name: "My bank", site: "mybank.com" }, { id: "here", name: "Shop", site: "example.co.uk" }]);
+    // On a page of the login's own site (another subdomain too) it is not someone else's password.
+    assert.deepEqual((await passwordOwners("s3cret!", "https://www.mybank.com/")).map((x) => x.id), ["here"]);
+    assert.deepEqual(await passwordOwners("", "https://a.test/"), []);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+

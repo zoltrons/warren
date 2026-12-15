@@ -107,6 +107,7 @@ void ask<BarInfo | null>({ type: "barInfo", token }).then((r) => {
       barHeader(barTitle(d), d.host),
       // What is saved, as in Chrome's bubble: the username and a masked password (its value stays in the worker).
       h("div", { class: "group" }, accountRow(d), h("div", { class: "row" }, h("span", { class: "label" }, t("password")), h("span", { class: "value", "aria-hidden": "true" }, "••••••••"))),
+      d.reusedFrom ? h("p", { class: "error", role: "alert" }, icon("error"), t("barReusedPassword", d.reusedFrom.name, d.reusedFrom.site)) : null,
       h(
         "div",
         { class: "actions row-actions" },

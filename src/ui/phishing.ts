@@ -1,5 +1,5 @@
-// The page a tab is sent to instead of a site on the phishing list (background/phishing.ts). The site's URL rides in
-// the hash. "Continue" lets that host through for this browser session; the list lives in storage.session, which only
+// The page a tab is sent to instead of a site on the phishing list, or one imitating a vault site
+// (background/phishing.ts). The site's URL rides in the hash. "Continue" lets that host through for this browser session; the list lives in storage.session, which only
 // extension pages and the service worker can reach.
 import { PHISH_LIST_SOURCE } from "../shared/phish-list.ts";
 import { httpUrl } from "../shared/url.ts";
@@ -11,9 +11,11 @@ const MAX_ALLOWED = 200;
 
 const app = document.getElementById("app") ?? document.body;
 const target = httpUrl({ url: decodeURIComponent(location.hash.slice(1)) });
+/** Set when the site imitates this vault site rather than being on the phishing list. */
+const like = new URLSearchParams(location.search).get("like")?.slice(0, 253);
 guardClicks();
 document.documentElement.lang = chrome.i18n.getUILanguage();
-document.title = t("phishTitle");
+document.title = t(like ? "lookalikeTitle" : "phishTitle");
 
 async function leave(): Promise<void> {
   const tab = await chrome.tabs.getCurrent();
@@ -32,9 +34,9 @@ app.append(
     "section",
     { class: "warn-card", role: "alert" },
     icon("shield"),
-    h("h1", {}, t("phishTitle")),
-    h("p", {}, t("phishBody", target?.hostname ?? "")),
-    h("p", { class: "sub" }, t("phishSource"), " ", h("a", { href: PHISH_LIST_SOURCE, target: "_blank", rel: "noreferrer" }, "Phishing.Database")),
+    h("h1", {}, document.title),
+    h("p", {}, like ? t("lookalikeBody", target?.hostname ?? "", like) : t("phishBody", target?.hostname ?? "")),
+    like ? null : h("p", { class: "sub" }, t("phishSource"), " ", h("a", { href: PHISH_LIST_SOURCE, target: "_blank", rel: "noreferrer" }, "Phishing.Database")),
     h(
       "div",
       { class: "actions" },

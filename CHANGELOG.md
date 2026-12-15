@@ -15,6 +15,10 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - Page-load autofill skips a login form that submits to another site or downgrades https to http, and the inline
   menu warns about it.
 - The popup warns on punycode addresses and on sites whose name looks like one of your saved sites.
+- While Warren is unlocked, opening a site whose name imitates one of your saved sites (rnicrosoft.com for
+  microsoft.com) shows a warning page first (Settings → Autofill, on by default).
+- When you type a password on a site and it belongs to a login saved for another site, the save bar names that login
+  and its site, so a phishing page that just took it gets noticed.
 
 ### Added
 

@@ -28,6 +28,7 @@ export const DEFAULT_SETTINGS: Settings = {
   badgeCounter: true,
   leakWatch: false,
   phishingWarnings: false,
+  lookalikeWarnings: true,
   neverSave: [],
   blocked: [],
 };

@@ -1,10 +1,13 @@
-// Warns before a known phishing site opens (opt-in, Settings → Autofill). The list comes whole from Phishing.Database
+// Warns before a known phishing site (opt-in, Settings → Autofill) or one imitating a vault site (on by default) opens. The list comes whole from Phishing.Database
 // (shared/phish-list.ts) at most once a day and is matched here: nothing about the sites visited leaves the device.
 // A listed site's tab goes to `phishing.html`, which can let it through for this browser session.
 import { buildIndex, listed, MIN_HOSTS, PHISH_LIST_URL } from "../shared/phish-list.ts";
 import { httpUrl } from "../shared/url.ts";
 import { readBytes } from "../transport/http.ts";
+import type { LookalikeWarning } from "../shared/lookalike.ts";
+import { coreCall } from "./core.ts";
 import { getLocal, getSettings, removeLocal, setLocal } from "./store.ts";
+import { isUnlocked } from "./vault.ts";
 
 export const PHISH_ALARM = "phishing-list";
 /** Hosts the user let through on the warning page this session (written there, storage.session is TRUSTED_CONTEXTS). */
@@ -49,13 +52,30 @@ async function allowed(host: string): Promise<boolean> {
   return Array.isArray(list) && list.includes(host);
 }
 
-/** A top-level navigation to a listed host: the tab shows the warning instead (the site's URL rides in the hash). */
+/** The vault site `u` imitates (worker `checkLookalike`, confusable letters only, not punycode alone); unlocked only. */
+async function lookalikeOf(u: URL): Promise<string | undefined> {
+  if (!(await isUnlocked())) return undefined;
+  const w = await coreCall<LookalikeWarning | null>({ op: "checkLookalike", url: u.href }).catch(() => null);
+  return w?.kind === "lookalike" ? w.similarTo : undefined;
+}
+
+/** Why `u` gets the warning page: on the phishing list, or imitating a vault site (its name). */
+async function warningFor(u: URL): Promise<{ like?: string } | undefined> {
+  const settings = await getSettings();
+  const list = settings.phishingWarnings ? await loadList() : undefined;
+  if (list && listed(list.index, u.hostname)) return {};
+  const like = settings.lookalikeWarnings ? await lookalikeOf(u) : undefined;
+  return like ? { like } : undefined;
+}
+
+/** A top-level navigation to a listed or lookalike host: the tab shows the warning instead (the URL rides in the hash). */
 export async function checkNavigation(tabId: number, url: string): Promise<boolean> {
   const u = httpUrl({ url });
-  if (!u || !(await getSettings()).phishingWarnings) return false;
-  const list = await loadList();
-  if (!list || !listed(list.index, u.hostname) || (await allowed(u.hostname))) return false;
-  await chrome.tabs.update(tabId, { url: chrome.runtime.getURL(`phishing.html#${encodeURIComponent(u.href)}`) });
+  if (!u) return false;
+  const why = await warningFor(u);
+  if (!why || (await allowed(u.hostname))) return false;
+  const query = why.like ? `?like=${encodeURIComponent(why.like)}` : "";
+  await chrome.tabs.update(tabId, { url: chrome.runtime.getURL(`phishing.html${query}#${encodeURIComponent(u.href)}`) });
   return true;
 }
 

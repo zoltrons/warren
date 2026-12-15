@@ -15,7 +15,13 @@ const noop = () => undefined;
   storage: { local: area(local), session: area(session), onChanged: { addListener: noop } },
   tabs: { onUpdated: { addListener: noop }, update: async (tabId: number, p: { url: string }) => void updates.push({ tabId, url: p.url }) },
   alarms: { onAlarm: { addListener: noop }, get: async () => ({}), create: noop },
-  runtime: { getURL: (p: string) => `chrome-extension://warren/${p}` },
+  runtime: {
+    getURL: (p: string) => `chrome-extension://warren/${p}`,
+    // The crypto worker: the vault holds microsoft.com, and the lookalike check answers like the real one.
+    sendMessage: async ({ req }: { req: { op: string; url?: string } }) =>
+      req.op === "checkLookalike" && req.url?.includes("rnicrosoft") ? { ok: true, value: { kind: "lookalike", similarTo: "microsoft.com" } } : { ok: true, value: null },
+  },
+  offscreen: { hasDocument: async () => true },
 };
 const hosts = Array.from({ length: 1_200 }, (_, i) => `phish${i}.example`).join("\n");
 let served = `${hosts}\nlogin-bank.test\n`;
@@ -52,3 +58,17 @@ test("phishing: a truncated download keeps the stored list, and the setting off 
   await dropPhishList();
   assert.equal(local.phishList, undefined);
 });
+
+test("lookalike: while unlocked, a site imitating a vault site gets the warning naming it; locked or turned off, nothing", async () => {
+  local.settings = {};
+  session.session = { unlocked: true };
+  assert.equal(await checkNavigation(3, "https://rnicrosoft.com/login"), true);
+  assert.equal(updates.at(-1)?.url, `chrome-extension://warren/phishing.html?like=microsoft.com#${encodeURIComponent("https://rnicrosoft.com/login")}`);
+  assert.equal(await checkNavigation(3, "https://microsoft.com/"), false);
+  local.settings = { lookalikeWarnings: false };
+  assert.equal(await checkNavigation(3, "https://rnicrosoft.com/login"), false);
+  local.settings = {};
+  session.session = { unlocked: false };
+  assert.equal(await checkNavigation(3, "https://rnicrosoft.com/login"), false);
+});
+

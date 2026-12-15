@@ -27,6 +27,8 @@ export interface AddSave extends PendingSaveBase {
   generated?: true;
   /** Add: account names the bar offers for the username (BarInfo.usernames). */
   usernames?: string[];
+  /** The typed password belongs to a login for another site (BarInfo.reusedFrom). */
+  reusedFrom?: { name: string; site: string };
 }
 
 export type UpdateChoice = { id: string; name: string; sub: string; revisionDate?: number };
@@ -178,8 +180,17 @@ async function resolveSubmittedSave(ctx: MatchContext, settings: { defaultUriMat
   // this account, so it gets the name rather than a second copy.
   const unnamed = !editable.length && ctx.username ? await findUnnamedMatch(matches, ctx.password) : undefined;
   if (unnamed) return { kind: "update", ...base, itemId: unnamed.id, revisionDate: unnamed.revisionDate, addUsername: true, ...updateFlagsOf(ctx) };
-  if (!editable.length) return buildAddSave(base, ctx.usernames, settings.signupUsernames, ctx.generated);
+  if (!editable.length) return { ...(await buildAddSave(base, ctx.usernames, settings.signupUsernames, ctx.generated)), ...(await reusedFrom(ctx)) };
   return buildUpdateSave(base, editable, { generated: ctx.generated, beforeSubmit: ctx.beforeSubmit });
+}
+
+/** A typed (not generated) password some login for another site holds: the bar says whose it is. Only a hint. */
+async function reusedFrom(ctx: MatchContext): Promise<{ reusedFrom?: { name: string; site: string } }> {
+  if (ctx.generated) return {};
+  const owners = await coreCall<unknown>({ op: "passwordOwners", password: ctx.password, url: ctx.url }).catch(() => []);
+  const first: unknown = Array.isArray(owners) ? owners[0] : undefined;
+  if (!(first && typeof first === "object" && "name" in first && "site" in first)) return {};
+  return { reusedFrom: { name: String(first.name), site: String(first.site) } };
 }
 
 const matchesEarlierGenerated = (p: PendingSave | undefined, origin: string, password: string): p is AddSave | UpdateSave =>
@@ -347,6 +358,7 @@ function barInfoOf(p: PendingSave): BarInfo {
       kind: "add", ...base,
       ...(p.generated ? { generated: true as const } : {}),
       ...(p.usernames?.length ? { usernames: p.usernames } : {}),
+      ...(p.reusedFrom ? { reusedFrom: p.reusedFrom } : {}),
     };
   }
   return {

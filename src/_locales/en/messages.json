@@ -3330,5 +3330,36 @@
         "content": "$1"
       }
     }
+  },
+  "barReusedPassword": {
+    "message": "This is the password of \"$P1$\" for $P2$. If this page is not $P2$, someone may be trying to steal it: change it on $P2$ now.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "lookalikeWarnings": {
+    "message": "Warn about sites imitating yours"
+  },
+  "lookalikeWarningsHint": {
+    "message": "While Warren is unlocked, a site whose name looks like one of your saved sites (rnicrosoft.com for microsoft.com) shows a warning first. Checked on this device."
+  },
+  "lookalikeTitle": {
+    "message": "This site imitates one of yours"
+  },
+  "lookalikeBody": {
+    "message": "$P1$ is not $P2$, though its name looks like it. Sites like this copy a real one to take your password.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
   }
 }

@@ -106,7 +106,7 @@ const DIRECT_SETTING_KEYS = [
   "autoLockMinutes", "timeoutAction", "lockOnSystemLock", "inlineMenu", "savePrompt", "favicons",
   "autoCopyTotp", "defaultUriMatch", "clearClipboardDelay", "autofillOnPageLoad", "autofillOnPageLoadDefault",
   "autosubmit", "inlineMenuCards", "inlineMenuIdentities", "inlineMenuTrigger", "signupUsernames", "contextMenu",
-  "showCardsOnTab", "showIdentitiesOnTab", "quickActionMenus", "badgeCounter", "leakWatch", "phishingWarnings",
+  "showCardsOnTab", "showIdentitiesOnTab", "quickActionMenus", "badgeCounter", "leakWatch", "phishingWarnings", "lookalikeWarnings",
 ] as const;
 
 async function applySettings(req: Extract<Request, { type: "setSettings" }>): Promise<void> {

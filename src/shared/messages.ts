@@ -98,6 +98,7 @@ const setSettingsSchema = refine(
     badgeCounter: opt(bool),
     leakWatch: opt(bool),
     phishingWarnings: opt(bool),
+    lookalikeWarnings: opt(bool),
   }),
   (s) => {
     if (s.autoLockMinutes !== undefined && !AUTO_LOCK_CHOICES.some((c) => c === s.autoLockMinutes))
@@ -298,6 +299,7 @@ const coreRequestSchema = taggedUnion(
     decryptText: { values: arr(str) },
     matchUri: { url: str, defaultMatch: num },
     checkLookalike: { url: str },
+    passwordOwners: { password: str, url: str },
     formExists: { kind: literal("card", "identity"), key: str },
     fillData: { id: str },
     formValues: { id: str },

@@ -71,6 +71,7 @@ const ops: HandlerMap = {
   decryptText: ({ values }) => vault.decryptText(values),
   matchUri: ({ url, defaultMatch }) => vault.matchUri(url, defaultMatch),
   checkLookalike: ({ url }) => vault.checkLookalike(url),
+  passwordOwners: ({ password, url }) => vault.passwordOwners(password, url),
   formExists: ({ kind, key }) => vault.formExists(kind, key),
   fillData: ({ id }) => vault.fillData(id),
   formValues: ({ id }) => vault.formValues(id),

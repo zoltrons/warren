@@ -35,6 +35,32 @@ function collectSavedBases(p: Psl): Set<string> {
   return bases;
 }
 
+/** The site a login's websites are on, by registrable domain; empty when it has none. */
+const loginBases = (c: Json, p: Psl): string[] => jsonList(o(c.login)?.uris).flatMap((u) => {
+  const host = parseUri(s(u.uri))?.hostname;
+  return host ? [p.baseDomain(host)] : [];
+});
+
+/**
+ * Logins (not in the trash) holding exactly `password` whose websites are all on another site than `url`: a password
+ * typed here that belongs elsewhere, the mark of a phishing page (or of reuse). At most 3, with the first such site.
+ */
+export async function passwordOwners(password: string, url: string): Promise<{ id: string; name: string; site: string }[]> {
+  const page = URL.parse(url);
+  if (!page || !password || !store.ciphers) return [];
+  const p = await getPsl();
+  const here = p.baseDomain(page.hostname);
+  const out: { id: string; name: string; site: string }[] = [];
+  for (const c of store.ciphers.values()) {
+    if (Number(c.type) !== 1 || c.failed || s(o(c.login)?.password) !== password) continue;
+    const bases = loginBases(c, p);
+    const [site] = bases;
+    if (site && !bases.includes(here)) out.push({ id: s(c.id), name: s(c.name), site });
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
 /**
  * Checks if `url` is punycode or visually confusable with a saved login domain without disturbing `store.uriIndex`.
  * Deliberately ignores server-supplied plaintext equivalent domains (Invariant 10a) so a hostile server cannot mute warnings.

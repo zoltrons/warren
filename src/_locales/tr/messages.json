@@ -3329,5 +3329,36 @@
         "content": "$1"
       }
     }
+  },
+  "barReusedPassword": {
+    "message": "Bu, $P2$ için \"$P1$\" öğesinin parolası. Bu sayfa $P2$ değilse biri onu çalmaya çalışıyor olabilir: hemen $P2$ üzerinde değiştirin.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "lookalikeWarnings": {
+    "message": "Sitelerinizi taklit eden sitelere karşı uyar"
+  },
+  "lookalikeWarningsHint": {
+    "message": "Warren açıkken, adı kayıtlı sitelerinizden birine benzeyen bir site (microsoft.com yerine rnicrosoft.com) önce bir uyarı gösterir. Bu cihazda denetlenir."
+  },
+  "lookalikeTitle": {
+    "message": "Bu site sizin sitelerinizden birini taklit ediyor"
+  },
+  "lookalikeBody": {
+    "message": "$P1$, adı benzese de $P2$ değil. Bu tür siteler parolanızı almak için gerçek bir siteyi kopyalar.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
   }
 }
