@@ -4,11 +4,11 @@ import { onePuxToExport } from "../shared/import-1password.ts";
 import type { Imported } from "../shared/import-csv.ts";
 import { foreignJsonToExport } from "../shared/import-json.ts";
 import { keepassXmlToExport } from "../shared/import-keepass.ts";
-import type { ExportFormat, Request } from "../shared/messages.ts";
-import { type Child, errMsg, firstFile, h, inputVal, isRecord, type Props, send, sessionNow, t, withChevron, withReveal, wordsStartWith } from "./dom.ts";
+import type { ExportFormat, Request, Settings } from "../shared/messages.ts";
+import { type Child, errMsg, firstFile, h, inputVal, isRecord, type Props, send, sessionNow, switchOf, t, withChevron, withReveal, wordsStartWith } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { passkeyRegistration } from "./login-passkey.ts";
-import { draft, render, stateRequest, ui } from "./popup-state.ts";
+import { act, draft, render, stateRequest, ui } from "./popup-state.ts";
 import { iconButton, resetVault } from "./vault-shared.ts";
 
 export function row(title: string, sub?: string, trailing?: Child, extra: Props = {}, tag: "div" | "button" | "label" = "div") {
@@ -16,6 +16,17 @@ export function row(title: string, sub?: string, trailing?: Child, extra: Props 
   if (tag === "div" && trailing instanceof HTMLElement && trailing.classList.contains("switch")) tag = "label";
   return h(tag, { class: "row", ...extra }, h("div", { class: "body" }, h("span", { class: "title" }, title), sub ? h("span", { class: "sub wrap" }, sub) : null), trailing);
 }
+
+export const toggle = (label: string, checked: boolean, onchange: (box: HTMLInputElement) => void) =>
+  switchOf(h("input", { type: "checkbox", checked, "aria-label": label, onchange: (e: Event) => { if (e.target instanceof HTMLInputElement) onchange(e.target); } }));
+
+export const boolRow = (
+  settings: Settings,
+  key: "inlineMenu" | "inlineMenuCards" | "inlineMenuIdentities" | "showCardsOnTab" | "showIdentitiesOnTab" | "quickActionMenus" | "autoCopyTotp" | "contextMenu" | "badgeCounter" | "leakWatch" | "phishingWarnings" | "lookalikeWarnings" | "savePrompt" | "autosubmit" | "autofillOnPageLoad" | "favicons" | "lockOnSystemLock",
+  titleKey: string,
+  hintKey?: string,
+  extra: Props = {},
+) => row(t(titleKey), hintKey ? t(hintKey) : undefined, toggle(t(titleKey), settings[key], (b) => void act({ type: "setSettings", [key]: b.checked })), extra);
 
 /** One titled block of settings; the search hides a whole block when nothing in it matches. */
 export const settingsSection = (title: string, ...children: Child[]): HTMLElement =>
@@ -159,31 +170,38 @@ function elementText(el: Element): string {
   return parts.join(" ");
 }
 
+/** Hides the rows of one block that don't match; false when none is left. */
+function filterSection(sec: HTMLElement, q: string): boolean {
+  const whole = !q || wordsStartWith(elementText(sec.querySelector(".section-title") ?? sec), q);
+  let any = whole;
+  for (const el of sec.querySelectorAll<HTMLElement>(".group > *, .caption, .note, .notice")) {
+    const labels = [...el.querySelectorAll("[aria-label]")].map((x) => x.getAttribute("aria-label")).join(" ");
+    const hit = whole || wordsStartWith(`${elementText(el)} ${labels}`, q);
+    el.hidden = !hit;
+    any ||= hit;
+  }
+  // A card whose rows all went would still draw its empty border.
+  for (const group of sec.querySelectorAll<HTMLElement>(".group")) {
+    group.hidden = ![...group.children].some((c) => c instanceof HTMLElement && !c.hidden);
+  }
+  return any;
+}
+
 /**
  * Shows the settings rows whose words start with the words of `query` (wordsStartWith; a block whose title
- * matches stays whole) and hides the blocks left empty.
+ * matches stays whole) and hides the blocks left empty. With no query the list of pages shows instead.
  */
 export function filterSettings(page: ParentNode, query: string): void {
   const q = query.trim();
+  const nav = page.querySelector<HTMLElement>(".settings-nav");
+  if (nav) nav.hidden = !!q;
   let shown = 0;
   for (const sec of page.querySelectorAll<HTMLElement>(".settings-section")) {
-    const whole = !q || wordsStartWith(elementText(sec.querySelector(".section-title") ?? sec), q);
-    let any = whole;
-    for (const el of sec.querySelectorAll<HTMLElement>(".group > *, .caption, .note, .notice")) {
-      const labels = [...el.querySelectorAll("[aria-label]")].map((x) => x.getAttribute("aria-label")).join(" ");
-      const hit = whole || wordsStartWith(`${elementText(el)} ${labels}`, q);
-      el.hidden = !hit;
-      any ||= hit;
-    }
-    // A card whose rows all went would still draw its empty border.
-    for (const group of sec.querySelectorAll<HTMLElement>(".group")) {
-      group.hidden = ![...group.children].some((c) => c instanceof HTMLElement && !c.hidden);
-    }
-    sec.hidden = !any;
-    if (any) shown++;
+    sec.hidden = (nav && !q) || !filterSection(sec, q);
+    if (!sec.hidden) shown++;
   }
   const none = page.querySelector<HTMLElement>(".settings-none");
-  if (none) none.hidden = shown > 0;
+  if (none) none.hidden = !q || shown > 0;
 }
 
 export function settingsSearch(): HTMLElement {

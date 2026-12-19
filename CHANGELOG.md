@@ -22,6 +22,12 @@ All notable changes to Warren. Versions match the `v*` release tags.
 
 ### Changed
 
+- Settings is a short list of pages, most used first (Security, Autofill, Security watchdog, Vault, Saving,
+  Appearance, Account) instead of one long screen; each page groups its rows under smaller headings. Security
+  watchdog opens the security report (weak, reused and leaked passwords) and holds the leak, breach and phishing
+  checks. Emergency access moved to Account, clearing the clipboard to Security and compact row actions to
+  Appearance. The search above the list still looks through every setting and changes them in place.
+
 - Vault rows no longer show a clock mark for items with a one-time code; the copy-code action still appears on hover.
 - Clearer icons: organizations show a building instead of the security shield, restoring from the trash an undo
   arrow instead of the sync arrows, large text a letter instead of the search glass, a driver's license an ID card

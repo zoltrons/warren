@@ -21,6 +21,8 @@ export interface Ui {
   webauthnPaused?: boolean;
   /** Locked view: master password instead of the PIN. */
   usePassword?: boolean;
+  /** Settings: the page open (Settings lists the pages). */
+  settingsPage?: "security" | "autofill" | "watchdog" | "vault" | "saving" | "appearance" | "account";
   /** Settings: the PIN form is open. */
   pinSetup?: boolean;
   /** Settings: the export form (master password) is open. */

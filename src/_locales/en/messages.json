@@ -913,6 +913,45 @@
   "autofill": {
     "message": "Autofill"
   },
+  "settingsMenus": {
+    "message": "Menus"
+  },
+  "settingsFilling": {
+    "message": "Filling"
+  },
+  "settingsSaving": {
+    "message": "Saving"
+  },
+  "settingsWatchdog": {
+    "message": "Security watchdog"
+  },
+  "settingsReportHint": {
+    "message": "Find weak, reused and leaked passwords in your vault"
+  },
+  "settingsSub_watchdog": {
+    "message": "Weak, reused and leaked passwords"
+  },
+  "settingsSub_saving": {
+    "message": "Save offers, never-save sites"
+  },
+  "settingsUnlocking": {
+    "message": "Unlocking"
+  },
+  "settingsSub_security": {
+    "message": "Auto-lock, PIN, biometrics"
+  },
+  "settingsSub_account": {
+    "message": "Server, emergency access, log out"
+  },
+  "settingsSub_autofill": {
+    "message": "Menus, page load, blocked sites"
+  },
+  "settingsSub_appearance": {
+    "message": "Theme, width, website icons"
+  },
+  "settingsSub_vault": {
+    "message": "Sync, export, import"
+  },
   "inlineMenu": {
     "message": "Autofill menu in fields"
   },
@@ -1831,9 +1870,6 @@
   },
   "removeSendPasswordHint": {
     "message": "The link stays the same and anyone with it can open the send"
-  },
-  "additionalOptions": {
-    "message": "Clipboard and website matching"
   },
   "uriMatchBaseDomainShort": {
     "message": "Base domain"

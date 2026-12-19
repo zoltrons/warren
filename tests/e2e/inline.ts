@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { call } from "../../src/transport/http.ts";
 import { type Page } from "playwright-core";
-import { TOTP_KEY, wasm, totpNow, BASE, step, poll, apiSession, frameOf, SITE, ctx, sw, page, popupUrl, fill, unlockIfLocked, rows } from "./harness.ts";
+import { TOTP_KEY, wasm, totpNow, BASE, step, poll, apiSession, frameOf, SITE, ctx, sw, page, openSettings, popupUrl, fill, unlockIfLocked, rows } from "./harness.ts";
 import { vaultUser } from "./vault-fixture.ts";
 import { loginPage, reopenPopup, fieldValues } from "./autofill.ts";
 export { frameOf };
@@ -57,7 +57,7 @@ await step("inline menu: ArrowDown enters the list, ArrowUp returns to the field
 });
 
 await step("blocked websites: no inline menu there until unblocked", async () => {
-  await page.getByRole("button", { name: "Settings" }).click();
+  await openSettings("Autofill");
   const address = page.getByRole("textbox", { name: "Block" });
   await address.fill("http://localhost:8099/login");
   // The settings screen can rebuild between typing and submitting.

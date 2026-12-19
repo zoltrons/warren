@@ -89,7 +89,11 @@ try {
     },
   });
 
+  // Each click waits for its screen's heading: a click during the screen transition is lost.
   await page.getByRole("navigation").getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("heading", { name: "Settings", exact: true, level: 1 }).waitFor();
+  await page.locator(".settings-nav .title").getByText("Security", { exact: true }).click();
+  await page.getByRole("heading", { name: "Security", exact: true, level: 1 }).waitFor();
   const toggle = page.getByRole("switch", { name: "Unlock with biometrics" });
   // The setup is async (WebAuthn + wrapping), so click once instead of `check()`, which would
   // click again while the switch is still unchecked during the round trip.
@@ -110,6 +114,9 @@ try {
 
   // Logging out must forget the wrapped key (the account is gone).
   await page.getByRole("navigation").getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("heading", { name: "Settings", exact: true, level: 1 }).waitFor();
+  await page.locator(".settings-nav .title").getByText("Account", { exact: true }).click();
+  await page.getByRole("heading", { name: "Account", exact: true, level: 1 }).waitFor();
   await page.getByRole("button", { name: "Log out", exact: true }).click();
   await page.getByRole("button", { name: "Click again to log out", exact: true }).click(); // Log out takes two clicks
   await poll("logout", async () => !(await storedBiometric()));

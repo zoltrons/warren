@@ -1,13 +1,14 @@
-// Settings tab of the popup / side panel: autofill, security, appearance, vault, account, about sections.
+// Settings tab of the popup / side panel: a list of pages (security, autofill, security watchdog, vault, saving,
+// appearance, account) and a search across all of them.
 import { AUTO_LOCK_CHOICES, CLEAR_CLIPBOARD_CHOICES, type ClearClipboardDelay, URI_MATCH, URI_MATCH_ADVANCED } from "../shared/constants.ts";
 import type { Settings, SignupUsernames, State } from "../shared/messages.ts";
-import { applyTheme, checkedOf, type Child, h, inPanel, inputVal, leave, plural, type Props, rowOf, savedTheme, setUiPref, switchOf, t, THEMES, uiPref, when, WIDTHS, withChevron, withReveal } from "./dom.ts";
-import { openEmergency } from "./emergency.ts";
-import { icon } from "./icons.ts";
-import { act, armedLogout, bound, busyBar, disableBiometric, draft, errorBox, host, inTab, render, setupBiometric, ui, windowId } from "./popup-state.ts";
-import { exportImportRows, filterSettings, loginPasskeySection, row, settingsSearch, settingsSection, syncNow } from "./settings-data.ts";
+import { type Child, h, inputVal, leave, plural, rowOf, setUiPref, t, uiPref, withChevron, withReveal } from "./dom.ts";
+import { icon, type IconName } from "./icons.ts";
+import { act, bound, busyBar, disableBiometric, draft, errorBox, render, setupBiometric, type Ui, ui } from "./popup-state.ts";
+import { boolRow, filterSettings, loginPasskeySection, row, settingsSearch, settingsSection, toggle } from "./settings-data.ts";
+import { aboutSection, accountSection, appearanceSection, vaultSection } from "./settings-general.ts";
 import { uriMatchLabel } from "./vault-edit.ts";
-import { clearOpened, hasOpened, iconButton, recentShown, setRecentShown } from "./vault-shared.ts";
+import { type Ctx, iconButton, open, topBar } from "./vault-shared.ts";
 
 export { retryLoginPasskeys, row } from "./settings-data.ts";
 
@@ -18,11 +19,6 @@ function autoLockLabel(m: number): string {
   if (m < 0) return t("autoLockRestart");
   return m < 60 ? t("minutes", String(m)) : t("hours", String(m / 60));
 }
-
-const openExternal = (url: string) => void chrome.tabs.create({ url });
-
-const toggle = (label: string, checked: boolean, onchange: (box: HTMLInputElement) => void) =>
-  switchOf(h("input", { type: "checkbox", checked, "aria-label": label, onchange: (e: Event) => { if (e.target instanceof HTMLInputElement) onchange(e.target); } }));
 
 /** A row to type a website into; the worker turns it into a host name or refuses it. */
 const hostForm = (label: string, key: "addBlocked" | "addNeverSave") =>
@@ -41,14 +37,6 @@ const hostForm = (label: string, key: "addBlocked" | "addNeverSave") =>
     bound(key, { type: "text", inputmode: "url", autocomplete: "off", spellcheck: false, "aria-label": label, placeholder: "example.com" }),
     h("button", { type: "submit", class: "btn tonal small", disabled: ui.busy }, label),
   );
-
-const boolRow = (
-  settings: Settings,
-  key: "inlineMenu" | "inlineMenuCards" | "inlineMenuIdentities" | "showCardsOnTab" | "showIdentitiesOnTab" | "quickActionMenus" | "autoCopyTotp" | "contextMenu" | "badgeCounter" | "leakWatch" | "phishingWarnings" | "lookalikeWarnings" | "savePrompt" | "autosubmit" | "autofillOnPageLoad" | "favicons" | "lockOnSystemLock",
-  titleKey: string,
-  hintKey?: string,
-  extra: Props = {},
-) => row(t(titleKey), hintKey ? t(hintKey) : undefined, toggle(t(titleKey), settings[key], (b) => void act({ type: "setSettings", [key]: b.checked })), extra);
 
 function onOptionalPermToggle(permissions: chrome.runtime.ManifestPermission[], type: "setDefaultManager" | "setBasicAuth") {
   return (box: HTMLInputElement) => {
@@ -70,17 +58,20 @@ const SIGNUP_LABELS: Record<SignupUsernames, [string, string]> = {
 const SIGNUP_CHOICES: readonly SignupUsernames[] = ["private", "usual", "off"];
 const isSignupChoice = (v: string): v is SignupUsernames => v === "private" || v === "usual" || v === "off";
 
-function autofillSection(s: Unlocked): HTMLElement {
-  const cfg = s.settings;
-  const signupSelect = withChevron(
+function signupRow(cfg: Settings): HTMLElement {
+  const select = withChevron(
     h(
       "select",
       { "aria-label": t("signupUsernames"), onchange: (e: Event) => { const v = inputVal(e); if (isSignupChoice(v)) void act({ type: "setSettings", signupUsernames: v }); } },
       ...SIGNUP_CHOICES.map((v) => h("option", { value: v, selected: v === cfg.signupUsernames }, t(SIGNUP_LABELS[v][0]))),
     ),
   );
+  return row(t("signupUsernames"), t(SIGNUP_LABELS[cfg.signupUsernames][1]), select);
+}
+
+function menusSection(cfg: Settings): HTMLElement {
   return settingsSection(
-    t("autofill"),
+    t("settingsMenus"),
     h(
       "div",
       { class: "group" },
@@ -102,27 +93,45 @@ function autofillSection(s: Unlocked): HTMLElement {
         : null,
       cfg.inlineMenu ? boolRow(cfg, "inlineMenuCards", "inlineMenuCards", undefined, { class: "row nested" }) : null,
       cfg.inlineMenu ? boolRow(cfg, "inlineMenuIdentities", "inlineMenuIdentities", undefined, { class: "row nested" }) : null,
-      boolRow(cfg, "showCardsOnTab", "showCardsOnTab"),
-      boolRow(cfg, "showIdentitiesOnTab", "showIdentitiesOnTab"),
-      boolRow(cfg, "quickActionMenus", "quickActionMenus", "quickActionMenusHint"),
-      boolRow(cfg, "autoCopyTotp", "autoCopyTotp", "autoCopyTotpHint"),
       boolRow(cfg, "contextMenu", "enableContextMenu"),
       boolRow(cfg, "badgeCounter", "badgeCounter", "badgeCounterHint"),
+      boolRow(cfg, "showCardsOnTab", "showCardsOnTab"),
+      boolRow(cfg, "showIdentitiesOnTab", "showIdentitiesOnTab"),
+    ),
+  );
+}
+
+function savingSection(cfg: Settings): HTMLElement {
+  return settingsSection(
+    t("settingsSaving"),
+    h(
+      "div",
+      { class: "group" },
       boolRow(cfg, "savePrompt", "savePrompt", "savePromptHint"),
-      row(t("signupUsernames"), t(SIGNUP_LABELS[cfg.signupUsernames][1]), signupSelect),
+      signupRow(cfg),
       cfg.neverSave.length
         ? row(plural("neverSaveSites", cfg.neverSave.length), undefined, h("button", { type: "button", class: "btn text small", onclick: () => void act({ type: "setSettings", clearNeverSave: true }) }, t("clear")))
         : null,
       ...cfg.neverSave.map((h0) => row(h0, undefined, iconButton("close", t("removeNeverSave", h0), (e) => leave(rowOf(e), () => void act({ type: "setSettings", removeNeverSave: h0 }))))),
       cfg.savePrompt ? hostForm(t("addNeverSave"), "addNeverSave") : null,
-      row(t("defaultManager"), t("defaultManagerHint"), toggle(t("defaultManager"), cfg.defaultManager, onDefaultManagerToggle)),
-      row(t("basicAuth"), t("basicAuthHint"), toggle(t("basicAuth"), cfg.basicAuth, onBasicAuthToggle)),
-      row(t("attentionBanner"), t("attentionBannerHint"), toggle(t("attentionBanner"), uiPref("attentionBanner") === "on", (b) => setUiPref("attentionBanner", b.checked ? "on" : "off"))),
-      row(t("breachOnSave"), t("breachOnSaveHint"), toggle(t("breachOnSave"), uiPref("breachSave") === "on", (b) => setUiPref("breachSave", b.checked ? "on" : "off"))),
+    ),
+  );
+}
+
+/** The vault's security report, and the checks that feed it or warn on a page. */
+function watchdogSection(cfg: Settings, ctx: Ctx): HTMLElement {
+  const openReport = () => (open(ctx, { kind: "report" }), ctx.goto("vault"));
+  return settingsSection(
+    t("settingsWatchdog"),
+    h("div", { class: "group" }, row(t("securityReport"), t("settingsReportHint"), icon("chevron"), { type: "button", onclick: openReport }, "button")),
+    h(
+      "div",
+      { class: "group" },
       boolRow(cfg, "leakWatch", "leakWatch", "leakWatchHint"),
+      row(t("breachOnSave"), t("breachOnSaveHint"), toggle(t("breachOnSave"), uiPref("breachSave") === "on", (b) => setUiPref("breachSave", b.checked ? "on" : "off"))),
+      row(t("attentionBanner"), t("attentionBannerHint"), toggle(t("attentionBanner"), uiPref("attentionBanner") === "on", (b) => setUiPref("attentionBanner", b.checked ? "on" : "off"))),
       boolRow(cfg, "phishingWarnings", "phishingWarnings", "phishingWarningsHint"),
       boolRow(cfg, "lookalikeWarnings", "lookalikeWarnings", "lookalikeWarningsHint"),
-      boolRow(cfg, "autosubmit", "autosubmit", "autosubmitHint"),
     ),
   );
 }
@@ -130,12 +139,13 @@ function autofillSection(s: Unlocked): HTMLElement {
 const isClearDelay = (v: string): v is ClearClipboardDelay => (CLEAR_CLIPBOARD_CHOICES as readonly string[]).includes(v);
 const URI_MATCH_LIST = [URI_MATCH.Domain, URI_MATCH.Host, URI_MATCH.Exact, URI_MATCH.Never, URI_MATCH.StartsWith, URI_MATCH.RegularExpression];
 
-function pageLoadSection(cfg: Settings): HTMLElement {
+function fillingSection(cfg: Settings): HTMLElement {
   return settingsSection(
-    t("autofillOnPageLoad"),
+    t("settingsFilling"),
     h(
       "div",
       { class: "group" },
+      boolRow(cfg, "autoCopyTotp", "autoCopyTotp", "autoCopyTotpHint"),
       boolRow(cfg, "autofillOnPageLoad", "autofillOnPageLoad", "autofillOnPageLoadHint"),
       cfg.autofillOnPageLoad
         ? row(
@@ -149,43 +159,44 @@ function pageLoadSection(cfg: Settings): HTMLElement {
                 h("option", { value: "false", selected: !cfg.autofillOnPageLoadDefault }, t("off")),
               ),
             ),
+            { class: "row nested" },
           )
         : null,
+      boolRow(cfg, "autosubmit", "autosubmit", "autosubmitHint"),
+      row(t("defaultManager"), t("defaultManagerHint"), toggle(t("defaultManager"), cfg.defaultManager, onDefaultManagerToggle)),
+      row(t("basicAuth"), t("basicAuthHint"), toggle(t("basicAuth"), cfg.basicAuth, onBasicAuthToggle)),
+      uriMatchRow(cfg),
+      row(t("manualFillPreset"), t("manualFillHint"), h("button", { type: "button", class: "btn tonal small", disabled: ui.busy,
+        onclick: () => void act({ type: "applyManualFill" }) }, t("applyManualFill"))),
     ),
   );
 }
 
-function additionalSection(cfg: Settings): HTMLElement {
-  return settingsSection(
-    t("additionalOptions"),
-    h(
-      "div",
-      { class: "group" },
-      row(
-        t("clearClipboard"),
-        t("clearClipboardDesc"),
-        withChevron(
-          h(
-            "select",
-            { "aria-label": t("clearClipboard"), onchange: (e: Event) => { const v = inputVal(e); if (isClearDelay(v)) void act({ type: "setSettings", clearClipboardDelay: v }); } },
-            ...CLEAR_CLIPBOARD_CHOICES.map((v) => h("option", { value: v, selected: v === cfg.clearClipboardDelay }, t(v))),
-          ),
-        ),
-      ),
-      row(
-        t("defaultUriMatchDetection"),
-        t(URI_MATCH_ADVANCED.includes(cfg.defaultUriMatch) ? "uriMatchDefaultAdvancedHint" : "uriMatchDefaultHint"),
-        withChevron(
-          h(
-            "select",
-            { "aria-label": t("defaultUriMatchDetection"), onchange: (e: Event) => void act({ type: "setSettings", defaultUriMatch: Number(inputVal(e)) }) },
-            ...URI_MATCH_LIST.map((m) => h("option", { value: String(m), selected: m === cfg.defaultUriMatch }, uriMatchLabel(m))),
-          ),
-        ),
+const clipboardRow = (cfg: Settings) =>
+  row(
+    t("clearClipboard"),
+    t("clearClipboardDesc"),
+    withChevron(
+      h(
+        "select",
+        { "aria-label": t("clearClipboard"), onchange: (e: Event) => { const v = inputVal(e); if (isClearDelay(v)) void act({ type: "setSettings", clearClipboardDelay: v }); } },
+        ...CLEAR_CLIPBOARD_CHOICES.map((v) => h("option", { value: v, selected: v === cfg.clearClipboardDelay }, t(v))),
       ),
     ),
   );
-}
+
+const uriMatchRow = (cfg: Settings) =>
+  row(
+    t("defaultUriMatchDetection"),
+    t(URI_MATCH_ADVANCED.includes(cfg.defaultUriMatch) ? "uriMatchDefaultAdvancedHint" : "uriMatchDefaultHint"),
+    withChevron(
+      h(
+        "select",
+        { "aria-label": t("defaultUriMatchDetection"), onchange: (e: Event) => void act({ type: "setSettings", defaultUriMatch: Number(inputVal(e)) }) },
+        ...URI_MATCH_LIST.map((m) => h("option", { value: String(m), selected: m === cfg.defaultUriMatch }, uriMatchLabel(m))),
+      ),
+    ),
+  );
 
 function blockedSection(cfg: Settings): HTMLElement {
   return settingsSection(
@@ -196,37 +207,6 @@ function blockedSection(cfg: Settings): HTMLElement {
       { class: "group" },
       ...cfg.blocked.map((h0) => row(h0, undefined, iconButton("close", t("unblockSite", h0), (e) => leave(rowOf(e), () => void act({ type: "setSettings", removeBlocked: h0 }))))),
       hostForm(t("blockSite"), "addBlocked"),
-    ),
-  );
-}
-
-function accountSection(s: Unlocked): HTMLElement {
-  const wid = windowId;
-  return settingsSection(
-    t("account"),
-    h(
-      "div",
-      { class: "group" },
-      row(s.email, t("loggedIn")),
-      row(host(s.serverUrl), s.serverVersion ? t("serverVersion", s.serverVersion) : undefined),
-    ),
-    s.weakKdf ? h("div", { class: "notice warn" }, icon("shield"), h("div", {}, t("weakKdf"))) : null,
-    h(
-      "div",
-      { class: "group" },
-      inPanel || wid === undefined
-        ? null
-        : row(
-            t("openSidePanel"),
-            undefined,
-            icon("panel"),
-            // sidePanel.open needs the user gesture, so no await before it.
-            { type: "button", onclick: () => void chrome.sidePanel.open({ windowId: wid }).then(() => window.close(), (e: unknown) => ((ui.error = String(e)), render())) },
-            "button",
-          ),
-      // The OS biometric prompt can close the action popup; setup and unlock also work in a tab.
-      !inPanel && !inTab ? row(t("openInTab"), t("openInTabHint"), icon("external"), { type: "button", onclick: () => void chrome.tabs.create({ url: location.href }) }, "button") : null,
-      row(ui.armLogout ? t("confirmLogOut") : t("logOut"), undefined, icon("logout"), { type: "button", class: "row danger", onclick: armedLogout }, "button"),
     ),
   );
 }
@@ -255,7 +235,7 @@ function pinSetupRows(s: Unlocked): Child[] {
   ];
 }
 
-function securitySection(s: Unlocked): HTMLElement {
+function lockSection(s: Unlocked): HTMLElement {
   const autoLockSelect = h(
     "select",
     { "aria-label": t("autoLock"), onchange: (e: Event) => void act({ type: "setSettings", autoLockMinutes: Number(inputVal(e)) }) },
@@ -267,6 +247,21 @@ function securitySection(s: Unlocked): HTMLElement {
     h("option", { value: "lock", selected: s.settings.timeoutAction === "lock" }, t("lock")),
     h("option", { value: "logout", selected: s.settings.timeoutAction === "logout" }, t("logOut")),
   );
+  return settingsSection(
+    t("security"),
+    h(
+      "div",
+      { class: "group" },
+      row(t("lockNow"), undefined, icon("lock"), { class: "row action-row", type: "button", onclick: () => void act({ type: "lock" }) }, "button"),
+      row(t("autoLock"), undefined, withChevron(autoLockSelect)),
+      row(t("timeoutAction"), undefined, withChevron(timeoutSelect)),
+      boolRow(s.settings, "lockOnSystemLock", "lockOnSystemLock"),
+      clipboardRow(s.settings),
+    ),
+  );
+}
+
+function unlockSection(s: Unlocked): HTMLElement {
   const onPinToggle = (b: HTMLInputElement) => {
     if (b.checked) {
       pinLock = true;
@@ -279,105 +274,17 @@ function securitySection(s: Unlocked): HTMLElement {
     render();
   };
   return settingsSection(
-    t("security"),
+    t("settingsUnlocking"),
     h(
       "div",
       { class: "group" },
-      row(t("lockNow"), undefined, icon("lock"), { class: "row action-row", type: "button", onclick: () => void act({ type: "lock" }) }, "button"),
-      row(t("emergencyAccess"), t("emergencyAccessSub"), icon("chevron"), { type: "button", onclick: () => openEmergency({ rerender: render }) }, "button"),
-      row(t("manualFillPreset"), t("manualFillHint"), h("button", { type: "button", class: "btn tonal small", disabled: ui.busy,
-        onclick: () => void act({ type: "applyManualFill" }) }, t("applyManualFill"))),
-      row(t("limitSignInStorage"), t("limitSignInStorageHint"), toggle(t("limitSignInStorage"), s.settings.limitSignInStorage,
-        (b) => void act({ type: "setSignInStorage", limited: b.checked }))),
-      row(t("autoLock"), undefined, withChevron(autoLockSelect)),
-      row(t("timeoutAction"), undefined, withChevron(timeoutSelect)),
-      boolRow(s.settings, "lockOnSystemLock", "lockOnSystemLock"),
       // Switching off before a PIN was saved only closes the setup form; there is nothing to remove yet.
       row(t("unlockWithPin"), t("unlockWithPinHint"), toggle(t("unlockWithPin"), s.pinSet || !!ui.pinSetup, onPinToggle)),
       ...pinSetupRows(s),
       row(t("biometricUnlock"), t("biometricUnlockHint"), toggle(t("biometricUnlock"), !!s.biometric, (b) => void (b.checked ? setupBiometric() : disableBiometric()))),
+      row(t("limitSignInStorage"), t("limitSignInStorageHint"), toggle(t("limitSignInStorage"), s.settings.limitSignInStorage,
+        (b) => void act({ type: "setSignInStorage", limited: b.checked }))),
     ),
-  );
-}
-
-function appearanceSection(s: Unlocked): HTMLElement {
-  return settingsSection(
-    t("appearance"),
-    h(
-      "div",
-      { class: "group" },
-      row(
-        t("theme"),
-        undefined,
-        withChevron(
-          h(
-            "select",
-            { "aria-label": t("theme"), onchange: (e: Event) => { localStorage.setItem("theme", inputVal(e)); applyTheme(); } },
-            ...THEMES.map((v) => h("option", { value: v, selected: v === savedTheme() }, t(`theme_${v}`))),
-          ),
-        ),
-      ),
-      row(
-        t("extensionWidth"),
-        undefined,
-        withChevron(
-          h(
-            "select",
-            { "aria-label": t("extensionWidth"), onchange: (e: Event) => setUiPref("width", inputVal(e)) },
-            ...WIDTHS.map((v) => h("option", { value: v, selected: v === uiPref("width") }, t(`width_${v}`))),
-          ),
-        ),
-      ),
-      row(t("compactMode"), undefined, toggle(t("compactMode"), uiPref("compact") === "on", (b) => setUiPref("compact", b.checked ? "on" : "off"))),
-      row(t("showAnimations"), undefined, toggle(t("showAnimations"), uiPref("motion") === "on", (b) => setUiPref("motion", b.checked ? "on" : "off"))),
-      boolRow(s.settings, "favicons", "favicons", "faviconsHint"),
-    ),
-  );
-}
-
-function clearRecent() {
-  void clearOpened().then((r) => {
-    if (r.ok) ui.info = t("recentCleared");
-    else ui.error = r.error;
-    render();
-  });
-}
-
-function vaultSection(s: Unlocked): HTMLElement {
-  return settingsSection(
-    t("vault"),
-    h(
-      "div",
-      { class: "group" },
-      // The row is the button: its name was said twice, once as the title and once on a button beside it.
-      row(t("syncNow"), s.syncedAt ? t("lastSync", when(s.syncedAt)) : t("lastSync", t("never")), icon("refresh"), { type: "button", disabled: ui.busy, onclick: () => void syncNow() }, "button"),
-      row(
-        t("showRecent"),
-        t("showRecentHint"),
-        h(
-          "span",
-          { class: "trailing" },
-          // Only when there is something to clear: a greyed-out Clear beside the switch explained nothing.
-          hasOpened() ? h("button", { type: "button", class: "btn text small", onclick: clearRecent }, t("clear")) : null,
-          switchOf(h("input", { type: "checkbox", checked: recentShown(), "aria-label": t("showRecent"), onchange: (e: Event) => (setRecentShown(checkedOf(e)), render()) })),
-        ),
-      ),
-      ...exportImportRows(),
-    ),
-  );
-}
-
-function aboutSection(s: Unlocked): HTMLElement {
-  return settingsSection(
-    t("about"),
-    h(
-      "div",
-      { class: "group" },
-      row(t("version"), chrome.runtime.getManifest().version),
-      row(t("helpCenter"), undefined, icon("external"), { type: "button", onclick: () => openExternal("https://github.com/zoltrons/warren#readme") }, "button"),
-      s.serverUrl ? row(t("webVault"), [host(s.serverUrl), s.webVaultVersion].filter(Boolean).join(" · "), icon("external"), { type: "button", onclick: () => openExternal(`${s.serverUrl}/#/`) }, "button") : null,
-    ),
-    h("p", { class: "note" }, t("disclaimer")),
   );
 }
 
@@ -386,25 +293,53 @@ function settingsFeedback(): Child {
   return h("div", { class: "settings-feedback" }, busyBar(), errorBox());
 }
 
-export function settingsTab(s: Unlocked): HTMLElement {
+type Page = Exclude<Ui["settingsPage"], undefined>;
+
+/** The settings, a page each; the first screen lists the pages, and a search looks through all of them at once. */
+// Ordered by weight and use: locking and filling first, how it looks and the account last.
+const PAGES: readonly { page: Page; title: string; icon: IconName; sections: (s: Unlocked, ctx: Ctx) => Child[] }[] = [
+  { page: "security", title: "security", icon: "lock", sections: (s) => [lockSection(s), unlockSection(s), loginPasskeySection()] },
+  { page: "autofill", title: "autofill", icon: "fill", sections: (s) => [menusSection(s.settings), fillingSection(s.settings), blockedSection(s.settings)] },
+  { page: "watchdog", title: "settingsWatchdog", icon: "shield", sections: (s, ctx) => [watchdogSection(s.settings, ctx)] },
+  { page: "vault", title: "vault", icon: "vault", sections: (s) => [vaultSection(s)] },
+  { page: "saving", title: "settingsSaving", icon: "download", sections: (s) => [savingSection(s.settings)] },
+  { page: "appearance", title: "appearance", icon: "tune", sections: (s) => [appearanceSection(s)] },
+  { page: "account", title: "account", icon: "user", sections: (s) => [accountSection(s), aboutSection(s)] },
+];
+
+const infoNotice = (): Child => (ui.info ? h("div", { class: "notice info", role: "status" }, icon("check"), h("div", {}, ui.info)) : null);
+
+function openPage(page: Page | undefined) {
+  Object.assign(ui, { settingsPage: page, pinSetup: false, exporting: false, info: undefined, error: undefined });
+  render();
+}
+
+function pageScreen(s: Unlocked, ctx: Ctx, p: (typeof PAGES)[number]): HTMLElement {
+  const title = t(p.title);
+  const page = h("div", { class: "page" }, topBar(iconButton("back", t("back"), () => openPage(undefined)), h("h1", { class: "grow" }, title)), settingsFeedback(), infoNotice(), ...p.sections(s, ctx));
+  // A block named like its page (Security on Security) would say the title twice; a search still shows the name.
+  for (const el of page.querySelectorAll(".section-title")) if (el.textContent === title) el.remove();
+  return page;
+}
+
+const pageRow = (p: (typeof PAGES)[number]) =>
+  h("button", { type: "button", class: "row", onclick: () => openPage(p.page) },
+    icon(p.icon), h("div", { class: "body" }, h("span", { class: "title" }, t(p.title)), h("span", { class: "sub wrap" }, t(`settingsSub_${p.page}`))), icon("chevron"));
+
+export function settingsTab(s: Unlocked, ctx: Ctx): HTMLElement {
+  const shown = PAGES.find((p) => p.page === ui.settingsPage);
+  if (shown) return pageScreen(s, ctx, shown);
   const page = h(
     "div",
     { class: "page" },
     h("div", { class: "top" }, h("h1", {}, t("settings"))),
     settingsSearch(),
     settingsFeedback(),
-    ui.info ? h("div", { class: "notice info", role: "status" }, icon("check"), h("div", {}, ui.info)) : null,
+    infoNotice(),
     h("p", { class: "empty settings-none", role: "status", hidden: true }, t("noMatchingSettings")),
-    autofillSection(s),
-    pageLoadSection(s.settings),
-    additionalSection(s.settings),
-    blockedSection(s.settings),
-    accountSection(s),
-    securitySection(s),
-    loginPasskeySection(),
-    appearanceSection(s),
-    vaultSection(s),
-    aboutSection(s),
+    h("div", { class: "group settings-nav" }, ...PAGES.map(pageRow)),
+    // Every page's rows, hidden until a search shows the ones that match.
+    ...PAGES.flatMap((p) => p.sections(s, ctx)),
   );
   filterSettings(page, ui.settingsQuery ?? "");
   return page;

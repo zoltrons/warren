@@ -913,6 +913,45 @@
   "autofill": {
     "message": "Otomatik doldurma"
   },
+  "settingsMenus": {
+    "message": "Menüler"
+  },
+  "settingsFilling": {
+    "message": "Doldurma"
+  },
+  "settingsSaving": {
+    "message": "Kaydetme"
+  },
+  "settingsWatchdog": {
+    "message": "Güvenlik gözcüsü"
+  },
+  "settingsReportHint": {
+    "message": "Kasanızdaki zayıf, tekrar kullanılan ve sızmış parolaları bulun"
+  },
+  "settingsSub_watchdog": {
+    "message": "Zayıf, tekrarlı ve sızmış parolalar"
+  },
+  "settingsSub_saving": {
+    "message": "Kaydetme önerileri, hariç siteler"
+  },
+  "settingsUnlocking": {
+    "message": "Kilit açma"
+  },
+  "settingsSub_security": {
+    "message": "Otomatik kilit, PIN, biyometri"
+  },
+  "settingsSub_account": {
+    "message": "Sunucu, acil erişim, çıkış"
+  },
+  "settingsSub_autofill": {
+    "message": "Alan menüsü, engellenen siteler"
+  },
+  "settingsSub_appearance": {
+    "message": "Tema, genişlik, site simgeleri"
+  },
+  "settingsSub_vault": {
+    "message": "Eşitleme, dışa ve içe aktarma"
+  },
   "inlineMenu": {
     "message": "Alanlarda otomatik doldurma menüsü"
   },
@@ -1831,9 +1870,6 @@
   },
   "removeSendPasswordHint": {
     "message": "Bağlantı aynı kalır ve ona sahip olan herkes Send'i açabilir"
-  },
-  "additionalOptions": {
-    "message": "Pano ve web sitesi eşleştirme"
   },
   "uriMatchBaseDomainShort": {
     "message": "Ana alan adı"

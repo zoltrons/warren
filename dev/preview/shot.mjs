@@ -81,6 +81,13 @@ const scenes = {
     await page.getByRole("searchbox").waitFor();
     await page.getByRole("navigation").getByRole("button", { name: "Settings" }).click();
   },
+  settingsSecurity: async (page) => {
+    await page.getByRole("searchbox").waitFor();
+    await page.getByRole("navigation").getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("heading", { name: "Settings", exact: true, level: 1 }).waitFor();
+    await page.locator(".settings-nav .title").getByText("Security", { exact: true }).click();
+    await page.getByRole("heading", { name: "Security", exact: true, level: 1 }).waitFor();
+  },
   generator: async (page) => {
     await page.getByRole("searchbox").waitFor();
     await page.getByRole("navigation").getByRole("button", { name: "Generator" }).click();

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { passwordToken } from "../../src/transport/auth.ts";
 import { call } from "../../src/transport/http.ts";
-import { BASE, click, closingClick, step, authHash, register, ctx, sw, id, page, loginAs, expectUnlocked, logout, authenticator, ensureSignedIn } from "./harness.ts";
+import { BASE, click, closingClick, step, authHash, register, ctx, sw, id, page, openSettings, loginAs, expectUnlocked, logout, authenticator, ensureSignedIn } from "./harness.ts";
 
 await ensureSignedIn();
 export const keyUser = await register("webauthn", [0, 600000, 0, 0]);
@@ -62,10 +62,10 @@ await step("side panel: same UI, fluid width, offered from settings", async () =
   await panel.goto(`chrome-extension://${id}/sidepanel.html`);
   await panel.getByRole("searchbox", { name: "Search vault" }).waitFor();
   assert.equal(await panel.evaluate(() => document.body.getBoundingClientRect().width), 520);
-  await panel.getByRole("button", { name: "Settings" }).click();
+  await openSettings("Account", panel);
   assert.equal(await panel.getByRole("button", { name: "Open in side panel" }).count(), 0);
   await panel.close();
-  await page.getByRole("button", { name: "Settings" }).click();
+  await openSettings("Account");
   await page.getByRole("button", { name: "Open in side panel" }).waitFor();
   await page.getByRole("button", { name: "Vault", exact: true }).click();
 });
@@ -85,7 +85,7 @@ if (passkeyServer) await step("passkey login: a passkey added in settings logs i
   await logout();
   await loginAs(user);
   await expectUnlocked();
-  await page.getByRole("button", { name: "Settings" }).click();
+  await openSettings("Security");
   await page.getByRole("button", { name: "Add a passkey" }).click();
   await page.getByLabel("Master password", { exact: true }).fill(user.password);
   await click("Add");

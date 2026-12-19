@@ -50,7 +50,7 @@ page.js/content.js --CollectedPageDetails--> background/engine.ts --> autofill/{
 - `src/transport/` — fetch client (`http.ts` bounded bodies, `auth.ts`, `vault.ts`, `hub.ts`); no keys.
 - `src/autofill/` — `clues.ts`, `classify.ts`, `plan.ts`, `safe-regex.ts` (pure field classification, fill planner, budget-capped Thompson NFA), `collector/`, `executor/fill.ts`, `page.ts`, `content.ts`, `passkey-*.ts`, `match.ts`.
 - `crates/core-wasm/` — `api.rs`, `cipher.rs`, `send.rs`, `totp.rs`, `generator.rs`, `blob.rs`; `lib.rs` = wasm_bindgen surface; `bitwarden-crypto` at the rev in `upstream.lock`.
-- `src/ui/` — `popup.ts` + `popup-{state,auth}.ts`, `settings.ts` + `settings-data.ts`, `vault*.ts` (discriminated `Overlay`/`Route`), `generator*.ts`, `send.ts`, `emergency.ts`, `biometric.ts`, `dom.ts` (typed `h`, event helpers, `send`, `t`), `icons.ts`, `popup.css`.
+- `src/ui/` — `popup.ts` + `popup-{state,auth}.ts`, `settings.ts` (pages) + `settings-general.ts` + `settings-data.ts`, `vault*.ts` (discriminated `Overlay`/`Route`), `generator*.ts`, `send.ts`, `emergency.ts`, `biometric.ts`, `dom.ts` (typed `h`, event helpers, `send`, `t`), `icons.ts`, `popup.css`.
 - `src/_locales/{en,tr}` — both carry every key (`locales.test.ts`); `uiLocale` sets dates and plurals. `src/icons/` — generated PNGs.
 - `brand/` — logo masters, palette, store text. `docs/` — `ARCHITECTURE`, `SECURITY` (numbered invariants),
   `COMPATIBILITY` (server quirks), `UPDATES` (release/self-update), `UPSTREAM_SYNC`, `LICENSING`, `PARITY_REPORT`,

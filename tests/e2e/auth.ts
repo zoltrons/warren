@@ -2,7 +2,7 @@
 // Runs alone with --only auth (run.ts), together with the groups it imports.
 import assert from "node:assert/strict";
 import { passwordToken, prelogin, refreshToken, revisionDate } from "../../src/transport/auth.ts";
-import { BASE, step, authHash, register, poll, freshTotp, enableTotp, sw, popupUrl, page, open, heading, fill, click, loginAs, expectUnlocked, logout } from "./harness.ts";
+import { BASE, step, authHash, register, poll, freshTotp, enableTotp, sw, popupUrl, page, openSettings, open, heading, fill, click, loginAs, expectUnlocked, logout } from "./harness.ts";
 
 export const pbkdf2 = await register("pbkdf2", [0, 600000, 0, 0]);
 export const argon = await register("argon2", [1, 3, 64, 4]);
@@ -61,7 +61,7 @@ await step("lock drops keys; wrong password rejected; unlock works", async () =>
 });
 
 await step("PIN: set in settings, unlocks the locked vault, wrong PIN refused, never stored in clear", async () => {
-  await page.getByRole("button", { name: "Settings" }).click();
+  await openSettings("Security");
   await page.getByLabel("Unlock with PIN").check();
   await page.getByLabel("PIN", { exact: true }).fill("4826");
   await click("Set PIN");
@@ -130,7 +130,7 @@ await step("auto-lock alarm locks the vault", async () => {
 });
 
 await step("timeout action 'log out' forgets the account; login Argon2id 3/64MiB/4", async () => {
-  await page.getByRole("button", { name: "Settings" }).click();
+  await openSettings("Security");
   await page.getByLabel("Timeout action").selectOption("logout");
   // Requests run in order: once this no-op answers, the select's setSettings has been stored.
   await page.evaluate(() => chrome.runtime.sendMessage({ type: "setSettings" }));
@@ -192,7 +192,7 @@ await step("remembered device skips the second step", async () => {
 });
 
 await step("limited sign-in storage forgets the device and keeps the next login session-only for 2FA", async () => {
-  await page.getByRole("button", { name: "Settings" }).click();
+  await openSettings("Security");
   await page.getByLabel("Limit sign-in storage").check();
   await poll("remembered devices removed", () => sw.evaluate(async () => {
     const { settings, rememberTokens } = await chrome.storage.local.get(["settings", "rememberTokens"]);
@@ -207,14 +207,14 @@ await step("limited sign-in storage forgets the device and keeps the next login 
   await click("Continue");
   await expectUnlocked();
   assert.deepEqual(await sw.evaluate(async () => (await chrome.storage.local.get("rememberTokens")).rememberTokens), {});
-  await page.getByRole("button", { name: "Settings" }).click();
+  await openSettings("Security");
   await page.getByLabel("Limit sign-in storage").uncheck();
   await poll("storage preference restored", () => sw.evaluate(async () => (await chrome.storage.local.get("settings")).settings?.limitSignInStorage === false));
   await open();
 });
 
 await step("manual fill preserves Never chosen after the settings screen opened", async () => {
-  await page.getByRole("button", { name: "Settings" }).click();
+  await openSettings("Autofill");
   await page.getByRole("button", { name: "Apply", exact: true }).waitFor();
   // Another window changes the default while the original view still shows Domain.
   await page.evaluate(() => chrome.runtime.sendMessage({ type: "setSettings", defaultUriMatch: 5 }));

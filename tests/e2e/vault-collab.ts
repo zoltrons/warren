@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { call } from "../../src/transport/http.ts";
-import { BASE, wasm, step, register, poll, apiSession, createOrgNote, createOrg, addOrgMember, page, fill, click, rows, back, unlockIfLocked, open, expectUnlocked } from "./harness.ts";
+import { BASE, wasm, step, register, poll, apiSession, createOrgNote, createOrg, addOrgMember, page, openSettings, fill, click, rows, back, unlockIfLocked, open, expectUnlocked } from "./harness.ts";
 import { vaultUser } from "./vault-fixture.ts";
 
 await step("organization item shows its organization and collection names", async () => {
@@ -43,7 +43,7 @@ await step("attachments: deleted after a second tap", async () => {
 });
 
 await step("export: master password re-checked, personal items as Bitwarden JSON", async () => {
-  await page.getByRole("button", { name: "Settings" }).click();
+  await openSettings("Vault");
   await page.getByRole("button", { name: /^Export vault/ }).click();
   await page.getByLabel("Master password").fill("wrong-password");
   await click("Export");
@@ -84,7 +84,7 @@ await step("import: Bitwarden JSON creates items and folders on the server", asy
 });
 
 await step("import: a KeePass XML export, converted in the popup", async () => {
-  await page.getByRole("button", { name: "Settings" }).click();
+  await openSettings("Vault");
   const xml = `<?xml version="1.0" encoding="utf-8"?><KeePassFile><Root><Group><Name>DB</Name><Group><Name>Keep group</Name><Entry>
     <String><Key>Title</Key><Value>Keep login</Value></String><String><Key>UserName</Key><Value>kp</Value></String>
     <String><Key>Password</Key><Value ProtectInMemory="True">kp-pw</Value></String><String><Key>URL</Key><Value>https://kp.example</Value></String>
@@ -102,7 +102,7 @@ await step("import: a KeePass XML export, converted in the popup", async () => {
 });
 
 await step("import: an archived item stays archived; a note the server refuses is named and nothing lands", async () => {
-  await page.getByRole("button", { name: "Settings" }).click();
+  await openSettings("Vault");
   const importJson = (items: unknown[]) => page.getByLabel("Import items").setInputFiles({ name: "x.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ encrypted: false, folders: [], items })) });
   await importJson([{ type: 2, name: "Archived import", secureNote: { type: 0 }, archivedDate: "2026-01-02T03:04:05.000Z" }]);
   await page.getByRole("status").filter({ hasText: "Imported 1 item(s)." }).waitFor();
@@ -122,7 +122,7 @@ await step("import: an archived item stays archived; a note the server refuses i
 });
 
 await step("export and import: CSV, and JSON protected by a file password", async () => {
-  await page.getByRole("button", { name: "Settings" }).click();
+  await openSettings("Vault");
   const exportAs = async (format: string, filePassword?: string) => {
     await page.getByRole("button", { name: /^Export vault/ }).click();
     await page.getByLabel("File format").selectOption(format);
@@ -331,7 +331,7 @@ await step("Send policies: an organization's rules reach the Send screen through
 
 await step("emergency access: as grantor, a contact is invited, confirmed by phrase, approved, and reads the vault", async () => {
   const grantee = await register("grantee", [0, 600000, 0, 0]);
-  await page.getByRole("button", { name: "Settings" }).click();
+  await openSettings("Account");
   await page.getByRole("button", { name: /^Emergency access/ }).click();
   await page.getByRole("button", { name: "Add an emergency contact" }).click();
   await page.getByLabel("Email", { exact: true }).fill(grantee.email);

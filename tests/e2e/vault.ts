@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { answerAuthRequest, authRequestStatus, createAuthRequest, passwordToken, pendingAuthRequests } from "../../src/transport/auth.ts";
 import { call } from "../../src/transport/http.ts";
 import { emailBreaches } from "../../src/transport/vault.ts";
-import { BASE, TOTP_KEY, wasm, lockWasm, step, authHash, poll, totpNow, apiSession, ctx, sw, readClipboard, page, open, fill, click, expectUnlocked, unlockIfLocked, logout, rows, back } from "./harness.ts";
+import { BASE, TOTP_KEY, wasm, lockWasm, step, authHash, poll, totpNow, apiSession, ctx, sw, readClipboard, page, openSettings, open, fill, click, expectUnlocked, unlockIfLocked, logout, rows, back } from "./harness.ts";
 import { vaultUser } from "./vault-fixture.ts";
 export { vaultUser };
 
@@ -53,7 +53,7 @@ await step("website icons are off by default, come from the server's icon servic
   const icon = () => rows().filter({ hasText: "GitHub" }).locator(".tile img");
   // Off by default: the hosts would reach the server in clear text.
   assert.equal(await icon().count(), 0);
-  await page.getByRole("button", { name: "Settings" }).click();
+  await openSettings("Appearance");
   await page.getByLabel("Show website icons").check();
   await page.getByRole("button", { name: "Vault", exact: true }).click();
   // Fetched once from the server's icon service (to check its tone), then shown from a blob URL.
@@ -62,12 +62,28 @@ await step("website icons are off by default, come from the server's icon servic
   const url = `${BASE}/icons/github.com/icon.png`;
   assert.ok(await page.evaluate((u) => performance.getEntriesByType("resource").some((e) => e.name === u), url), "icon not fetched from the server");
   assert.equal(await rows().filter({ hasText: "Wifi note" }).locator(".tile img").count(), 0);
-  await page.getByRole("button", { name: "Settings" }).click();
+  await openSettings("Appearance");
   await page.getByLabel("Show website icons").uncheck();
   await poll("icons setting saved", () => sw.evaluate(async () => (await chrome.storage.local.get("settings")).settings?.favicons === false));
   await page.getByRole("button", { name: "Vault", exact: true }).click();
   await rows().filter({ hasText: "GitHub" }).waitFor();
   assert.equal(await icon().count(), 0);
+});
+
+await step("settings: a list of pages, and a search finds rows from every page", async () => {
+  await page.getByRole("button", { name: "Settings" }).click();
+  const nav = page.locator(".settings-nav");
+  const phishing = page.getByText("Warn about phishing sites", { exact: true }); // a Security watchdog row
+  await nav.waitFor();
+  assert.equal(await phishing.isVisible(), false);
+  const search = page.getByRole("searchbox", { name: "Search settings" });
+  await search.fill("phishing");
+  await phishing.waitFor();
+  assert.equal(await nav.isVisible(), false);
+  await search.fill("");
+  await nav.waitFor();
+  assert.equal(await phishing.isVisible(), false);
+  await page.getByRole("button", { name: "Vault", exact: true }).click();
 });
 
 await step("item view: reveal password, TOTP matches, hidden field, copy schedules clearing", async () => {

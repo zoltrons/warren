@@ -46,6 +46,7 @@ function navButton(tab: Ui["tab"], label: string, ic: IconName) {
         if (tab === "settings") retryLoginPasskeys();
         ui.pinSetup = false;
         ui.settingsQuery = undefined;
+        ui.settingsPage = undefined;
         // The "On this site" matches depend on settings edited in another tab; refresh on return.
         if (tab === "vault") void refreshPageMatches().then(render, render);
         else render();
@@ -57,7 +58,7 @@ function navButton(tab: Ui["tab"], label: string, ic: IconName) {
 }
 
 function tabContent(s: Extract<State, { phase: "unlocked" }>): HTMLElement {
-  if (ui.tab === "settings") return emergencyOpen() ? emergencyScreen(vaultCtx) : settingsTab(s);
+  if (ui.tab === "settings") return emergencyOpen() ? emergencyScreen(vaultCtx) : settingsTab(s, vaultCtx);
   if (ui.tab === "generator") return generatorScreen(vaultCtx);
   if (ui.tab === "send") return sendScreen(vaultCtx);
   return vaultScreen(vaultCtx);
@@ -67,6 +68,7 @@ const subScreenOf: Record<Ui["tab"], () => boolean> = {
   vault: () => vaultRouteKey() !== "list",
   generator: generatorSubScreen,
   send: sendSubScreen,
+  // A settings page keeps the tab bar; Settings on it goes back to the list of pages.
   settings: emergencyOpen,
 };
 
@@ -125,6 +127,7 @@ const vaultCtx: Ctx = {
   goto: (tab, settingsQuery) => {
     ui.tab = tab;
     ui.settingsQuery = settingsQuery;
+    ui.settingsPage = undefined;
     render();
   },
   afterRender: (fn) => (swapPending ? afterSwap.push(fn) : fn()),
@@ -215,7 +218,14 @@ function screenKey(s: State): string {
   if (passkeyRequestId) return "passkey";
   if (s.loginRequests && ui.requestsOpen) return "loginRequest";
   if (ui.tab === "vault") return `vault:${vaultRouteKey()}`;
+  if (ui.tab === "settings") return settingsKey();
   return subScreenOf[ui.tab]() ? `${ui.tab}:sub` : ui.tab;
+}
+
+// Emergency access opens from the Account page, one level below it.
+function settingsKey(): string {
+  if (emergencyOpen()) return "settings:emergency";
+  return ui.settingsPage ? `settings:${ui.settingsPage}:sub` : "settings";
 }
 
 function buildView(s: State): Node {

@@ -397,8 +397,18 @@ export const unlockIfLocked = async () => {
     await expectUnlocked();
   }
 };
+/**
+ * Opens a settings page: Settings in the tab bar, then the row titled `name`. Each click waits for its screen's
+ * heading: a click during the screen transition lands on the old screen and is lost.
+ */
+export const openSettings = async (name: string, p: Page = page) => {
+  await p.getByRole("button", { name: "Settings" }).click();
+  await p.getByRole("heading", { name: "Settings", exact: true, level: 1 }).waitFor();
+  await p.locator(".settings-nav .title").getByText(name, { exact: true }).click();
+  await p.getByRole("heading", { name, exact: true, level: 1 }).waitFor();
+};
 export const logout = async () => {
-  await page.getByRole("button", { name: "Settings" }).click();
+  await openSettings("Account");
   await page.getByRole("button", { name: "Log out" }).click();
   await page.getByRole("button", { name: "Click again to log out" }).click();
   await page.getByRole("heading", { name: "Log in" }).waitFor();

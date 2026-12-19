@@ -9,6 +9,10 @@ test("screen motion: drill-down slides, tabs fade, locks and same-depth swaps ar
   assert.equal(navMotion("vault:folders", "vault:list"), "back");
   assert.equal(navMotion("vault:list", "settings"), "fade");
   assert.equal(navMotion("generator", "send"), "fade");
+  assert.equal(navMotion("settings", "settings:security:sub"), "forward");
+  assert.equal(navMotion("settings:security:sub", "settings:emergency"), "forward");
+  assert.equal(navMotion("settings:emergency", "settings:security:sub"), "back");
+  assert.equal(navMotion("settings:vault:sub", "settings"), "back");
   // A lock or a login screen never waits on a transition frame.
   assert.equal(navMotion("vault:item:1", "locked"), undefined);
   assert.equal(navMotion("locked", "vault:list"), undefined);
