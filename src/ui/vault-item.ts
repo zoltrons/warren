@@ -278,7 +278,7 @@ function detailsSection(ctx: Ctx, item: Json): Child[] {
   const collections = colIds.map((c) => st.list?.collections?.find((x) => x.id === c)).filter((c) => c !== undefined).map(collectionName).filter(Boolean);
   return section(
     t("details"),
-    org ? h("div", { class: "row" }, icon("shield"), h("div", { class: "body" }, h("span", { class: "label" }, t("organization")), h("span", { class: "value" }, org.name))) : null,
+    org ? h("div", { class: "row" }, icon("building"), h("div", { class: "body" }, h("span", { class: "label" }, t("organization")), h("span", { class: "value" }, org.name))) : null,
     collections.length ? h("div", { class: "row" }, icon("folder"), h("div", { class: "body" }, h("span", { class: "label" }, t("collections")), h("span", { class: "value" }, collections.join(", ")))) : null,
     // A click on the folder lists its items, as its chip in the list does.
     folder
@@ -290,7 +290,7 @@ function detailsSection(ctx: Ctx, item: Json): Child[] {
 
 function orgActionRow(ctx: Ctx, id: string, item: Json, editable: boolean): Child {
   if (!editable) return null;
-  if (!item.organizationId && writableOrgs().length) return actionRow("shield", t("moveToOrg"), () => open(ctx, { kind: "org", id }));
+  if (!item.organizationId && writableOrgs().length) return actionRow("building", t("moveToOrg"), () => open(ctx, { kind: "org", id }));
   if (item.organizationId && writableCollections(str(item.organizationId)).length) return actionRow("folder", t("editCollections"), () => open(ctx, { kind: "org", id }));
   return null;
 }
@@ -307,7 +307,7 @@ function itemFooterActions(ctx: Ctx, id: string, item: Json, flags: ReturnType<t
   }
   if (editable) {
     rows.push(
-      actionRow("copy", t("clone"), () => startEdit(ctx, { ...structuredClone(item), id: undefined, attachments: null, name: `${str(item.name)} ${t("copySuffix")}`, passwordHistory: null }, {}, true)),
+      actionRow("clone", t("clone"), () => startEdit(ctx, { ...structuredClone(item), id: undefined, attachments: null, name: `${str(item.name)} ${t("copySuffix")}`, passwordHistory: null }, {}, true)),
     );
   }
   rows.push(...trashActions(ctx, id, inTrash, summary));

@@ -56,11 +56,11 @@ function describe(ctx: Ctx, n: Notice): { ic: IconName; title: string; sub: stri
   switch (n.kind) {
     case "passkeyUpgraded": {
       const name = itemName(n.itemId);
-      return { ic: "key", title: t("noticePasskey", name ?? n.rpId), sub: n.rpId, ...(name ? { go: () => open(ctx, { kind: "item", id: n.itemId }) } : {}) };
+      return { ic: "fingerprint", title: t("noticePasskey", name ?? n.rpId), sub: n.rpId, ...(name ? { go: () => open(ctx, { kind: "item", id: n.itemId }) } : {}) };
     }
     case "passkeyStale": {
       const name = itemName(n.itemId);
-      return { ic: "key", title: t("noticePasskeyStale", n.rpId), sub: [name, t("noticePasskeyStaleSub")].filter(Boolean).join(" · "), ...(name ? { go: () => open(ctx, { kind: "item", id: n.itemId }) } : {}) };
+      return { ic: "fingerprint", title: t("noticePasskeyStale", n.rpId), sub: [name, t("noticePasskeyStaleSub")].filter(Boolean).join(" · "), ...(name ? { go: () => open(ctx, { kind: "item", id: n.itemId }) } : {}) };
     }
     case "offlineCopy": {
       const name = itemName(n.itemId);
@@ -252,9 +252,9 @@ function requestBanner(ctx: Ctx, requests: number): HTMLElement {
     void loadRequests(ctx);
   }
   const r = requestList?.[0];
-  if (!r) return banner(ctx, "requests", { ic: "fill", title: plural("noticeLoginRequests", requests), sub: "" }, { go: () => ctx.reviewRequests() });
+  if (!r) return banner(ctx, "requests", { ic: "phone", title: plural("noticeLoginRequests", requests), sub: "" }, { go: () => ctx.reviewRequests() });
   const meta = [r.ip, ago(r.createdAt), requests > 1 ? t("headsUpOneOf", String(requests)) : ""].filter(Boolean).join(" · ");
-  return banner(ctx, `request:${r.id}`, { ic: "fill", title: t("headsUpRequest", r.device), sub: meta }, {
+  return banner(ctx, `request:${r.id}`, { ic: "phone", title: t("headsUpRequest", r.device), sub: meta }, {
     say: `${t("headsUpLoginSub")}: ${r.fingerprint}`,
     body: [
       h("span", { class: "heads-hint" }, t("headsUpLoginSub")),

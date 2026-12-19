@@ -23,6 +23,10 @@ All notable changes to Warren. Versions match the `v*` release tags.
 ### Changed
 
 - Vault rows no longer show a clock mark for items with a one-time code; the copy-code action still appears on hover.
+- Clearer icons: organizations show a building instead of the security shield, restoring from the trash an undo
+  arrow instead of the sync arrows, large text a letter instead of the search glass, a driver's license an ID card
+  instead of a payment card, an address a map pin, cloning a copy-with-plus, and disabling a Send a ban sign.
+  Passkey notices use the passkey fingerprint, login requests a phone, and Import the same arrow everywhere.
 
 ## 0.1.6 — 2026-12-16
 

@@ -32,7 +32,7 @@ export function emptyState(ctx: Ctx, q: string): HTMLElement {
       : h(
           "div",
           { class: "row-actions" },
-          h("button", { type: "button", class: "btn text small", onclick: () => ctx.goto("settings", t("importVault")) }, icon("download"), t("importVault")),
+          h("button", { type: "button", class: "btn text small", onclick: () => ctx.goto("settings", t("importVault")) }, icon("upload"), t("importVault")),
           h("button", { type: "button", class: "btn filled small", onclick: () => void newItem(ctx) }, icon("plus"), t("newItem")),
         ),
   );

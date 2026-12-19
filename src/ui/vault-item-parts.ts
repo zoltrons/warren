@@ -117,7 +117,7 @@ export function fieldRow(ctx: Ctx, key: string, title: string, value: string, op
 export function moreButton(ctx: Ctx, value: string, extra: MenuItem[] = [], hideQr = false): HTMLElement {
   const items: MenuItem[] = [
     ...extra,
-    { label: t("largeType"), icon: "search", onClick: () => ((st.overlay = { kind: "large", text: value }), ctx.rerender()) },
+    { label: t("largeType"), icon: "largeText", onClick: () => ((st.overlay = { kind: "large", text: value }), ctx.rerender()) },
     ...(!hideQr && new TextEncoder().encode(value).length <= MAX_QR_BYTES
       ? [{ label: t("showQr"), icon: "qr" as const, onClick: () => ((st.overlay = { kind: "qr", text: value }), ctx.rerender()) }]
       : []),
@@ -279,7 +279,7 @@ export function trashActions(ctx: Ctx, id: string, inTrash: boolean, summary?: V
   const canRestore = summary.canRestore ?? !summary.readOnly;
   const confirm = st.confirmDelete > 0 && st.armed === "item";
   if (inTrash) return [
-    canRestore && actionRow("refresh", t("restore"), () => void vaultAction(ctx, { type: "restoreItem", id }, "restored")),
+    canRestore && actionRow("restore", t("restore"), () => void vaultAction(ctx, { type: "restoreItem", id }, "restored")),
     canDelete && actionRow("trash", t(confirm ? "confirmPurge" : "deleteForever"), () => twoTap(ctx, () => void vaultAction(ctx, { type: "purgeItem", id }, "deleted")), true),
   ];
   const undo = () => void vaultAction(ctx, { type: "restoreItem", id }, "restored", false);
@@ -408,7 +408,7 @@ export function identityActions(data: Json): Child {
     email ? extLinkRow("mail", t("sendEmail"), `mailto:${encodeURIComponent(email)}`) : null,
     phone ? extLinkRow("phone", t("callPhone"), `tel:${phone}`) : null,
     phone ? extLinkRow("phone", t("textPhone"), `sms:${phone}`) : null,
-    address ? extLinkRow("home", t("showOnMap"), `https://www.openstreetmap.org/search?query=${encodeURIComponent(address)}`) : null,
+    address ? extLinkRow("mapPin", t("showOnMap"), `https://www.openstreetmap.org/search?query=${encodeURIComponent(address)}`) : null,
   ].filter(Boolean);
   return rows.length ? h("div", { class: "group" }, ...rows) : null;
 }

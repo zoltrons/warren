@@ -384,7 +384,7 @@ function createView(ctx: Ctx, d: Draft): HTMLElement {
     sendField("send-max", t("maxAccessOptional"), input("maxAccess", { type: "number", min: 1, inputMode: "numeric" })),
     removePasswordRow(ctx, d),
     toggleRow("eyeOff", t("hideEmail"), d.hideEmail, (on) => (d.hideEmail = on)),
-    !isNew && toggleRow("lock", t("disableSend"), d.disabled, (on) => (d.disabled = on)),
+    !isNew && toggleRow("disable", t("disableSend"), d.disabled, (on) => (d.disabled = on)),
     errorBox(),
     sd.busy ? progress() : null,
     h("button", { type: "submit", class: "btn filled wide", disabled: sd.busy }, t(isNew ? "createSendCopyLink" : "save")),
