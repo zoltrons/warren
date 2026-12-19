@@ -302,11 +302,9 @@ export function bindRowEvents(container: HTMLElement, ctx: Ctx): void {
   });
 }
 
-/** The status marks after a row's name (code, weak or reused, expired card, favorite), the same in every list section. */
+/** The status marks after a row's name (weak or reused, expired card, favorite), the same in every list section. */
 export function rowMarks(i: VaultItem): Child[] {
   return [
-    // Shown at rest even in icon mode (CSS swaps non-warning marks out when quick actions expand on hover/focus).
-    i.hasTotp ? h("span", { class: "meta" }, icon("timer", t("oneTimeCode"))) : null,
     i.reused || i.weak ? h("span", { class: "meta warn" }, icon("error", t(i.reused ? "filterReused" : "filterWeak"))) : null,
     i.expired ? h("span", { class: "meta warn" }, icon("calendar", t("expired"))) : null,
     i.favorite ? h("span", { class: "meta fav" }, icon("star", t("favorite"))) : null,
@@ -318,7 +316,7 @@ export function rowLabel(i: VaultItem, name: string): string {
   let warn = "";
   if (i.reused) warn = t("filterReused");
   else if (i.weak) warn = t("filterWeak");
-  const marks = [i.sub, i.hasTotp ? t("oneTimeCode") : "", warn, i.expired ? t("expired") : "", i.favorite ? t("favorite") : ""];
+  const marks = [i.sub, warn, i.expired ? t("expired") : "", i.favorite ? t("favorite") : ""];
   return [t("showItem", name), ...marks.filter(Boolean)].join(", ");
 }
 

@@ -704,7 +704,7 @@ a.row { text-decoration: none; color: var(--on-surface); }
    row gap. Still focusable: tabbing to one opens the row up. */
 @media (hover: hover) {
   .row:not(:hover, :focus-within) > .quick-action { width: 0; opacity: 0; overflow: hidden; }
-  /* The open actions take the place of the code and favorite marks; a weak or reused warning stays. */
+  /* The open actions take the place of the favorite mark; a weak or reused warning stays. */
   .row:is(:hover, :focus-within):has(> .quick-action:not(:disabled)) .meta:not(.warn) { display: none; }
   /* Send rows: keep copy and delete gently visible at rest so the affordance is clear, full strength on hover/focus. */
   .row:not(:hover, :focus-within) > .hover-actions:not(:has(.danger)) { opacity: 0.65; }

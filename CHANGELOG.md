@@ -20,6 +20,10 @@ All notable changes to Warren. Versions match the `v*` release tags.
   become c g i o s u, so sites and keyboards that take only plain letters take every passphrase. The bits shown
   count the list after that; a list it leaves under 100 words gives an error instead of falling back to English.
 
+### Changed
+
+- Vault rows no longer show a clock mark for items with a one-time code; the copy-code action still appears on hover.
+
 ## 0.1.6 — 2026-12-16
 
 ### Security
