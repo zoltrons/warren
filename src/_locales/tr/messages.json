@@ -1946,7 +1946,7 @@
     "message": "Sözcük listesi"
   },
   "wordlistCustom": {
-    "message": "Özel liste ($P1$ sözcük)",
+    "message": "Özel ($P1$ sözcük)",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -1954,10 +1954,7 @@
     }
   },
   "wordlistDefault": {
-    "message": "EFF uzun listesi"
-  },
-  "wordlistReset": {
-    "message": "Varsayılan listeyi kullan"
+    "message": "İngilizce (EFF)"
   },
   "wordlistImport": {
     "message": "İçe aktar"
@@ -3368,5 +3365,39 @@
         "content": "$2"
       }
     }
+  },
+  "bitsCount": {
+    "message": "$P1$ bit",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "bitsWhat": {
+    "message": "Bit ne demek"
+  },
+  "bitsInfo": {
+    "message": "Değerin görünüşüne göre değil, üretildiği ayarlara göre sayılır: ayarları bilen bir saldırgan 2^$P1$ tahmine kadar deneme yapmak zorundadır ve her bit bu sayıyı ikiye katlar. 40 bitin altı zayıftır; 60 bitten itibaren sızan bir site veritabanından onu kırmak tek bir ekran kartıyla yıllar sürer; 80 ve üstü çok güçlüdür. Parola öbeğinde her sözcük listesinin bitini ekler: yerleşik listede yaklaşık 13, 100 sözcüklük bir listede 7'den az; bu yüzden kısa bir liste daha çok sözcük ister.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "wordlistTurkish": {
+    "message": "Türkçe (BIP-39)"
+  },
+  "wordlistSourceNote": {
+    "message": "Seçtiğinde GitHub'dan indirilir ve sabit bir parmak iziyle doğrulanır. Parola öbekleri yine bu cihazda üretilir."
+  },
+  "wordlistDownloading": {
+    "message": "Liste indiriliyor…"
+  },
+  "wordlistDownloadFailed": {
+    "message": "Liste indirilemedi ya da beklenen dosya değildi. Daha sonra yeniden dene."
+  },
+  "plainLetters": {
+    "message": "a–z dışındaki harflerden kaçın"
   }
 }

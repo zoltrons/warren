@@ -1,5 +1,15 @@
 # Security verification
 
+## 2026-12-19 generator strength
+
+- `shared/gen-bits.test.ts` checks the generator's bit count against a brute-force count over every class split
+  (121.1 bits for the default 20-character password, 94.6 for the 16-character suggestion), and passphrase bits
+  for the built-in and a custom list. Before this change the strength meter rated a 5-word passphrase from a
+  100-word list (about 39 bits) "Very strong" (172 bits by pattern guess).
+- `shared/wordlists.test.ts` checks that a suggested list is refused unless its SHA-256 is the pinned one, and the
+  "Avoid letters outside a–z" fold (accents off, ı → i, other words dropped, folded twins once). The pinned Turkish
+  list folds to 2,048 distinct words (checked once by hand against the downloaded file), so it keeps 11 bits a word.
+
 ## 2026-12-13 collection and Send access
 
 - The lock reply test in `background/vault-race.test.ts` covers Send saves and deletes. Their replies contain

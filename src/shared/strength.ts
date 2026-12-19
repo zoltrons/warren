@@ -88,8 +88,10 @@ function cheapestSplit(pw: string, byEnd: Match[][], pool: number): number {
 }
 
 /** Strength 0..3 (weak, fair, strong, very strong) from `guessBits`: under 2^40, 2^60, 2^80 guesses. */
-export function passwordLevel(pw: string, userInputs: readonly string[] = []): 0 | 1 | 2 | 3 {
-  const bits = guessBits(pw, userInputs);
+export const passwordLevel = (pw: string, userInputs: readonly string[] = []): 0 | 1 | 2 | 3 => levelForBits(guessBits(pw, userInputs));
+
+/** Strength 0..3 from a guess count in bits, measured (`guessBits`) or known from the generator (`generatorBits`). */
+export function levelForBits(bits: number): 0 | 1 | 2 | 3 {
   if (bits < 40) return 0;
   if (bits < 60) return 1;
   if (bits < 80) return 2;

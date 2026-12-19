@@ -533,6 +533,11 @@ short on purpose. Either way the reason is given here or in Known gaps.
   selected service cannot send one service's token to another, and they are removed on logout. A self-hosted base URL must be https, or
   plain http on loopback; unlike the official client there is no "trust this unsafe URL" override, so a
   LAN forwarding service over http is refused.
+- **A suggested passphrase list is downloaded from GitHub, on an explicit pick only.** Choosing one in the
+  generator fetches it from a pinned commit on raw.githubusercontent.com (no cookies, no referrer, no redirects,
+  256 KiB at most) and keeps it only if its SHA-256 matches the one in `src/shared/wordlists.ts`; GitHub sees the
+  request and the user's IP, nothing else. The list is then stored like an imported one (encrypted, never sent
+  anywhere), and passphrases are made from it in the crypto worker.
 - **The list carries two derived flags, not secrets.** `reused` (how many items share a password) and
   `weak` are computed in the worker (`listVault`) and shipped on list entries so the popup can filter
   by them without ever receiving a password. They are not part of what the inline menu / save bar get.

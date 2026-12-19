@@ -4,6 +4,7 @@ import type { Folder, KdfParams, SendItem } from "../shared/messages.ts";
 import type { SendList } from "../shared/send-access.ts";
 import { csvToExport, itemsToCsv } from "../shared/csv.ts";
 import { emailAt } from "../shared/url.ts";
+import { customList } from "../shared/wordlists.ts";
 import { asObject as o, asString as s, ci } from "../shared/validate.ts";
 import { byName, getAnyCipher, type Json, jsonList, normalizeObj, parseJsonObj, store } from "./store-state.ts";
 import { encryptName, summary } from "./vault.ts";
@@ -58,8 +59,8 @@ function generateUsername(opts: Json): string {
 
 export function generate(opts: Json): string {
   if (opts.type === "pin") return randomChars(Math.min(Math.max(Number(opts.length) || 4, 3), 12), true);
-  if (opts.type === "passphrase" && Array.isArray(opts.wordlist) && opts.wordlist.length >= 100)
-    return customPassphrase(opts, opts.wordlist.filter((w): w is string => typeof w === "string" && Boolean(w)));
+  const list = opts.type === "passphrase" ? customList(opts) : undefined;
+  if (list) return customPassphrase(opts, list);
   return opts.type === "username" ? generateUsername(opts) : gen(opts);
 }
 

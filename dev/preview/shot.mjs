@@ -85,6 +85,16 @@ const scenes = {
     await page.getByRole("searchbox").waitFor();
     await page.getByRole("navigation").getByRole("button", { name: "Generator" }).click();
   },
+  generatorBits: async (page) => {
+    await page.getByRole("searchbox").waitFor();
+    await page.getByRole("navigation").getByRole("button", { name: "Generator" }).click();
+    await page.getByRole("button", { name: "What the bits mean" }).click();
+  },
+  passphraseList: async (page) => {
+    await page.getByRole("searchbox").waitFor();
+    await page.getByRole("navigation").getByRole("button", { name: "Generator" }).click();
+    await page.getByRole("combobox", { name: "Wordlist" }).scrollIntoViewIfNeeded();
+  },
   pickUsername: async (page) => {
     await page.getByRole("searchbox").waitFor();
     await page.getByRole("listitem").filter({ hasText: "GitHub" }).first().locator(".row-main").click();

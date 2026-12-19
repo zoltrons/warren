@@ -136,6 +136,7 @@ const STRENGTH_KEYS = ["strengthWeak", "strengthFair", "strengthStrong", "streng
 
 /** `inputs`: the item's own name and username, which make a password built on them guessable. */
 export function strength(pw: string, inputs: readonly string[] = []): { label: string; level: number } {
-  const level = passwordLevel(pw, inputs);
-  return { level, label: t(STRENGTH_KEYS[level]) };
+  return strengthOfLevel(passwordLevel(pw, inputs));
 }
+
+export const strengthOfLevel = (level: 0 | 1 | 2 | 3): { label: string; level: number } => ({ level, label: t(STRENGTH_KEYS[level]) });

@@ -189,7 +189,7 @@ function respond(req: Request): Response<unknown> {
     case "totp":
       return { ok: true, data: { code: "123456", next: "482913", period: 30, remaining: 8 } };
     case "generate":
-      return { ok: true, data: "k7#Vm2qT!pR9zLd4Xw8b" };
+      return { ok: true, data: scene === "passphraseList" ? { value: "Kirpi-Abakus-Defne4-Gemi-Tohum-Yayla", bits: 69.3 } : { value: "k7#Vm2qT!pR9zLd4Xw8b", bits: 120 } };
     case "aliasSettings":
       return {
         ok: true,
@@ -201,7 +201,8 @@ function respond(req: Request): Response<unknown> {
     case "generatorPrefs":
     case "setGeneratorPrefs":
     case "setWordlist":
-      return { ok: true, data: { options: {}, email: "", domain: "", wordlist: 0 } };
+      // passphraseList: the Turkish suggested list picked, as the generator shows it.
+      return { ok: true, data: scene === "passphraseList" ? { options: { type: "passphrase", numWords: 6, wordlistSource: "tr-bip39" }, email: "", domain: "", wordlist: 2048 } : { options: {}, email: "", domain: "", wordlist: 0 } };
     case "generatorHistory":
       return { ok: true, data: [{ date: Date.now() - 60_000, value: "k7#Vm2qT!pR9zLd4Xw8b" }] };
     case "sendList":

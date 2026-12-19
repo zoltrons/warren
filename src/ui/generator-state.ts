@@ -1,10 +1,12 @@
 // Generator state, persistence, worker generation, alias settings, decode animation and history screen.
 import { ALIAS_VENDORS, type AliasField, type AliasSettings, type AliasVendor, defaultAliasSettings, missingAliasFields } from "../shared/alias.ts";
 import type { HistoryEntry } from "../shared/messages.ts";
+import { downloadList, MIN_LIST_SIZE, SUGGESTED_LISTS } from "../shared/wordlists.ts";
 import { type Child, errMsg, h, isRecord, motionOff, plural, send, t, when } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { type FakeIdentity, fakeIdentity, type IdentityData } from "./identity-gen.ts";
-import { strength } from "./vault-schema.ts";
+import { levelForBits } from "../shared/strength.ts";
+import { strength, strengthOfLevel } from "./vault-schema.ts";
 import { charKind, colorize, copyButton, copyOnClick, type Ctx, iconButton, str, topBar } from "./vault-shared.ts";
 
 export type Json = Record<string, unknown>;
@@ -12,7 +14,7 @@ export type Json = Record<string, unknown>;
 export const GEN_DEFAULTS: Json = {
   type: "password", length: 20, lowercase: true, uppercase: true, numbers: true, special: true, avoidAmbiguous: false,
   minLowercase: 1, minUppercase: 1, minNumber: 2, minSpecial: 2,
-  numWords: 5, wordSeparator: "-", capitalize: true, includeNumber: true, pinLength: 4,
+  numWords: 5, wordSeparator: "-", capitalize: true, includeNumber: true, plainLetters: false, wordlistSource: "", pinLength: 4,
   usernameType: "word", email: "", domain: "", aliasVendor: "simplelogin", identityMinAge: 18, identityMaxAge: 65, identityCountry: "",
 };
 
@@ -118,14 +120,16 @@ export async function loadPrefs(ctx: Ctx) {
   void regenerate(ctx);
 }
 
+type Generated = { value: string; bits: number | undefined };
+
 /** One word per line; empty lines and lines starting with # ; - / are comments. */
 function parseWordlist(text: string): string[] {
-  const words = new Set<string>();
+  const words = new Map<string, string>(); // case-blind, as the service worker counts them
   for (const line of text.split(/\r?\n/)) {
     const w = line.trim();
-    if (w && w.length <= 24 && !/^[#;\-/]/.test(w)) words.add(w);
+    if (w && w.length <= 24 && !/^[#;\-/]/.test(w)) words.set(w.toLowerCase(), w);
   }
-  return [...words].slice(0, 100_000);
+  return [...words.values()].slice(0, 100_000);
 }
 
 /** What the worker gets; the service worker adds the custom word list for a passphrase. */
@@ -141,6 +145,10 @@ interface GeneratorState {
   prefs: "loading" | "loaded" | undefined;
   wordlist: number;
   generated: string;
+  /** What the service worker counted for `generated` from the options it used (shared/gen-bits.ts). */
+  bits: number | undefined;
+  bitsInfo: boolean;
+  wordlistBusy: boolean;
   identity: FakeIdentity | undefined;
   identityCountries: [string, string][];
   alias: AliasSettings | undefined;
@@ -159,6 +167,9 @@ const freshGen = (): GeneratorState => ({
   prefs: undefined,
   wordlist: 0,
   generated: "",
+  bits: undefined,
+  bitsInfo: false,
+  wordlistBusy: false,
   identity: undefined,
   identityCountries: [],
   alias: undefined,
@@ -228,15 +239,15 @@ export async function regenerate(ctx: Ctx) {
     return ctx.rerender();
   }
   if (genType() === "identity") return regenerateIdentity(ctx);
-  const r = await send<string>({ type: "generate", options: genOptions() });
-  Object.assign(gst, { generated: r.ok ? r.data : "", error: r.ok ? undefined : r.error, suggestions: [] });
+  const r = await send<Generated>({ type: "generate", options: genOptions() });
+  Object.assign(gst, { generated: r.ok ? r.data.value : "", bits: r.ok ? r.data.bits : undefined, error: r.ok ? undefined : r.error, suggestions: [] });
   ctx.rerender();
   if (!r.ok || genType() !== "password") return;
   // Three ready-made variants next to the configured one: a short site-friendly one and two long ones.
   const variants = [{ length: 16, special: false }, { length: 24 }, { length: 32 }];
-  const all = await Promise.all(variants.map((v) => send<string>({ type: "generate", options: { ...genOptions(), ...v } })));
+  const all = await Promise.all(variants.map((v) => send<Generated>({ type: "generate", options: { ...genOptions(), ...v } })));
   if (genType() !== "password") return;
-  gst.suggestions = all.flatMap((x) => (x.ok ? [x.data] : []));
+  gst.suggestions = all.flatMap((x) => (x.ok ? [x.data.value] : []));
   ctx.rerender();
 }
 
@@ -304,15 +315,34 @@ export async function loadAlias(ctx: Ctx, vendor: AliasVendor) {
   ctx.rerender();
 }
 
-export async function importWordlist(ctx: Ctx, file: File | undefined) {
-  if (!file) return;
-  const words = parseWordlist(await file.slice(0, 2 * 1024 * 1024).text());
-  if (words.length < 100) return ((gst.error = t("wordlistTooShort")), ctx.rerender());
-  const r = await send<GeneratorPrefs>({ type: "setWordlist", text: words.join("\n") });
+/** Stores a list ("" for the built-in one) and remembers where it came from, for the list picker. */
+async function saveWordlist(ctx: Ctx, text: string, source: string) {
+  const r = await send<GeneratorPrefs>({ type: "setWordlist", text });
   if (!r.ok) return ((gst.error = r.error), ctx.rerender());
   gst.wordlist = r.data.wordlist;
   gst.error = undefined;
-  void regenerate(ctx);
+  makeSetter(ctx)("wordlistSource", source); // saves the options and regenerates
+}
+
+export async function importWordlist(ctx: Ctx, file: File | undefined) {
+  if (!file) return;
+  const words = parseWordlist(await file.slice(0, 2 * 1024 * 1024).text());
+  if (words.length < MIN_LIST_SIZE) return ((gst.error = t("wordlistTooShort")), ctx.rerender());
+  await saveWordlist(ctx, words.join("\n"), "file");
+}
+
+/** The picker: "" is the built-in list, else a suggested list's id, downloaded now (shared/wordlists.ts). */
+export async function pickWordlist(ctx: Ctx, id: string) {
+  const list = SUGGESTED_LISTS.find((l) => l.id === id);
+  if (!list) return saveWordlist(ctx, "", "");
+  gst.wordlistBusy = true;
+  ctx.rerender();
+  const text = await downloadList(list).catch(() => undefined);
+  gst.wordlistBusy = false;
+  if (text === undefined) return ((gst.error = t("wordlistDownloadFailed")), ctx.rerender());
+  // Off by default (a list imported before it keeps working); a suggested list turns it on, saved with the source.
+  gst.gen.plainLetters = true;
+  await saveWordlist(ctx, parseWordlist(text).join("\n"), id);
 }
 
 export async function openHistory(ctx: Ctx) {
@@ -410,13 +440,15 @@ export function decode(out: HTMLElement, value: string) {
  * The value's one quiet line: its strength, how long it is, and its digits and symbols in the inks they are drawn
  * in, so the line is also the key to the colors above it.
  */
-export function metaLine(value: string): Child[] {
+export function metaLine(value: string, bits: number | undefined): Child[] {
   const chars = Array.from(value);
   const digits = chars.filter((c) => charKind(c) === "d").length;
   const symbols = chars.filter((c) => charKind(c) === "s").length;
-  const s = strength(value);
+  // The generator's own count when there is one: a pattern guess rates a passphrase by its letters, far too high.
+  const s = bits === undefined ? strength(value) : strengthOfLevel(levelForBits(bits));
   const parts: Child[] = [
     h("span", { class: "strength", "data-level": String(s.level) }, s.label),
+    bits === undefined ? null : t("bitsCount", String(Math.floor(bits))),
     plural("charCount", chars.length),
     digits ? h("span", { class: "d" }, plural("digitCount", digits)) : null,
     symbols ? h("span", { class: "s" }, plural("symbolCount", symbols)) : null,

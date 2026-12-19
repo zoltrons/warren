@@ -2,6 +2,24 @@
 
 All notable changes to Warren. Versions match the `v*` release tags.
 
+## 0.1.7 — Unreleased
+
+### Security
+
+- The generator rates a value by the settings it was made with, not by how it looks, and shows that as bits next to
+  the strength, with an info button explaining what they mean. Before, a 5-word passphrase from a 100-word custom
+  list (about 39 bits) showed as "Very strong"; it now shows as weak. Words of a custom list that differ only in
+  case count once.
+
+### Added
+
+- Suggested passphrase lists: next to the built-in English list, the generator offers a Turkish one (BIP-39, 2,048
+  words, 11 bits a word). It is downloaded from GitHub when you pick it and kept only if it is exactly the expected
+  file.
+- "Avoid letters outside a–z" for custom passphrase lists (turned on when you pick the Turkish list): ç ğ ı ö ş ü
+  become c g i o s u, so sites and keyboards that take only plain letters take every passphrase. The bits shown
+  count the list after that; a list it leaves under 100 words gives an error instead of falling back to English.
+
 ## 0.1.6 — 2026-12-16
 
 ### Security

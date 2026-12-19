@@ -1,5 +1,6 @@
 // Service worker entry. Stateless: listeners register synchronously at top level; handlers read state from chrome.storage.
 import { KDF_ARGON2ID } from "../shared/constants.ts";
+import { generatorBits } from "../shared/gen-bits.ts";
 import { manualFillSettings } from "../shared/settings.ts";
 import {
   PASSKEY_PORT, type PageRequest, parseFrameRequest, parsePageRequest, parseRequest,
@@ -225,7 +226,11 @@ const routes: { [K in Request["type"]]: (req: Extract<Request, { type: K }>) => 
   importVault: withUnlocked((r) => importVault(r.text, r.password)),
   saveFolder: withUnlocked((r) => saveFolder(r.name, r.id)),
   deleteFolder: withUnlocked((r) => deleteFolder(r.id)),
-  generate: withUnlocked(async (r) => coreCall({ op: "generate", options: await withWordlist(await applyOrgGenPolicy(r.options)) })),
+  // Bits from the options the worker really used: after the organization policy, with the custom list's size.
+  generate: withUnlocked(async (r) => {
+    const options = await withWordlist(await applyOrgGenPolicy(r.options));
+    return { value: await coreCall<string>({ op: "generate", options }), bits: generatorBits(options) };
+  }),
   aliasSettings: withUnlocked((r) => getAliasSettings(r.vendor)),
   setAliasSettings: withUnlocked((r) => saveAliasSettings(r.settings)),
   generateAlias: withUnlocked((r) => generateAlias(r.vendor)),

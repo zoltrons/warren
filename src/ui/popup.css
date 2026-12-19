@@ -1282,6 +1282,9 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .generated-meta .s { color: var(--symbol); }
 .generated-meta svg.i { width: 14px; height: 14px; }
 .generated-meta.done { color: var(--success); }
+/* The bits' info button keeps the line's height: 24px is still a full touch target. */
+.generated-meta .icon-btn { width: 24px; height: 24px; margin: -4px 0; }
+.bits-info { text-align: start; margin-top: 8px; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
 .row.stack { align-items: stretch; gap: 8px; }
 .row.stack > input:is([type], :not([type])) { flex: none; height: 36px; padding: 0 12px; border-radius: var(--corner-small); background: transparent; border-color: var(--outline); }

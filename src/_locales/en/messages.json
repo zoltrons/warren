@@ -1946,7 +1946,7 @@
     "message": "Wordlist"
   },
   "wordlistCustom": {
-    "message": "Custom list ($P1$ words)",
+    "message": "Custom ($P1$ words)",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -1954,10 +1954,7 @@
     }
   },
   "wordlistDefault": {
-    "message": "EFF long list"
-  },
-  "wordlistReset": {
-    "message": "Use the default list"
+    "message": "English (EFF)"
   },
   "wordlistImport": {
     "message": "Import"
@@ -3369,5 +3366,39 @@
         "content": "$2"
       }
     }
+  },
+  "bitsCount": {
+    "message": "$P1$ bits",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "bitsWhat": {
+    "message": "What the bits mean"
+  },
+  "bitsInfo": {
+    "message": "Counted from the settings this value was made with, not from how it looks: an attacker who knows the settings needs up to 2^$P1$ guesses, and each bit doubles that. Under 40 bits is weak; from 60 one graphics card needs years to crack it from a leaked site database; 80 and up is very strong. Each passphrase word adds the bits of its list: about 13 from the built-in list, under 7 from a 100-word list, so a short list needs more words.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "wordlistTurkish": {
+    "message": "Turkish (BIP-39)"
+  },
+  "wordlistSourceNote": {
+    "message": "Downloaded from GitHub when you pick it and checked against a fixed fingerprint. Passphrases are still made on this device."
+  },
+  "wordlistDownloading": {
+    "message": "Downloading the list…"
+  },
+  "wordlistDownloadFailed": {
+    "message": "The list could not be downloaded, or it was not the expected file. Try again later."
+  },
+  "plainLetters": {
+    "message": "Avoid letters outside a–z"
   }
 }

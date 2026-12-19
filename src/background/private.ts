@@ -1,6 +1,7 @@
 // Device data that tells what the user does: sites they never save on, which items they fill and open, and the
 // generator's address. It is stored like the vault, encrypted with the user key (one EncString in
 // storage.local "private"), so only an unlocked vault can read it. Every read and write needs the vault unlocked.
+import { MIN_LIST_SIZE as MIN_WORDS } from "../shared/wordlists.ts";
 import { asObject, asString } from "../shared/validate.ts";
 import { lockEpoch, onLock } from "./lock.ts";
 import { getLocal, removeLocal, setLocal, updateSettings } from "./store.ts";
@@ -229,7 +230,6 @@ export async function isBlocked(url: string, unlocked: boolean): Promise<boolean
 
 // ---------- generator ----------
 
-const MIN_WORDS = 100;
 const MAX_WORDS = 100_000;
 
 export const generatorPrefs = async (): Promise<GeneratorPrefs> => (await readPrivate()).generator;
@@ -243,9 +243,12 @@ export async function setGeneratorPrefs(change: { options?: Record<string, unkno
   return updated.generator;
 }
 
+/** One word per spelling whatever its case: "Elma" and "elma" capitalize to the same word, so they count once. */
+const distinctWords = (words: string[]): string[] => [...new Map(words.map((w) => [w.toLowerCase(), w] as const)).values()];
+
 /** Saves (or with "" removes) the custom passphrase list: one word per line, already cleaned by the popup. */
 export async function setWordlist(text: string): Promise<GeneratorPrefs> {
-  const words = [...new Set(text.split("\n").map((w) => w.trim()).filter((w) => w && w.length <= 24))].slice(0, MAX_WORDS);
+  const words = distinctWords(text.split("\n").map((w) => w.trim()).filter((w) => w && w.length <= 24)).slice(0, MAX_WORDS);
   if (words.length && words.length < MIN_WORDS) throw new Error(`a word list needs at least ${MIN_WORDS} words`);
   if (words.length) {
     const [enc] = await seal([words.join("\n")], BLOCK.wordlist);
@@ -261,7 +264,7 @@ export async function withWordlist(o: Record<string, unknown>): Promise<Record<s
   const enc = await getLocal("wordlist");
   if (!enc) return o;
   const [text] = await unseal([enc]);
-  const words = (text ?? "").split("\n").filter(Boolean);
+  const words = distinctWords((text ?? "").split("\n").filter(Boolean)); // a list saved before case-blind dedupe
   return words.length >= MIN_WORDS ? { ...o, wordlist: words } : o;
 }
 

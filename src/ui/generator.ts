@@ -1,9 +1,10 @@
 // Generator tab UI: password / passphrase / PIN / username / identity / forwarded email alias controls.
 import { ALIAS_INFO, ALIAS_VENDORS, type AliasField, type AliasSettings, type AliasVendor } from "../shared/alias.ts";
+import { SUGGESTED_LISTS } from "../shared/wordlists.ts";
 import { checkedOf, type Child, detailsOpen, firstFile, h, inputVal, plural, type Props, send, switchOf, t, withChevron, withReveal } from "./dom.ts";
 import {
   aliasFieldPatch, aliasReadyFor, currentAliasVendor, decode, ensureGeneratorLoaded, generateAliasNow,
-  genErrorBox, gst, historyScreen, importWordlist, isAliasVendor, makeSetter, metaLine, openHistory,
+  genErrorBox, gst, historyScreen, importWordlist, isAliasVendor, makeSetter, metaLine, openHistory, pickWordlist,
   previewLength, regenerate, SEPARATORS, type GeneratorPick, type SetOpt,
 } from "./generator-state.ts";
 import { icon } from "./icons.ts";
@@ -134,13 +135,6 @@ function passphraseOptions(ctx: Ctx, set: SetOpt): HTMLElement {
       ),
     ),
   );
-  const resetWordlist = () => {
-    void send({ type: "setWordlist", text: "" }).then((r) => {
-      if (r.ok) gst.wordlist = 0;
-      else gst.error = r.error;
-      void regenerate(ctx);
-    });
-  };
   return h(
     "div",
     { class: "group" },
@@ -149,14 +143,33 @@ function passphraseOptions(ctx: Ctx, set: SetOpt): HTMLElement {
     sepCustom ? textOpt(set, "wordSeparator", t("separatorCustom"), { type: "text", class: "small-input", maxLength: 3, "data-autofocus": "1" }) : null,
     toggleOpt(set, "capitalize", t("capitalize")),
     toggleOpt(set, "includeNumber", t("includeNumber")),
+    ...wordlistRows(ctx, custom),
+    custom ? toggleOpt(set, "plainLetters", t("plainLetters"), "ç ğ ı ö ş ü → c g i o s u") : null,
+  );
+}
+
+/** The list picker (built-in, a suggested list downloaded on pick, or the imported file) and the import button. */
+function wordlistRows(ctx: Ctx, custom: boolean): HTMLElement[] {
+  const source = custom ? str(gst.gen.wordlistSource) || "file" : "";
+  const suggested = SUGGESTED_LISTS.some((l) => l.id === source);
+  let note = t(suggested ? "wordlistSourceNote" : "wordlistTooShort");
+  if (gst.wordlistBusy) note = t("wordlistDownloading");
+  const picker = h(
+    "select",
+    { "aria-label": t("wordlist"), disabled: gst.wordlistBusy, onchange: (e: Event) => void pickWordlist(ctx, inputVal(e)) },
+    h("option", { value: "", selected: source === "" }, t("wordlistDefault")),
+    ...SUGGESTED_LISTS.map((l) => h("option", { value: l.id, selected: source === l.id }, t(l.label))),
+    source === "file" ? h("option", { value: "file", selected: true, disabled: true }, t("wordlistCustom", String(gst.wordlist))) : null,
+  );
+  return [
+    h("div", { class: "row" }, h("div", { class: "body" }, h("span", { class: "title" }, t("wordlist"))), withChevron(picker)),
     h(
       "div",
       { class: "row" },
-      h("div", { class: "body" }, h("span", { class: "title" }, t("wordlist")), h("span", { class: "sub" }, custom ? t("wordlistCustom", String(gst.wordlist)) : t("wordlistDefault"))),
-      custom ? iconButton("close", t("wordlistReset"), resetWordlist) : null,
-      h("label", { class: "btn text small" }, t("wordlistImport"), h("input", { type: "file", class: "sr-only", accept: ".txt,.wordlist,text/plain", onchange: (e: Event) => void importWordlist(ctx, firstFile(e)) })),
+      h("div", { class: "body" }, h("span", { class: "sub wrap" }, note)),
+      h("label", { class: "btn text small" }, t("wordlistImport"), h("input", { type: "file", class: "sr-only", accept: ".txt,.wordlist,text/plain", disabled: gst.wordlistBusy, onchange: (e: Event) => void importWordlist(ctx, firstFile(e)) })),
     ),
-  );
+  ];
 }
 
 function identityOptions(ctx: Ctx, set: SetOpt): HTMLElement {
@@ -267,16 +280,21 @@ function optionsPanel(ctx: Ctx, set: SetOpt, aliasVendor: AliasVendor, onLengthP
   }
 }
 
-function generatedMeta(copied: boolean): Child {
+function generatedMeta(ctx: Ctx, copied: boolean): Child {
   if (!gst.generated) return null;
   const plain = copied || gst.gen.type === "username" || gst.gen.type === "alias" || gst.gen.type === "identity";
   return h(
     "div",
     { class: `generated-meta${copied ? " done" : ""}`, "aria-live": "polite" },
     copied ? icon("check") : null,
-    plain ? h("span", {}, t(copied ? "copiedOnly" : "clickToCopy")) : h("span", {}, ...metaLine(gst.generated)),
+    plain ? h("span", {}, t(copied ? "copiedOnly" : "clickToCopy")) : h("span", {}, ...metaLine(gst.generated, gst.bits)),
+    plain || gst.bits === undefined ? null : iconButton("info", t("bitsWhat"), () => ((gst.bitsInfo = !gst.bitsInfo), ctx.rerender()), { "aria-expanded": String(gst.bitsInfo), "aria-controls": "bits-info" }),
   );
 }
+
+/** What the bits mean, under the value while the info button is on. */
+const bitsInfo = (): Child =>
+  gst.bitsInfo && gst.bits !== undefined && gst.generated ? h("p", { id: "bits-info", class: "note bits-info" }, t("bitsInfo", String(Math.floor(gst.bits)))) : null;
 
 function generatedCard(ctx: Ctx, output: HTMLElement, chunked: boolean, copyGenerated: () => void): Child {
   const g = gst.gen;
@@ -310,7 +328,8 @@ function generatedCard(ctx: Ctx, output: HTMLElement, chunked: boolean, copyGene
       ),
       iconButton("refresh", t("regenerate"), () => void (g.type === "alias" ? generateAliasNow(ctx) : regenerate(ctx)), { class: "icon-btn sm", disabled: gst.aliasBusy }),
     ),
-    generatedMeta(st.copied === "generated"),
+    generatedMeta(ctx, st.copied === "generated"),
+    bitsInfo(),
   );
 }
 
