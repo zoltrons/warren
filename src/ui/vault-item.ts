@@ -120,7 +120,7 @@ export function uriRow(ctx: Ctx, index: number, uri: string, match: number | nul
   const https = onHttps ? toHttps(uri) : undefined;
   const items: MenuItem[] = [];
   if (front) items.push({ label: t("openMainPage"), icon: "home", onClick: () => void chrome.tabs.create({ url: front }) });
-  if (https && onHttps) items.push({ label: t("switchToHttps"), icon: "shield", onClick: () => onHttps(https) });
+  if (https && onHttps) items.push({ label: t("switchToHttps"), icon: "lock", onClick: () => onHttps(https) });
   // The site's own "change your password" page (W3C well-known URL); sites without one usually redirect home.
   if (href) items.push({ label: t("changePasswordPage"), icon: "key", onClick: () => void chrome.tabs.create({ url: new URL("/.well-known/change-password", href).href }) });
   const sub = [insecure ? t("insecureUri") : "", match !== null ? uriMatchLabel(match) : ""].filter(Boolean).join(", ");

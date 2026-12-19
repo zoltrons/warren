@@ -32,7 +32,7 @@ export function iconUrl(uris: string[]): string | undefined {
 
 /** The palette's inks (popup.css --ink-*): a monogram takes one by its name, so a list reads as one family. */
 const INKS = ["red", "green", "blue", "violet", "aqua", "yellow"] as const;
-const TYPE_ICON: Record<number, IconName> = { 2: "note", 3: "card", 4: "user", 5: "key", 6: "landmark", 7: "idCard", 8: "globe" };
+const TYPE_ICON: Record<number, IconName> = { 2: "note", 3: "card", 4: "user", 5: "terminal", 6: "landmark", 7: "idCard", 8: "passport" };
 
 const graphemeSeg = new Intl.Segmenter(UI_LOCALE, { granularity: "grapheme" });
 export const firstGrapheme = (name: string): string => {

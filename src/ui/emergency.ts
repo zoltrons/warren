@@ -154,7 +154,7 @@ function grantedRow(ctx: Ctx, s: State, g: Grant): HTMLElement {
   return h(
     "div",
     { class: "row" },
-    icon("shield"),
+    icon("user"),
     h("div", { class: "body" }, h("span", { class: "title ellipsis" }, g.email || g.name || "--"), h("span", { class: "sub wrap" }, `${kindLabel(g.type)} · ${statusLabel(g)}${waiting}`)),
     actions.length ? h("span", { class: "trailing" }, ...actions) : null,
   );

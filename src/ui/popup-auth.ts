@@ -279,7 +279,7 @@ function twoFactorChips(s: Extract<State, { phase: "twoFactor" }>, supported: nu
     offered.includes(TWO_FACTOR.Authenticator) ? providerChip(TWO_FACTOR.Authenticator, t("providerAuthenticator"), "phone") : null,
     offered.includes(TWO_FACTOR.Email) ? providerChip(TWO_FACTOR.Email, t("providerEmail"), "mail") : null,
     offered.includes(TWO_FACTOR.YubiKey) ? providerChip(TWO_FACTOR.YubiKey, t("providerYubiKey"), "key") : null,
-    supported.includes(TWO_FACTOR.WebAuthn) ? providerChip(TWO_FACTOR.WebAuthn, t("providerWebAuthn"), "key") : null,
+    supported.includes(TWO_FACTOR.WebAuthn) ? providerChip(TWO_FACTOR.WebAuthn, t("providerWebAuthn"), "fingerprint") : null,
     duo !== undefined && supported.includes(duo) ? providerChip(duo, t("providerDuo"), "shield") : null,
   );
 }

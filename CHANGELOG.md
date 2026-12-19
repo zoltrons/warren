@@ -27,6 +27,9 @@ All notable changes to Warren. Versions match the `v*` release tags.
   arrow instead of the sync arrows, large text a letter instead of the search glass, a driver's license an ID card
   instead of a payment card, an address a map pin, cloning a copy-with-plus, and disabling a Send a ban sign.
   Passkey notices use the passkey fingerprint, login requests a phone, and Import the same arrow everywhere.
+- Item fields get matching icons too: SSH keys a terminal, passports a passport, addresses a map pin, companies and
+  issuing authorities a building, ID and license numbers an ID card, and bank and key-fingerprint numbers a number
+  sign. Switch to HTTPS shows a lock and the WebAuthn 2FA choice the passkey fingerprint.
 
 ## 0.1.6 — 2026-12-16
 

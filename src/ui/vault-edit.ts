@@ -261,7 +261,7 @@ async function saveEdit(ctx: Ctx, d: EditDraft, isNew: boolean) {
 }
 
 const ITEM_TYPES: readonly [number, IconName][] = [
-  [1, "key"], [3, "card"], [4, "user"], [2, "note"], [5, "server"], [6, "landmark"], [7, "card"], [8, "globe"],
+  [1, "key"], [3, "card"], [4, "user"], [2, "note"], [5, "terminal"], [6, "landmark"], [7, "idCard"], [8, "passport"],
 ];
 
 function ownerSection(ctx: Ctx, d: EditDraft, isNew: boolean): Child[] {
