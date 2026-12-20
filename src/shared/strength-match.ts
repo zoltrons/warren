@@ -2,8 +2,11 @@
 // as one guess list (a common word, a keyboard walk, a sequence, a repeat, a date) and how many guesses that list costs.
 // The idea is zxcvbn's (Wheeler, USENIX Security 2016); this is our own small version, not its code or its data.
 
+/** Which guess list a pattern comes from; `name` is the item's own name or username. */
+export type Kind = "word" | "name" | "sequence" | "keyboard" | "repeat" | "date";
+
 /** `pw[i..j]` (inclusive) costs `log2(guesses)` bits as one pattern. */
-export interface Match { i: number; j: number; bits: number }
+export interface Match { i: number; j: number; bits: number; kind: Kind }
 
 const log2 = Math.log2;
 
@@ -42,14 +45,14 @@ export type Rank = (word: string) => number | undefined;
 const MAX_WORD = 24;
 
 /** Substrings of 3+ characters that are a known word, also reversed or in leet. */
-export function dictionaryMatches(pw: string, rank: Rank): Match[] {
+export function dictionaryMatches(pw: string, rank: Rank, kind: "word" | "name" = "word"): Match[] {
   const out: Match[] = [];
   const lower = pw.toLowerCase();
   for (let i = 0; i < pw.length; i++) {
     for (let j = i + 2; j < Math.min(pw.length, i + MAX_WORD); j++) {
       const sub = lower.slice(i, j + 1);
       const best = wordBits(sub, rank) + caseBits(pw.slice(i, j + 1));
-      if (best < Infinity) out.push({ i, j, bits: best });
+      if (best < Infinity) out.push({ i, j, bits: best, kind });
     }
   }
   return out;
@@ -76,7 +79,7 @@ export function sequenceMatches(pw: string): Match[] {
     const step = stepOf(at(i), at(i + 1));
     let j = i + 1;
     if (step !== 0) while (stepOf(at(j), at(j + 1)) === step) j++;
-    if (step !== 0 && j - i >= 2) out.push({ i, j, bits: sequenceBits(lower.slice(i, j + 1), step) });
+    if (step !== 0 && j - i >= 2) out.push({ i, j, bits: sequenceBits(lower.slice(i, j + 1), step), kind: "sequence" });
     i = step !== 0 && j - i >= 2 ? j : i + 1;
   }
   return out;
@@ -105,7 +108,7 @@ export function repeatMatches(pw: string, bitsOf: (s: string) => number): Match[
     const chunk = m[1] ?? "";
     const times = m[0].length / chunk.length;
     if (m[0].length < 3) continue;
-    out.push({ i: m.index, j: m.index + m[0].length - 1, bits: bitsOf(chunk) + log2(times) });
+    out.push({ i: m.index, j: m.index + m[0].length - 1, bits: bitsOf(chunk) + log2(times), kind: "repeat" });
   }
   return out;
 }
@@ -150,7 +153,7 @@ export function spatialMatches(pw: string): Match[] {
       dir = d;
       j++;
     }
-    if (j - i >= 2) out.push({ i, j, bits: walkBits(pw.slice(i, j + 1), turns) });
+    if (j - i >= 2) out.push({ i, j, bits: walkBits(pw.slice(i, j + 1), turns), kind: "keyboard" });
     i = Math.max(j, i + 1);
   }
   return out;
@@ -171,14 +174,14 @@ const YEAR_SPAN = 20;
 export function dateMatches(pw: string, thisYear: number): Match[] {
   const out: Match[] = [];
   for (const m of pw.matchAll(/(?=((?:19|20)\d\d))/g)) {
-    out.push({ i: m.index, j: m.index + 3, bits: log2(Math.max(Math.abs(Number(m[1]) - thisYear), YEAR_SPAN)) });
+    out.push({ i: m.index, j: m.index + 3, bits: log2(Math.max(Math.abs(Number(m[1]) - thisYear), YEAR_SPAN)), kind: "date" });
   }
   for (const m of pw.matchAll(/(?=(\d{1,2}[-./_ ]?\d{1,2}[-./_ ]?(?:(?:19|20)\d\d|\d\d)))/g)) {
     const text = m[1] ?? "";
     const digits = text.replace(/\D/g, "");
     if (digits.length < 4 || !plausibleDate(text)) continue;
     const year = Number(digits.slice(-4).length === 4 && /^(19|20)/.test(digits.slice(-4)) ? digits.slice(-4) : `19${digits.slice(-2)}`);
-    out.push({ i: m.index, j: m.index + text.length - 1, bits: log2(365 * Math.max(Math.abs(year - thisYear), YEAR_SPAN)) });
+    out.push({ i: m.index, j: m.index + text.length - 1, bits: log2(365 * Math.max(Math.abs(year - thisYear), YEAR_SPAN)), kind: "date" });
   }
   return out;
 }

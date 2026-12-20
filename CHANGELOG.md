@@ -19,6 +19,9 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - "Avoid letters outside a–z" for custom passphrase lists (turned on when you pick the Turkish list): ç ğ ı ö ş ü
   become c g i o s u, so sites and keyboards that take only plain letters take every passphrase. The bits shown
   count the list after that; a list it leaves under 100 words gives an error instead of falling back to English.
+- A weak or fair password says why: "Weak · a common word, a date or year", "the item's name or username", "a
+  keyboard pattern", "too short" and the like. The editor shows it as you type; the item view only while the
+  password is revealed, so the badge under its dots never tells an onlooker how it is built.
 
 ### Changed
 

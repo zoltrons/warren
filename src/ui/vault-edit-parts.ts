@@ -4,7 +4,7 @@ import { URI_MATCH, URI_MATCH_ADVANCED } from "../shared/constants.ts";
 import { linkedIdFor, linkedKey } from "../shared/linked-fields.ts";
 import { type Child, enter, h, inPanel, inputVal, isRecord, leave, rowOf, send, t, when, withChevron } from "./dom.ts";
 import { icon } from "./icons.ts";
-import { SCHEMA, strength } from "./vault-schema.ts";
+import { SCHEMA, strength, strengthText } from "./vault-schema.ts";
 import { type Ctx, type EditDraft, iconButton, type Json, obj, open, refreshPageMatches, sectionTitle, settingsOf, st, str, toast } from "./vault-shared.ts";
 import { writableCollections } from "./vault-tools.ts";
 
@@ -183,7 +183,7 @@ export function strengthMeter(input: HTMLInputElement | HTMLTextAreaElement, val
   const sync = (v: string) => {
     const s = strength(v, inputs());
     bar.dataset.level = String(s.level);
-    text.textContent = v ? s.label : "";
+    text.textContent = v ? strengthText(s) : "";
     bar.hidden = !v;
   };
   sync(value);

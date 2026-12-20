@@ -1143,6 +1143,27 @@
   "strengthVeryStrong": {
     "message": "Very strong"
   },
+  "strengthWhy_word": {
+    "message": "a common word"
+  },
+  "strengthWhy_name": {
+    "message": "the item's name or username"
+  },
+  "strengthWhy_sequence": {
+    "message": "a sequence like abc or 123"
+  },
+  "strengthWhy_keyboard": {
+    "message": "a keyboard pattern"
+  },
+  "strengthWhy_repeat": {
+    "message": "repeated characters"
+  },
+  "strengthWhy_date": {
+    "message": "a date or year"
+  },
+  "strengthWhy_short": {
+    "message": "too short"
+  },
   "unfavorite": {
     "message": "Remove from favorites"
   },

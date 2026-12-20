@@ -29,7 +29,7 @@ import {
 } from "./vault-item-parts.ts";
 import { fill } from "./vault-list.ts";
 import { siteActions } from "./vault-site-actions.ts";
-import { label, SCHEMA, type Spec, strength, TYPE_LABEL } from "./vault-schema.ts";
+import { label, SCHEMA, type Spec, strength, strengthText, TYPE_LABEL } from "./vault-schema.ts";
 import {
   actOnClick,
   copyButton,
@@ -150,7 +150,8 @@ function schemaFieldRow(ctx: Ctx, item: { id: string; name: string; type: number
     secret: f.secret,
     mono: f.mono,
     display: item.type === 3 && f.key === "number" ? groupCardNumber(v) : undefined,
-    extra: s ? h("span", { class: `badge s${s.level}` }, s.label) : null,
+    // The reason says how the password is built: shown only with the password, not under its dots.
+    extra: s ? h("span", { class: `badge s${s.level}` }, st.reveal.has(f.key) ? strengthText(s) : s.label) : null,
   });
 }
 

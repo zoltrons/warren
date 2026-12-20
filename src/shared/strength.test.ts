@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { guessBits, loadCommonWords, passwordLevel } from "./strength.ts";
+import { guessBits, guessReport, loadCommonWords, passwordLevel } from "./strength.ts";
 
 test("short and plain is weak, long and mixed is very strong", () => {
   assert.equal(passwordLevel("password"), 0);
@@ -45,6 +45,14 @@ test("a password built on the item's own name or username is weak", () => {
 test("keyboard walks, sequences and dates cost fewer bits than random characters of the same length", () => {
   const random = guessBits("hq3nf8sk");
   for (const pw of ["asdfghjk", "12345678", "24051991"]) assert.ok(guessBits(pw) < random - 10, pw);
+});
+
+test("the report names the patterns the cheapest split used, in order", () => {
+  assert.deepEqual(guessReport("Password2024!").patterns, ["word", "date"]);
+  assert.deepEqual(guessReport("eray.yilmaz2024", ["eray.yilmaz@example.com"]).patterns, ["name", "name", "date"]);
+  assert.deepEqual(guessReport("qwertyuiop[]").patterns, ["keyboard"]);
+  assert.deepEqual(guessReport("xK9#mQ2$").patterns, []);
+  assert.equal(guessReport("Password2024!").bits, guessBits("Password2024!"));
 });
 
 test("long input is scored as a whole and stays fast", () => {

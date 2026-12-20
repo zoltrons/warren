@@ -1,5 +1,5 @@
 // Cipher type metadata, field schemas, labels and password strength helpers.
-import { passwordLevel } from "../shared/strength.ts";
+import { guessReport, levelForBits } from "../shared/strength.ts";
 import { t } from "./dom.ts";
 import type { IconName } from "./icons.ts";
 
@@ -134,9 +134,18 @@ export const label = (key: string) => t(`field_${key}`);
 
 const STRENGTH_KEYS = ["strengthWeak", "strengthFair", "strengthStrong", "strengthVeryStrong"] as const;
 
-/** `inputs`: the item's own name and username, which make a password built on them guessable. */
-export function strength(pw: string, inputs: readonly string[] = []): { label: string; level: number } {
-  return strengthOfLevel(passwordLevel(pw, inputs));
+/**
+ * `inputs`: the item's own name and username, which make a password built on them guessable. A weak or fair password
+ * also says why (`why`): the first two patterns an attacker would try, or "too short" when it is random but brief.
+ */
+export function strength(pw: string, inputs: readonly string[] = []): { label: string; level: number; why: string } {
+  const { bits, patterns } = guessReport(pw, inputs);
+  const level = levelForBits(bits);
+  const kinds = patterns.length ? [...new Set(patterns)].slice(0, 2) : ["short"];
+  return { ...strengthOfLevel(level), why: level < 2 && pw ? kinds.map((k) => t(`strengthWhy_${k}`)).join(", ") : "" };
 }
+
+/** The label with its reason, for one line of text: "Weak · a common word, a date or year". */
+export const strengthText = (s: { label: string; why: string }): string => (s.why ? `${s.label} · ${s.why}` : s.label);
 
 export const strengthOfLevel = (level: 0 | 1 | 2 | 3): { label: string; level: number } => ({ level, label: t(STRENGTH_KEYS[level]) });

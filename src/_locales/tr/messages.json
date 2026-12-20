@@ -1143,6 +1143,27 @@
   "strengthVeryStrong": {
     "message": "Çok güçlü"
   },
+  "strengthWhy_word": {
+    "message": "yaygın bir kelime"
+  },
+  "strengthWhy_name": {
+    "message": "öğe adı veya kullanıcı adı"
+  },
+  "strengthWhy_sequence": {
+    "message": "abc, 123 gibi bir dizi"
+  },
+  "strengthWhy_keyboard": {
+    "message": "klavye dizisi"
+  },
+  "strengthWhy_repeat": {
+    "message": "tekrarlanan karakterler"
+  },
+  "strengthWhy_date": {
+    "message": "tarih veya yıl"
+  },
+  "strengthWhy_short": {
+    "message": "çok kısa"
+  },
   "unfavorite": {
     "message": "Sık kullanılanlardan çıkar"
   },

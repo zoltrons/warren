@@ -1,4 +1,4 @@
-import { dateMatches, dictionaryMatches, type Match, type Rank, repeatMatches, sequenceMatches, spatialMatches } from "./strength-match.ts";
+import { dateMatches, dictionaryMatches, type Kind, type Match, type Rank, repeatMatches, sequenceMatches, spatialMatches } from "./strength-match.ts";
 
 // The words the most-breached passwords are built on: "Password123!" is one of them, whatever its length and classes say.
 const COMMON = new Set(
@@ -50,41 +50,73 @@ const PART_BITS = 1;
  * leet or with capitals), keyboard walks, sequences, repeats, dates and the user's own details (`userInputs`: name,
  * e-mail, site), with any rest as random characters.
  */
-export function guessBits(pw: string, userInputs: readonly string[] = []): number {
+export const guessBits = (pw: string, userInputs: readonly string[] = []): number => guessReport(pw, userInputs).bits;
+
+/** `guessBits`, and the patterns its cheapest split used, first to last (empty: all random characters). */
+export function guessReport(pw: string, userInputs: readonly string[] = []): { bits: number; patterns: Kind[] } {
   const head = pw.slice(0, MAX_MATCHED);
   const pool = Math.log2(Math.max(CHAR_CLASSES.reduce((n, [re, size]) => n + (re.test(pw) ? size : 0), 0), 2));
   const own = new Set(userInputs.flatMap((s) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u)).filter((w) => w.length >= 3));
-  const rank: Rank = (w) => {
-    if (own.has(w)) return USER_RANK;
-    if (TOP.has(w)) return TOP_RANK;
-    return COMMON.has(w) ? COMMON_RANK : undefined;
-  };
-  return cheapestSplit(head, matchesOf(head, rank, pool), pool) + (pw.length - head.length) * pool;
+  const split = cheapestSplit(head, matchesOf(head, own, pool), pool);
+  return { bits: split.bits + (pw.length - head.length) * pool, patterns: split.patterns };
 }
 
-function matchesOf(pw: string, rank: Rank, pool: number): Match[][] {
+const wordRank: Rank = (w) => {
+  if (TOP.has(w)) return TOP_RANK;
+  return COMMON.has(w) ? COMMON_RANK : undefined;
+};
+
+function matchesOf(pw: string, own: ReadonlySet<string>, pool: number): Match[][] {
   const byEnd: Match[][] = Array.from({ length: pw.length }, () => []);
   const chunkBits = (s: string) => (s.length === 1 ? pool : guessBits(s));
   const all = [
-    ...dictionaryMatches(pw, rank), ...sequenceMatches(pw), ...spatialMatches(pw),
-    ...repeatMatches(pw, chunkBits), ...dateMatches(pw, new Date().getFullYear()),
+    ...dictionaryMatches(pw, (w) => (own.has(w) ? USER_RANK : undefined), "name"), ...dictionaryMatches(pw, wordRank),
+    ...sequenceMatches(pw), ...spatialMatches(pw), ...repeatMatches(pw, chunkBits), ...dateMatches(pw, new Date().getFullYear()),
   ];
   for (const m of all) byEnd[m.j]?.push(m);
   return byEnd;
 }
 
 /** Dynamic programming over end positions: a pattern ending here, or one more random character. */
-function cheapestSplit(pw: string, byEnd: Match[][], pool: number): number {
+function cheapestSplit(pw: string, byEnd: Match[][], pool: number): { bits: number; patterns: Kind[] } {
   const patternEnd = [0];
   const randomEnd = [Infinity];
+  const via: (Match | undefined)[] = [undefined];
   for (let j = 0; j < pw.length; j++) {
     const before = (i: number) => Math.min(patternEnd[i] ?? Infinity, randomEnd[i] ?? Infinity);
-    const viaPattern = Math.min(...(byEnd[j] ?? []).map((m) => before(m.i) + m.bits + PART_BITS));
-    const viaRandom = Math.min(randomEnd[j] ?? Infinity, (patternEnd[j] ?? Infinity) + PART_BITS) + pool;
+    let best: Match | undefined;
+    let viaPattern = Infinity;
+    for (const m of byEnd[j] ?? []) {
+      const bits = before(m.i) + m.bits + PART_BITS;
+      if (bits < viaPattern) [viaPattern, best] = [bits, m];
+    }
     patternEnd.push(viaPattern);
-    randomEnd.push(viaRandom);
+    randomEnd.push(Math.min(randomEnd[j] ?? Infinity, (patternEnd[j] ?? Infinity) + PART_BITS) + pool);
+    via.push(best);
   }
-  return Math.max(0, Math.min(patternEnd[pw.length] ?? Infinity, randomEnd[pw.length] ?? Infinity) - PART_BITS);
+  const bits = Math.max(0, Math.min(patternEnd[pw.length] ?? Infinity, randomEnd[pw.length] ?? Infinity) - PART_BITS);
+  return { bits, patterns: patternsOf(patternEnd, randomEnd, via) };
+}
+
+/** Walks the cheapest split back from the end, the same choices `cheapestSplit` made, collecting its patterns. */
+function patternsOf(patternEnd: number[], randomEnd: number[], via: (Match | undefined)[]): Kind[] {
+  const out: Kind[] = [];
+  const pe = (k: number) => patternEnd[k] ?? Infinity;
+  const re = (k: number) => randomEnd[k] ?? Infinity;
+  let k = patternEnd.length - 1;
+  let inPattern = pe(k) < re(k);
+  while (k > 0) {
+    const m = via[k];
+    if (inPattern && m) {
+      out.push(m.kind);
+      k = m.i;
+      inPattern = pe(k) < re(k);
+    } else {
+      k--;
+      inPattern = pe(k) + PART_BITS < re(k);
+    }
+  }
+  return out.toReversed();
 }
 
 /** Strength 0..3 (weak, fair, strong, very strong) from `guessBits`: under 2^40, 2^60, 2^80 guesses. */
