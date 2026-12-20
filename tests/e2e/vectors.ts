@@ -70,7 +70,10 @@ for (const name of [...v1List, ...v2List]) {
     const want = personal.map((c: any) => c.decrypted.name as string).sort();
     const got = (await rows().allTextContents()).map((t) => want.find((n: string) => t.includes(n)) ?? t).sort();
     assert.deepEqual(got, want);
-    for (const f of v.vault.folders) await page.getByRole("button", { name: f.decrypted.name, exact: true }).waitFor();
+    await page.getByRole("button", { name: "Folders", exact: true }).click();
+    // The title holds a folder's full path, which a nested folder's row label shortens.
+    for (const f of v.vault.folders) await page.locator(".filter-panel").getByTitle(f.decrypted.name, { exact: true }).waitFor();
+    await page.keyboard.press("Escape");
     const synced = async () => ((await call(BASE, "GET", "/api/sync?excludeDomains=true", { token: tok.access_token })) as { ciphers: { data?: unknown; name?: unknown }[] }).ciphers;
     for (const c of personal) {
       const d = c.decrypted;
