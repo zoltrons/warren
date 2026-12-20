@@ -1,6 +1,8 @@
 // Vault state shared by the vault screens (`st`), list loading, sync, navigation and re-exported UI primitives.
 import type { BreachedSite, BreachResults, PageMatches, Response as Reply, SecurityReport, Settings, VaultList } from "../shared/messages.ts";
 import { inPanel, isRecord, send } from "./dom.ts";
+import { type FilterView, MAX_VIEWS } from "../shared/filter-memory.ts";
+import { emptyView, scopeKey } from "./vault-scope.ts";
 import { type GeneratorPick, resetGenerator } from "./generator.ts";
 import { returnFromPicker, sitePrefill, startEdit } from "./vault-edit.ts";
 import { orgDraft } from "./vault-tools.ts";
@@ -168,8 +170,8 @@ interface VaultState {
   busy: boolean;
   error: string | undefined;
   route: Route;
-  query: string;
-  folder: string;
+  filters: FilterView;
+  views: Map<string, FilterView>;
   sort: Sort;
   item: Json | undefined;
   itemLoading: boolean;
@@ -219,8 +221,8 @@ const freshState = (sort: Sort): VaultState => ({
   syncing: false,
   busy: false,
   route: { kind: "list" },
-  query: "",
-  folder: "",
+  filters: emptyView(),
+  views: new Map(),
   sort,
   item: undefined,
   itemLoading: false,
@@ -281,17 +283,38 @@ export const obj = (v: unknown): Json | undefined => (isRecord(v) ? v : undefine
 
 // ---------- data ----------
 
+export function rememberFilters() {
+  if (!st.list) return;
+  st.views.delete(scopeKey(st.filters.owner));
+  while (st.views.size >= MAX_VIEWS) st.views.delete(st.views.keys().next().value ?? "");
+  void send({ type: "vaultFilters", panel: inPanel, views: [...st.views.values(), st.filters] });
+}
+
+/** Show one slice of the chosen vaults (a folder, reused passwords), dropping the other filters and the search. */
+export function narrowTo(filter: Partial<FilterView>) {
+  st.filters = { ...emptyView(), owner: st.filters.owner, ...filter };
+  rememberFilters();
+}
+
+function restoreFilters(saved: Reply<FilterView[]>) {
+  if (!saved.ok || !saved.data.length || st.filters.query) return;
+  const views = saved.data;
+  st.filters = views.pop() ?? emptyView();
+  st.views = new Map(views.map((v) => [scopeKey(v.owner), v]));
+}
+
 export async function loadList(ctx: Ctx) {
   st.loading = true;
   // Asked for alongside the list and shown with it, not after the sync: one render for both (the matches are quick),
   // as each render rebuilds the whole list, a long frame in a large vault.
   const page = send<PageMatches>({ type: "pageMatches" });
-  const r = await send<VaultList>({ type: "vaultList" });
-  const p = r.ok ? await page : undefined;
+  const memory = send<FilterView[]>({ type: "vaultFilters", panel: inPanel });
+  const [r, saved, p] = await Promise.all([send<VaultList>({ type: "vaultList" }), memory, page]);
+  if (r.ok) restoreFilters(saved);
   st.loading = false;
   if (r.ok) st.list = r.data;
   else st.error = r.error;
-  if (p?.ok) st.page = p.data;
+  if (r.ok && p.ok) st.page = p.data;
   ctx.rerender();
   if (!r.ok) return;
   // Unsaved edits first: a "Create account" from the inline menu can be asked again, they cannot.

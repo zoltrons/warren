@@ -49,6 +49,8 @@ Rendered from the popup with a stubbed worker (`node dev/preview/build.mjs && no
 - A list that puts "On this site" first, then favorites and recently opened; copy, open and fill buttons on every
   row. Click a field in the item view to copy it.
 - Organizations: items in collections, move a personal item into an organization, change an item's collections.
+- Click a folder, vault or collection for a quick filter. Check several and choose **Apply** to combine them.
+  Selecting a parent includes its descendants. Each vault selection remembers its search and filters until lock.
 - Live sync over Vaultwarden's notifications; changes from other clients show immediately.
 - Import and export: Bitwarden JSON, password-protected JSON and CSV; import also reads the CSV exports of Chrome,
   Firefox, LastPass, 1Password, Keeper, KeePassXC, Proton Pass, NordPass and RoboForm.

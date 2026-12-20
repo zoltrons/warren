@@ -202,6 +202,10 @@ const routes: { [K in Request["type"]]: (req: Extract<Request, { type: K }>) => 
   clipboardCopied: (r) => scheduleClipboardClear(r.hash).then(() => null),
   takeNewLogin: async () => { const { newLogin } = await getSession(); if (newLogin) await updateSession({ newLogin: undefined }); return newLogin ?? null; },
   vaultList: async (r) => { await requireUnlocked(); if (!r.passive) await touchAutoLock(); return vaultList(); },
+  vaultFilters: withUnlocked(({ panel, views }) => {
+    const epoch = lockEpoch();
+    return coreCall({ op: "vaultFilters", panel, views }, () => assertEpoch(epoch));
+  }, false),
   sync: withUnlocked(async (r) => { const changed = await sync(r.force); if (changed) void resumePasskeys().catch(() => undefined); return changed ? vaultList() : null; }),
   startPasswordChange: withUnlocked((r) => startPasswordChange(r.id)),
   passkeyEnroll: withUnlocked((r) => openPasskeyEnroll(r.id)),

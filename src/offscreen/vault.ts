@@ -70,7 +70,8 @@ export function loadVault(input: {
   for (const f of jsonList(r.failed)) {
     const id = s(f.id);
     const raw = enc.get(id);
-    store.ciphers.set(id, { id, type: 0, name: "", failed: true, personal: !ci(raw, "organizationId") && !ci(raw, "deletedDate") });
+    const organizationId = ci(raw, "organizationId");
+    store.ciphers.set(id, { id, type: 0, name: "", failed: true, organizationId, personal: !organizationId && !ci(raw, "deletedDate") });
   }
   const fr = parseJsonObj(core.decryptFolders(JSON.stringify(encFolders)));
   store.brokenFolders = jsonList(fr.failed).length;
@@ -158,7 +159,10 @@ export function summary(c: Json): VaultItem {
   };
 }
 
-const sortedSummaries = (m: Map<string, Json>): VaultItem[] => [...m.values()].map(summary).toSorted(byName);
+// Only the vault list carries ownership, for its filters; other summaries stay as they were.
+const ownership = (c: Json) => ({ organizationId: s(c.organizationId), collectionIds: Array.isArray(c.collectionIds) ? c.collectionIds.map(s).filter(Boolean) : [] });
+const listSummary = (c: Json): VaultItem => (c.organizationId ? { ...summary(c), ...ownership(c) } : summary(c));
+const sortedSummaries = (m: Map<string, Json>): VaultItem[] => [...m.values()].map(listSummary).toSorted(byName);
 const loginPasswordOf = (c: Json): string => s(o(c.login)?.password);
 const loginUriStrings = (c: Json): string[] => jsonList(o(c.login)?.uris).map((u) => s(u.uri));
 const hiddenFieldsOf = (x: Json): Json[] => jsonList(x.fields).filter((f) => Number(f.type) === 1 && Boolean(s(f.name)));
@@ -173,21 +177,18 @@ export function listVault(): VaultList | null {
   const version = `${commonWordsVersion()}:${now.getFullYear()}-${now.getMonth()}`;
   if (store.cachedList?.version === version) return store.cachedList.value;
   const uses = new Map<string, number>();
-  const passwords = new Map<Json, string>();
   for (const c of store.ciphers.values()) {
     const pw = Number(c.type) === 1 ? loginPasswordOf(c) : "";
-    if (pw) {
-      passwords.set(c, pw);
-      uses.set(pw, (uses.get(pw) ?? 0) + 1);
-    }
+    if (pw) uses.set(pw, (uses.get(pw) ?? 0) + 1);
   }
   const items = [...store.ciphers.values()]
     .map((c): VaultItem => {
-      const pw = passwords.get(c);
-      const item = summary(c);
-      if (!pw) return item;
-      const count = uses.get(pw) ?? 1;
-      return { ...item, ...(count > 1 ? { reused: count } : {}), ...(isWeak(c, pw) ? { weak: true } : {}) };
+      const item = listSummary(c);
+      const pw = item.type === 1 ? loginPasswordOf(c) : "";
+      const count = uses.get(pw) ?? 0;
+      if (count > 1) item.reused = count;
+      if (pw && isWeak(c, pw)) item.weak = true;
+      return item;
     })
     .toSorted(byName);
   const value: VaultList = {

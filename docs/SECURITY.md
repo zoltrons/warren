@@ -138,7 +138,7 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
     or a record's size; values from older builds are re-padded on the next unlock. Clear text left by older builds moves in on the next unlock
     and is deleted only after the encrypted copy is written. In memory, the service worker caches the decrypted policy
     record (`blocked`, `neverSave`, `generator`) and only the ready alias vendor name (never alias API tokens) keyed by
-    `lockEpoch()` and ciphertext, and clears both synchronously on `lockNow()` (`private.ts`, `alias.ts`). Clear text that stays, because it is needed while
+    `lockEpoch()` and ciphertext, and clears both synchronously on `lockNow()` (`private.ts`, `alias.ts`). The vault list's searches and filter choices stay only in the crypto worker's memory (`vaultFilters`, `src/offscreen/worker.ts`; up to 32 for the popup and 32 for the side panel, each field capped in `src/shared/filter-memory.ts`) and end with the worker on lock; they are never written to storage. Clear text that stays, because it is needed while
     locked or before the first render and says nothing about the vault: `settings` (lock, autofill and UI
     switches), server URL, account email, device id, and in the extension's `localStorage` only the theme, popup width, compact and animation switches, the
     list's sort order, the notes formatting switch and whether "Recently opened" is shown.

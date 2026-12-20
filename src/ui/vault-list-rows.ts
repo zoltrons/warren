@@ -71,18 +71,17 @@ export function searchFields(i: VaultItem): Searchable {
   };
 }
 
-function matchesFolder(i: VaultItem, f: string): boolean {
-  if (!f || f === "trash" || f === "archive") return true;
-  if (f === "fav") return i.favorite;
-  if (f.startsWith("t:")) return i.type === Number(f.slice(2));
-  if (f === "reused") return !!i.reused;
-  if (f === "weak") return !!i.weak;
-  if (f === "none") return !i.folderId;
-  return i.folderId === f;
+function matchesKind(i: VaultItem, kind: string): boolean {
+  if (kind.startsWith("t:")) return i.type === Number(kind.slice(2));
+  if (kind === "reused") return !!i.reused;
+  if (kind === "weak") return !!i.weak;
+  return true;
 }
 
-export const matches = (i: VaultItem, clauses: Clause[]): boolean =>
-  matchesFolder(i, st.folder) && (!clauses.length || matchesQuery(clauses, searchable(i)));
+export function matches(i: VaultItem, clauses: Clause[], { kind, favorites } = st.filters): boolean {
+  if (favorites && !i.favorite) return false;
+  return matchesKind(i, kind) && (!clauses.length || matchesQuery(clauses, searchable(i)));
+}
 
 /** One collator for every comparison: localeCompare with options builds one per call, slow over thousands of items. */
 const collator = new Intl.Collator(UI_LOCALE, { sensitivity: "base" });
@@ -175,7 +174,7 @@ function copyMenuItems(ctx: Ctx, i: VaultItem): MenuItem[] {
 
 function moreMenuItems(ctx: Ctx, i: VaultItem): MenuItem[] {
   const url = i.uris.map(webUrl).find(Boolean);
-  const editable = !i.readOnly && st.folder !== "trash";
+  const editable = !i.readOnly && st.filters.kind !== "trash";
   const out: MenuItem[] = [];
   if (editable) {
     out.push({
@@ -225,7 +224,7 @@ export function rowActions(i: VaultItem, onSite = false): Child[] {
   if (i.failed) return [];
   const name = i.name || t("untitled");
   if (iconMode()) return iconQuickActions(i, name, onSite);
-  const editable = !i.readOnly && st.folder !== "trash";
+  const editable = !i.readOnly && st.filters.kind !== "trash";
   const hasMore = editable || i.uris.some((u) => Boolean(webUrl(u)));
   return [
     menuCopyButton(i, name),

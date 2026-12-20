@@ -19,7 +19,7 @@ export function toError(e: unknown): Response<unknown> {
 const parallelReads = new Set<Request["type"]>([
   "getState", "loginRequests", "notices", "vaultList", "getItem", "totp", "generate", "aliasSettings",
   "generatorHistory", "downloadAttachment", "pageMatches", "takeNewLogin", "takeFieldPick",
-  "stashDraft", "readPageLogin", "sendList", "getSend", "passkeyPrompt", "repromptGranted",
+  "vaultFilters", "stashDraft", "readPageLogin", "sendList", "getSend", "passkeyPrompt", "repromptGranted",
 ]);
 
 // Some reads must wait for writes but still lose their result on lock.

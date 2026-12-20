@@ -5,8 +5,32 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Psl } from "../autofill/match.ts";
 import { b64u } from "../shared/url.ts";
-import { store } from "./store-state.ts";
-import { loginMatch, passkeyAssert, passkeyCreate, passkeyStale, sendEdit, summary, withAuthType } from "./vault.ts";
+import { putCipher, store } from "./store-state.ts";
+import { listVault, loginMatch, passkeyAssert, passkeyCreate, passkeyStale, sendEdit, summary, withAuthType } from "./vault.ts";
+
+test("vault ownership follows an item through moves, archive and trash without changing general summaries", () => {
+  const saved = { ...store };
+  try {
+    Object.assign(store, { ciphers: new Map(), archive: new Map(), trash: new Map() });
+    const login = { id: "1", type: 1, name: "Portal", login: { password: "shared" } };
+    putCipher(login);
+    assert.equal(listVault()?.items[0]?.organizationId, undefined);
+    const shared = { ...login, OrganizationId: "org" };
+    putCipher(shared);
+    putCipher({ ...login, id: "2", name: "Second" });
+    assert.equal(listVault()?.items[0]?.organizationId, "org");
+    assert.equal(listVault()?.items[0]?.reused, 2);
+    assert.equal(summary({ ...login, organizationId: "org" }).organizationId, undefined);
+    putCipher({ ...shared, archivedDate: "2026-01-01" });
+    assert.equal(listVault()?.archive[0]?.organizationId, "org");
+    assert.equal(listVault()?.items[0]?.reused, undefined);
+    putCipher({ ...shared, deletedDate: "2026-01-02" });
+    assert.equal(listVault()?.trash[0]?.organizationId, "org");
+    assert.equal(listVault()?.archive.length, 0);
+  } finally {
+    Object.assign(store, saved);
+  }
+});
 
 test("a send edit replaces stored fields in any casing and never sends the stored password hash back", () => {
   const stored = { Id: "s", Key: "wrapped", Name: "old", Text: { Text: "old", Hidden: false }, Password: "server-hash" };

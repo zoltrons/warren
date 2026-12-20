@@ -2,6 +2,7 @@
 // Running Argon2id off the extension renderer's main thread keeps the popup responsive and lets `lock` terminate WASM immediately.
 import init, * as core from "../../dist/wasm/core_wasm.js";
 import { type CoreRequest, type CoreResult, parseCoreRequest } from "../shared/messages.ts";
+import type { FilterView } from "../shared/filter-memory.ts";
 import { dispatchBy } from "../shared/validate.ts";
 import { loadCommonWords } from "../shared/strength.ts";
 import * as vault from "./vault.ts";
@@ -19,7 +20,15 @@ const authHashes = new Map<number, string>();
 type WorkerRequest = Exclude<CoreRequest, { op: "lock" | "vaultLoaded" | "writeClipboard" | "clearClipboard" | "readClipboard" }>;
 type HandlerMap = { [K in WorkerRequest["op"]]: (req: Extract<WorkerRequest, { op: K }>) => unknown };
 
+// Separate popup and side panel histories. The worker is destroyed on lock.
+const filterViews = new Map<boolean, FilterView[]>();
+
 const ops: HandlerMap = {
+  vaultFilters: ({ panel, views }) => {
+    if (!views) return filterViews.get(panel) ?? [];
+    filterViews.set(panel, views);
+    return null;
+  },
   prepareKey: ({ email, password, kdf: { type, iterations, memory, parallelism } }) => {
     const handle = core.deriveMasterKey(password, email, type, iterations, memory, parallelism);
     const authHash = core.makeAuthHash(handle, password, false);

@@ -10,15 +10,15 @@ import {
   unknownValue, type Validator, ValidationError,
 } from "./validate.ts";
 import { MAX_BREACHES } from "./breach-catalog.ts";
+import { filterMemory } from "./filter-memory.ts";
 export * from "./types.ts";
 
 // ---------- shared bounded primitives ----------
 
-const MAX_FIELD = 8192;
 const siteBreaches = bounded(MAX_BREACHES, obj({ domain: capped(253), title: capped(200), date: capped(10) }));
 const MAX_IMPORT_CHARS = 16 * 1024 * 1024;
 const MAX_RANGE_CHARS = 512 * 1024;
-const field = capped(MAX_FIELD);
+const field = capped(8192);
 const secret = capped(64);
 const pageString = opt(capped(MAX_PAGE_STRING));
 const b64u = capped(16 * 1024);
@@ -180,6 +180,7 @@ const requestSchema = taggedUnion(
     setDefaultManager: { enabled: bool },
     setBasicAuth: { enabled: bool },
     vaultList: { passive: opt(bool) },
+    vaultFilters: filterMemory,
     sync: { force: bool },
     getItem: { id: str },
     startPasswordChange: { id: str },
@@ -285,6 +286,7 @@ const coreRequestSchema = taggedUnion(
     },
     upsertCipher: { cipher: record },
     listVault: {},
+    vaultFilters: filterMemory,
     getCipher: { id: str },
     cipherSummary: { id: str },
     securityReport: {},
@@ -389,7 +391,7 @@ const fieldDetails = obj({
 const formDetails = obj({ formId: num, htmlId: pageString, htmlName: pageString, action: pageString, target: opt(pageString), text: opt(capped(MAX_FORM_TEXT)) });
 const buttonDetails = obj({ fieldId: num, formId: opt(num), text: pageString, isSubmit: opt(bool), isHidden: opt(bool), blockPath: blockPathField });
 const collectedPageDetails = obj({
-  origin: capped(MAX_FIELD), forms: bounded(MAX_FORMS, formDetails), fields: bounded(MAX_FIELDS, fieldDetails),
+  origin: field, forms: bounded(MAX_FORMS, formDetails), fields: bounded(MAX_FIELDS, fieldDetails),
   buttons: bounded(MAX_BUTTONS, buttonDetails), buttonsTruncated: opt(bool),
 });
 

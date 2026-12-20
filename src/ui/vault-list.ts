@@ -1,35 +1,36 @@
-// Vault list screen: search bar, filter chips, sort menu, banners, grouped sections and keyboard navigation.
+// Vault list screen: search bar, filter picker, sort menu, banners, grouped sections and keyboard navigation.
 import { byRelevance, parseQuery } from "../shared/search.ts";
 import type { PageMatches, VaultItem } from "../shared/messages.ts";
-import { type Child, chipRow, h, inputVal, plural, pruneNear, setUiPref, t, uiPref } from "./dom.ts";
-import { icon, type IconName } from "./icons.ts";
+import { type Child, h, inputVal, plural, pruneNear, setUiPref, t, uiPref } from "./dom.ts";
+import { icon } from "./icons.ts";
 import { newItem } from "./vault-edit.ts";
 import { bindRowEvents, itemRow, matches, saveFromPage, searchable, sortItems, suggestionRow } from "./vault-list-rows.ts";
 import { siteNoticeNodes } from "./vault-site-actions.ts";
 import { bellButton } from "./notices.ts";
-import { TYPE_LABEL } from "./vault-schema.ts";
-import { clearOpened, type Ctx, errorBox, firstGrapheme, iconButton, loadOpened, menu, open, recentShown, sectionTitle, SORT_KEY, SORTS, st, syncNow, topBar } from "./vault-shared.ts";
+import { predicate, reconcile, trees } from "./vault-scope.ts";
+import { filterBar, hasFilters } from "./vault-filters.ts";
+import { clearOpened, type Ctx, errorBox, firstGrapheme, iconButton, loadOpened, menu, recentShown, rememberFilters, sectionTitle, SORT_KEY, SORTS, st, syncNow, topBar } from "./vault-shared.ts";
 
 export { bindRowEvents, fill, itemRow, sortItems } from "./vault-list-rows.ts";
 export { TYPE_LABEL } from "./vault-schema.ts";
 
-const EMPTY_KEYS: Record<string, [string, string | undefined]> = {
-  trash: ["trashEmpty", "trashEmptyHint"],
-  archive: ["archiveEmpty", "archiveEmptyHint"],
-  fav: ["favoritesEmpty", undefined],
-};
+function emptyMessage(q: string): [string, string?] {
+  const { favorites, folder, kind, owner, collection } = st.filters;
+  if (!q && !folder.length && !kind && !owner.length && !collection.length && favorites) return ["favoritesEmpty"];
+  if (q || hasFilters()) return ["noMatches", "noMatchesHint"];
+  return ["vaultEmpty", "vaultEmptyHint"];
+}
 
 export function emptyState(ctx: Ctx, q: string): HTMLElement {
-  const filtered = !!(q || st.folder);
-  const [key, hint] = EMPTY_KEYS[st.folder] ?? (filtered ? ["noMatches", "noMatchesHint"] : ["vaultEmpty", "vaultEmptyHint"]);
+  const filtered = !!q || hasFilters();
+  const [key, hint] = emptyMessage(q);
   return h(
     "div",
     { class: "empty" },
     h("strong", {}, t(key)),
     hint ? h("p", {}, t(hint)) : null,
-    filtered
-      ? h("button", { type: "button", class: "btn text small", onclick: () => ((st.query = ""), (st.folder = ""), ctx.rerender()) }, t(st.folder ? "clearFilters" : "clearSearch"))
-      : h(
+    q ? h("button", { type: "button", class: "btn text small", onclick: () => ((st.filters.query = ""), rememberFilters(), ctx.rerender()) }, t("clearSearch")) : null,
+    !filtered && h(
           "div",
           { class: "row-actions" },
           h("button", { type: "button", class: "btn text small", onclick: () => ctx.goto("settings", t("importVault")) }, icon("upload"), t("importVault")),
@@ -164,7 +165,7 @@ function appendRest(ctx: Ctx, box: HTMLElement, opts: { items: VaultItem[]; rest
 }
 
 function leadSections(ctx: Ctx, ordered: VaultItem[], q: string, page: PageMatches | undefined): { nodes: Child[]; rest: VaultItem[] } {
-  const browsing = !q && !st.folder;
+  const browsing = !q && !hasFilters();
   const shownAbove = new Set<string>();
   const nodes: Child[] = page ? siteNodes(ctx, page, ordered, browsing, shownAbove) : [];
   const favs = q ? [] : ordered.filter((i) => i.favorite && !shownAbove.has(i.id));
@@ -179,7 +180,7 @@ function leadSections(ctx: Ctx, ordered: VaultItem[], q: string, page: PageMatch
   return { nodes, rest };
 }
 
-const activePage = (q: string): PageMatches | undefined => (st.folder !== "trash" && !q && st.page?.host ? st.page : undefined);
+const activePage = (q: string): PageMatches | undefined => (!hasFilters() && !q && st.page?.host ? st.page : undefined);
 const toDom = (nodes: Child[]): (Node | string)[] => nodes.filter((n): n is Node | string => !!n);
 
 export function fillList(ctx: Ctx, box: HTMLElement, items: VaultItem[], q: string) {
@@ -190,7 +191,7 @@ export function fillList(ctx: Ctx, box: HTMLElement, items: VaultItem[], q: stri
   const ordered = q ? byRelevance(items, q, (i) => searchable(i).name) : items;
   const page = activePage(q);
   if (!ordered.length) {
-    const lead = page ? siteNodes(ctx, page, ordered, !q && !st.folder, new Set()) : [];
+    const lead = page ? siteNodes(ctx, page, ordered, !q && !hasFilters(), new Set()) : [];
     box.replaceChildren(...toDom([...lead, emptyState(ctx, q)]));
   } else {
     const { nodes, rest } = leadSections(ctx, ordered, q, page);
@@ -266,58 +267,6 @@ function makeSortButton(ctx: Ctx): HTMLElement {
   return btn;
 }
 
-const BASE_FILTER_CHIPS: readonly [string, string, IconName][] = [
-  ["fav", "favorites", "starBorder"], // outline, like the other chips' glyphs
-  ["t:1", "typeLogin", "key"],
-  ["t:3", "typeCard", "card"],
-  ["t:4", "typeIdentity", "user"],
-  ["t:2", "typeNote", "note"],
-];
-
-function filterChip(id: string, text: string, onPick: (id: string) => void, ic?: IconName): HTMLElement {
-  return h(
-    "button",
-    { type: "button", class: "chip", id: `chip-${id}`, "data-chip": id, "aria-pressed": String(st.folder === id), onclick: () => onPick(id) },
-    ic ? icon(ic) : null,
-    text,
-  );
-}
-
-function dynamicFilterChips(onPick: (id: string) => void): Child[] {
-  const items = st.list?.items ?? [];
-  const folders = st.list?.folders ?? [];
-  const out: Child[] = [];
-  for (const [type, ic] of [[5, "key"], [6, "landmark"], [7, "card"], [8, "globe"]] as const) {
-    if (items.some((i) => i.type === type)) out.push(filterChip(`t:${type}`, t(TYPE_LABEL[type] ?? "untitled"), onPick, ic));
-  }
-  if (items.some((i) => i.reused)) out.push(filterChip("reused", t("filterReused"), onPick, "error"));
-  if (items.some((i) => i.weak)) out.push(filterChip("weak", t("filterWeak"), onPick, "error"));
-  for (const f of folders) out.push(filterChip(f.id, f.name, onPick, "folder"));
-  if (folders.length) out.push(filterChip("none", t("noFolder"), onPick, "folder"));
-  return out;
-}
-
-function filterChips(ctx: Ctx, redraw: () => void): HTMLElement {
-  const hidden = st.list?.items.length === 0 && !st.list.trash.length && !st.list.archive.length;
-  const onPick = (id: string) => {
-    st.folder = st.folder === id ? "" : id;
-    for (const b of row.querySelectorAll<HTMLElement>("[data-chip]")) b.setAttribute("aria-pressed", String(b.dataset.chip === st.folder));
-    if (window.scrollY) window.scrollTo(0, 0);
-    redraw();
-  };
-  const row = chipRow(
-    // Filters over an empty vault could only ever say "no matches".
-    { role: "group", "aria-label": t("filters"), hidden },
-    ...BASE_FILTER_CHIPS.map(([id, key, ic]) => filterChip(id, t(key), onPick, ic)),
-    ...dynamicFilterChips(onPick),
-    st.list?.archive.length ? filterChip("archive", t("archiveCount", String(st.list.archive.length)), onPick, "archive") : null,
-    st.list?.trash.length ? filterChip("trash", t("trashCount", String(st.list.trash.length)), onPick, "trash") : null,
-    h("button", { type: "button", class: "chip", onclick: () => open(ctx, { kind: "report" }) }, icon("shield"), t("securityReport")),
-    h("button", { type: "button", class: "chip", onclick: () => open(ctx, { kind: "folders" }) }, icon("edit"), t("folders")),
-  );
-  return row;
-}
-
 function listBanner(ctx: Ctx): Child {
   // The default-manager offer, asked once. Weak and reused passwords are under the bell (notices.ts), not here.
   const settings = ctx.settings();
@@ -343,10 +292,11 @@ function listBanner(ctx: Ctx): Child {
   return null;
 }
 
-function searchControl(redraw: () => void): HTMLElement {
+function searchControl(redraw: () => void) {
   let typing: ReturnType<typeof setTimeout> | undefined;
   const reset = () => {
-    st.query = "";
+    st.filters.query = "";
+    rememberFilters();
     input.value = "";
     clearBtn.hidden = true;
     redraw();
@@ -358,11 +308,12 @@ function searchControl(redraw: () => void): HTMLElement {
     "aria-label": t("searchVault"),
     "aria-keyshortcuts": "/",
     title: t("searchHint"),
-    value: st.query,
+    value: st.filters.query,
     ...(st.sawList ? {} : { "data-autofocus": "1" }),
     oninput: (e: Event) => {
-      st.query = inputVal(e);
-      clearBtn.hidden = !st.query;
+      st.filters.query = inputVal(e);
+      rememberFilters();
+      clearBtn.hidden = !st.filters.query;
       // List only, so the search box keeps focus and caret. A big vault waits for a pause in the typing.
       clearTimeout(typing);
       if ((st.list?.items.length ?? 0) > 1000) typing = setTimeout(redraw, 120);
@@ -377,7 +328,7 @@ function searchControl(redraw: () => void): HTMLElement {
         else first.focus();
         return;
       }
-      if (e.key === "Escape" && st.query) {
+      if (e.key === "Escape" && st.filters.query) {
         e.stopPropagation();
         reset();
       }
@@ -386,38 +337,51 @@ function searchControl(redraw: () => void): HTMLElement {
   st.sawList = true;
   const clearBtn = h(
     "button",
-    { type: "button", class: "icon-btn sm", "aria-label": t("clearSearch"), title: t("clearSearch"), hidden: !st.query, onclick: () => (reset(), input.focus()) },
+    { type: "button", class: "icon-btn sm", "aria-label": t("clearSearch"), title: t("clearSearch"), hidden: !st.filters.query, onclick: () => (reset(), input.focus()) },
     icon("close"),
   );
-  return h("div", { class: "search" }, icon("search"), input, clearBtn);
+  return {
+    element: h("div", { class: "search" }, icon("search"), input, clearBtn),
+    sync: () => {
+      clearTimeout(typing);
+      input.value = st.filters.query;
+      clearBtn.hidden = !st.filters.query;
+      redraw();
+    },
+  };
 }
 
 function listSource(): VaultItem[] {
-  if (st.folder === "trash") return st.list?.trash ?? [];
-  if (st.folder === "archive") return st.list?.archive ?? [];
+  if (st.filters.kind === "trash") return st.list?.trash ?? [];
+  if (st.filters.kind === "archive") return st.list?.archive ?? [];
   return st.list?.items ?? [];
 }
 
 export function listView(ctx: Ctx): HTMLElement {
-  if (st.folder === "trash" && st.list && !st.list.trash.length) st.folder = ""; // the trash was emptied
-  if (st.folder === "archive" && st.list && !st.list.archive.length) st.folder = ""; // the last item left the archive
+  const index = trees(st.list, t("myItems"));
+  if (st.list) reconcile(st.filters, st.list, index);
   const listBox = h("div", { class: "list-body" });
   bindRowEvents(listBox, ctx);
   arrowNav(listBox);
   const sortBtn = makeSortButton(ctx);
   const addBtn = iconButton("plus", t("newItem"), () => void newItem(ctx), { class: "icon-btn sm add" });
+  const count = h("span", { class: "result-count", "aria-hidden": "true" });
   const status = h("p", { class: "sr-only", role: "status" });
+  const search = searchControl(() => redraw());
   const redraw = () => {
-    const q = st.query.trim().toLowerCase();
+    const q = st.filters.query.trim().toLowerCase();
     const source = listSource();
-    const items = sortItems(source.filter((i) => matches(i, parseQuery(st.query))));
+    const clauses = parseQuery(st.filters.query);
+    const selected = predicate(st.filters, index);
+    const items = sortItems(source.filter((i) => selected(i) && matches(i, clauses)));
+    count.textContent = plural("itemsFound", items.length);
     fillList(ctx, listBox, items, q);
     const loading = st.loading && !st.list;
     // The empty vault leads with its own "New item" (emptyState): the header one would say it twice.
-    addBtn.hidden = !loading && !items.length && !q && !st.folder; // not under the first-load skeleton
+    addBtn.hidden = !loading && !items.length && !q && !hasFilters(); // not under the first-load skeleton
     if (sortBtn instanceof HTMLButtonElement) sortBtn.disabled = !loading && !source.length;
     // Said to screen readers while a search or filter is on: how many items it leaves (polite, so typing is not cut).
-    if (!q && !st.folder) status.textContent = "";
+    if (!q && !hasFilters()) status.textContent = "";
     else status.textContent = items.length ? plural("itemsFound", items.length) : t("noMatches");
   };
   redraw();
@@ -426,14 +390,14 @@ export function listView(ctx: Ctx): HTMLElement {
     { class: "page list-page" },
     h("h1", { class: "sr-only" }, t("vault")),
     topBar(
-      searchControl(redraw),
+      search.element,
       bellButton(ctx),
       sortBtn,
       iconButton("refresh", t("syncNow"), () => void syncNow(ctx, true), { id: "vault-sync", class: `icon-btn sm${st.syncing ? " spin" : ""}`, disabled: st.syncing }),
       iconButton("lock", t("lockNow"), () => ctx.lock(), { class: "icon-btn sm" }),
       addBtn,
     ),
-    filterChips(ctx, redraw),
+    filterBar(ctx, search.sync, count, index),
     errorBox(),
     listBanner(ctx),
     status,

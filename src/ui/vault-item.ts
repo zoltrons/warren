@@ -39,6 +39,7 @@ import {
   iconButton,
   type Json,
   type MenuItem,
+  narrowTo,
   obj,
   open,
   progress,
@@ -281,9 +282,9 @@ function detailsSection(ctx: Ctx, item: Json): Child[] {
     t("details"),
     org ? h("div", { class: "row" }, icon("building"), h("div", { class: "body" }, h("span", { class: "label" }, t("organization")), h("span", { class: "value" }, org.name))) : null,
     collections.length ? h("div", { class: "row" }, icon("folder"), h("div", { class: "body" }, h("span", { class: "label" }, t("collections")), h("span", { class: "value" }, collections.join(", ")))) : null,
-    // A click on the folder lists its items, as its chip in the list does.
+    // Keep the chosen vault when following a folder shared by personal and organization items.
     folder
-      ? h("button", { type: "button", class: "row", "aria-label": t("showFolderItems", folder.name), onclick: () => ((st.folder = folder.id), (st.query = ""), open(ctx, { kind: "list" })) }, icon("folder"), h("div", { class: "body" }, h("span", { class: "label" }, t("folder")), h("span", { class: "value" }, folder.name)), icon("chevron"))
+      ? h("button", { type: "button", class: "row", "aria-label": t("showFolderItems", folder.name), onclick: () => (narrowTo({ folder: [folder.id] }), open(ctx, { kind: "list" })) }, icon("folder"), h("div", { class: "body" }, h("span", { class: "label" }, t("folder")), h("span", { class: "value" }, folder.name)), icon("chevron"))
       : null,
     item.revisionDate ? h("div", { class: "row" }, icon("edit"), h("div", { class: "body" }, h("span", { class: "label" }, t("lastEdited")), h("span", { class: "value" }, fmtDate(item.revisionDate)))) : null,
   );
@@ -373,7 +374,7 @@ function loginMetaNodes(ctx: Ctx, item: Json, login: Json | undefined, summary: 
     void vaultAction(ctx, { type: "saveItem", item: { ...item, login: { ...login, uris: rawUris.map((x) => (str(x.uri) === from ? { ...x, uri: to } : x)) } } }, "saved", false);
   return [
     reused
-      ? h("div", { class: "notice warn" }, icon("error"), h("div", { class: "grow" }, plural("reusedNotice", reused)), h("button", { type: "button", class: "btn text small", onclick: () => ((st.folder = "reused"), open(ctx, { kind: "list" })) }, t("showReused")))
+      ? h("div", { class: "notice warn" }, icon("error"), h("div", { class: "grow" }, plural("reusedNotice", reused)), h("button", { type: "button", class: "btn text small", onclick: () => (narrowTo({ kind: "reused" }), open(ctx, { kind: "list" })) }, t("showReused")))
       : null,
     login?.passwordRevisionDate ? h("p", { class: "caption" }, t("passwordChanged", fmtDate(login.passwordRevisionDate))) : null,
     ...siteActions(ctx, summary, uriEntries.map((u) => u.uri)),

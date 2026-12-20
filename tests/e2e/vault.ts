@@ -17,12 +17,53 @@ await step("vault: sync, list, search, folder filter", async () => {
   await page.getByRole("searchbox").fill("wifi");
   assert.equal(await rows().count(), 1);
   await page.getByRole("searchbox").fill("");
-  await page.getByRole("button", { name: "Work", exact: true }).click();
+  await page.getByRole("button", { name: "Folders", exact: true }).click();
+  const folderSearch = page.getByRole("searchbox", { name: "Search folders" });
+  await folderSearch.fill("missing folder");
+  await page.getByRole("button", { name: "Clear search", exact: true }).click();
+  assert.equal(await folderSearch.inputValue(), "");
+  await folderSearch.fill("wor");
+  const work = page.getByRole("button", { name: "Work", exact: true });
+  await work.waitFor();
+  await folderSearch.press("ArrowDown");
+  assert.ok(await work.evaluate((b) => b === document.activeElement));
+  await page.keyboard.press("ArrowUp");
+  assert.ok(await folderSearch.evaluate((el) => el === document.activeElement));
+  await folderSearch.press("Enter");
+  await page.getByRole("searchbox", { name: "Search folders" }).waitFor({ state: "hidden" });
   assert.equal(await rows().count(), 1);
   // textContent: innerText leaves out rows not rendered yet (content-visibility: auto, popup.css).
   assert.match((await rows().first().textContent()) ?? "", /GitHub/);
-  await page.getByRole("button", { name: "Work", exact: true }).click(); // chips toggle off again
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Tab");
+  await page.getByRole("button", { name: "Note", exact: true }).waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowDown");
+  const note = page.getByRole("button", { name: "Note", exact: true });
+  assert.ok(await note.evaluate((b) => b === document.activeElement));
+  await page.keyboard.press("Enter");
+  assert.equal(await rows().count(), 0);
+  await page.getByRole("button", { name: "Work", exact: true }).click();
+  await page.getByRole("searchbox", { name: "Search folders" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Clear filters", exact: true }).click();
   assert.equal(await rows().count(), 3);
+  const vaultSearch = page.getByRole("searchbox", { name: "Search vault" });
+  await vaultSearch.fill("github");
+  await page.getByRole("button", { name: "Favorites", exact: true }).click();
+  assert.equal(await rows().count(), 0);
+  await page.getByRole("button", { name: "Clear filters", exact: true }).click();
+  assert.equal(await vaultSearch.inputValue(), "github");
+  assert.equal(await rows().count(), 1);
+  await vaultSearch.fill("");
+  await click("Folders");
+  await page.getByRole("checkbox", { name: "Work", exact: true }).click();
+  await page.getByRole("checkbox", { name: "No folder", exact: true }).click();
+  await click("Apply");
+  assert.equal(await rows().count(), 3);
+  await click("Clear filters");
   // Back from an item: the row is where it was on screen and has focus (popup.ts scroll memory).
   const github = rows().filter({ hasText: "GitHub" }).first();
   const top = await github.evaluate((e) => e.getBoundingClientRect().top);
@@ -293,7 +334,15 @@ await step("archive: leaves the list, shows in the archive, comes back", async (
   let s = await apiSession(vaultUser);
   assert.ok((await s.ciphers()).find((x) => x.name === "Wifi note")?.archivedDate, "not archived on the server");
   s.done();
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
   await page.getByRole("button", { name: "Archive (1)" }).click();
+  const query = page.getByRole("searchbox", { name: "Search vault" });
+  await query.fill("GitHub");
+  assert.equal(await rows().count(), 0);
+  await page.getByRole("button", { name: "Archive", exact: true }).click();
+  await page.getByRole("button", { name: "Archive (0)" }).waitFor();
+  await page.keyboard.press("Escape");
+  await query.fill("");
   await rows().filter({ hasText: "Wifi note" }).click();
   await page.getByText("This item is archived").waitFor();
   await page.getByRole("button", { name: "Unarchive" }).click();
@@ -322,6 +371,7 @@ await step("security report: breach check finds only the login whose hash HIBP l
   const dropbox = await s0.create({ type: 1, name: "Dropbox no 2FA", login: { username: "d@example.test", password: "Zq8!rT4mVx2#", uris: [{ uri: "https://www.dropbox.com/login", match: null }] } });
   await page.evaluate(() => chrome.runtime.sendMessage({ type: "sync", force: true }));
   await rows().filter({ hasText: "Dropbox no 2FA" }).first().waitFor();
+  await openSettings("Security watchdog");
   await page.getByRole("button", { name: "Security report" }).click();
   await page.getByRole("heading", { name: "Security report" }).waitFor();
   await page.getByRole("heading", { name: "Two-step codes available but not set up (1)" }).waitFor();
@@ -356,6 +406,7 @@ await step("move to trash", async () => {
 });
 
 await step("trash: restore, then delete forever", async () => {
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
   await page.getByRole("button", { name: "Trash (1)" }).click();
   await rows().filter({ hasText: "Wifi note" }).click();
   await page.getByText("This item is in the trash").waitFor();
@@ -363,6 +414,7 @@ await step("trash: restore, then delete forever", async () => {
   await page.getByRole("status").filter({ hasText: "Restored" }).waitFor();
   await rows().filter({ hasText: "Wifi note" }).click();
   await page.getByRole("button", { name: "Move to trash" }).click();
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
   await page.getByRole("button", { name: "Trash (1)" }).click();
   await rows().filter({ hasText: "Wifi note" }).click();
   await page.getByRole("button", { name: "Delete forever" }).click();
@@ -496,6 +548,7 @@ await step("folders: create, rename, delete (names checked on the server)", asyn
     return f;
   };
   await page.getByRole("button", { name: "Folders", exact: true }).click();
+  await page.getByRole("button", { name: "Manage folders" }).click();
   await page.getByLabel("New folder").fill("Banking");
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.waitForFunction(() => [...document.querySelectorAll<HTMLInputElement>("input[aria-label=\"Folder name\"]")].some((i) => i.value === "Banking"));
@@ -589,6 +642,29 @@ await step("re-prompt: a flagged item's secrets need the master password again, 
   assert.equal((await ask({ type: "getItem", id })).code, "reprompt", "grant survived a lock");
   await ask({ type: "deleteItem", id });
   await ask({ type: "purgeItem", id });
+});
+
+await step("filter memory survives reopening the popup and is cleared on lock", async () => {
+  await click("Vault");
+  const search = page.getByRole("searchbox", { name: "Search vault" });
+  await search.fill("GitHub");
+  await click("Filters");
+  await click("Login");
+  await rows().filter({ hasText: "GitHub" }).first().waitFor();
+  await open();
+  await page.locator(".filter-trigger").filter({ hasText: "Login" }).waitFor();
+  assert.equal(await search.inputValue(), "GitHub");
+  // A folder followed from the item view is remembered too (narrowTo).
+  await rows().filter({ hasText: "GitHub" }).first().click();
+  await page.getByRole("button", { name: "Show the items in Work" }).click();
+  await open();
+  await page.locator(".filter-trigger[data-field=folder][data-active=true]").filter({ hasText: "Work" }).waitFor();
+  await click("Lock now");
+  await page.getByRole("heading", { name: "Vault locked" }).waitFor();
+  await unlockIfLocked();
+  await rows().filter({ hasText: "GitHub" }).first().waitFor();
+  assert.equal(await search.inputValue(), "");
+  assert.equal(await page.locator(".filter-trigger[data-active=true]").count(), 0);
 });
 
 await step("lock clears decrypted vault from the popup", async () => {

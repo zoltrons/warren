@@ -243,6 +243,27 @@
   "syncNow": {
     "message": "Şimdi eşitle"
   },
+  "vaultsLabel": {
+    "message": "Kasalar"
+  },
+  "expandBranch": {
+    "message": "Genişlet"
+  },
+  "collapseBranch": {
+    "message": "Daralt"
+  },
+  "applyFilters": {
+    "message": "Uygula"
+  },
+  "searchOrganizations": {
+    "message": "Kuruluş ve koleksiyon ara"
+  },
+  "searchFolders": {
+    "message": "Klasör ara"
+  },
+  "manageFolders": {
+    "message": "Klasörleri yönet"
+  },
   "folders": {
     "message": "Klasörler"
   },
@@ -1352,6 +1373,9 @@
   },
   "filters": {
     "message": "Filtreler"
+  },
+  "trash": {
+    "message": "Çöp kutusu"
   },
   "trashCount": {
     "message": "Çöp kutusu ($P1$)",

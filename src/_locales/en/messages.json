@@ -243,6 +243,27 @@
   "syncNow": {
     "message": "Sync now"
   },
+  "vaultsLabel": {
+    "message": "Vaults"
+  },
+  "expandBranch": {
+    "message": "Expand"
+  },
+  "collapseBranch": {
+    "message": "Collapse"
+  },
+  "applyFilters": {
+    "message": "Apply"
+  },
+  "searchOrganizations": {
+    "message": "Search organizations and collections"
+  },
+  "searchFolders": {
+    "message": "Search folders"
+  },
+  "manageFolders": {
+    "message": "Manage folders"
+  },
   "folders": {
     "message": "Folders"
   },
@@ -1352,6 +1373,9 @@
   },
   "filters": {
     "message": "Filters"
+  },
+  "trash": {
+    "message": "Trash"
   },
   "trashCount": {
     "message": "Trash ($P1$)",

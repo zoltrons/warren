@@ -75,7 +75,7 @@ const item = (i: Partial<VaultItem> & { id: string; name: string }): VaultItem =
 const items: VaultItem[] = [
   item({ id: "1", name: "GitHub", sub: "octo", uris: ["https://github.com/login"], favorite: true, hasTotp: true }),
   item({ id: "2", name: "Google", sub: "ada@gmail.com", uris: ["https://accounts.google.com"], favorite: true, reused: 2 }),
-  item({ id: "3", name: "Work Amex", type: 3, sub: "Ada Lovelace", brand: "Amex" }),
+  item({ id: "3", name: "Work Amex", type: 3, sub: "Ada Lovelace", brand: "Amex", organizationId: "o1", collectionIds: ["c2", "c3"] }),
   item({ id: "11", name: "Personal Visa", type: 3, sub: "Ada Lovelace", brand: "Visa" }),
   item({ id: "12", name: "Travel card", type: 3, sub: "Ada Lovelace", brand: "Mastercard" }),
   item({ id: "4", name: "Office Wi-Fi", type: 2 }),
@@ -92,11 +92,17 @@ const vault: VaultList = {
   folders: [
     { id: "f1", name: "Work" },
     { id: "f2", name: "Personal" },
+    { id: "f3", name: "Work/Infrastructure" },
   ],
   trash: [],
   archive: [],
   organizations: [{ id: "o1", name: "Team Alpha" }],
-  collections: [{ id: "c1", name: "Engineering" }],
+  collections: [
+    { id: "c1", name: "Engineering", organizationId: "o1", readOnly: false },
+    { id: "c2", name: "Engineering/Production", organizationId: "o1", readOnly: true },
+    { id: "c3", name: "Engineering/Development", organizationId: "o1", readOnly: false },
+    { id: "c4", name: "Ada", organizationId: "o1", readOnly: false, myItems: true },
+  ],
   syncedAt: Date.now(),
 };
 
@@ -162,6 +168,7 @@ function respond(req: Request): Response<unknown> {
       return { ok: true, data: state };
     case "lock":
       return { ok: true, data: { ...state, phase: "locked" } };
+    case "vaultFilters": return { ok: true, data: [] };
     case "vaultList":
       return { ok: true, data: listed };
     case "loginRequests":

@@ -22,6 +22,12 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - A weak or fair password says why: "Weak · a common word, a date or year", "the item's name or username", "a
   keyboard pattern", "too short" and the like. The editor shows it as you type; the item view only while the
   password is revealed, so the badge under its dots never tells an onlooker how it is built.
+- One filter bar above the vault list: Favorites, Filters (item types, weak and reused passwords, Archive, Trash),
+  Folders and, for organization members, Vaults. Each count follows the search and the other filters, so you see how
+  many cards a folder holds before you open it. Folders and collections show as a tree ("Work/Infrastructure" sits
+  under "Work"), and picking a parent includes what is under it. Click a row for a quick filter, or check several and
+  choose Apply; personal items, organizations and collections combine. Each vault choice remembers its search and
+  filters until the vault locks; nothing of it is written to disk.
 
 ### Changed
 
@@ -31,6 +37,8 @@ All notable changes to Warren. Versions match the `v*` release tags.
   checks. Emergency access moved to Account, clearing the clipboard to Security and compact row actions to
   Appearance. The search above the list still looks through every setting and changes them in place.
 
+- The row of filter chips under the vault search is gone, with its folder and security report chips: folders are
+  managed from the pencil in the Folders menu, and the security report is in Settings → Security watchdog.
 - Vault rows no longer show a clock mark for items with a one-time code; the copy-code action still appears on hover.
 - Clearer icons: organizations show a building instead of the security shield, restoring from the trash an undo
   arrow instead of the sync arrows, large text a letter instead of the search glass, a driver's license an ID card

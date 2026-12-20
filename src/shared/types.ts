@@ -76,7 +76,7 @@ export type State =
   | (AccountState & { phase: "unlocked" });
 
 export interface VaultItem {
-  id: string; type: number; name: string; sub: string; uris: string[]; folderId?: string;
+  id: string; type: number; name: string; sub: string; uris: string[]; folderId?: string; organizationId?: string; collectionIds?: string[];
   favorite: boolean; readOnly: boolean; hasTotp: boolean; noPassword?: boolean; hasPasskey?: boolean;
   canDelete?: boolean; canRestore?: boolean;
   reused?: number; weak?: boolean; hidesPassword?: boolean; reprompt?: boolean;

@@ -1,5 +1,16 @@
 # Security verification
 
+## 2026-12-20 vault filter memory
+
+- The popup and side panel keep separate search and filter histories in the offscreen worker.
+  The worker stores up to 32 views per surface in memory. Lock destroys the worker and clears UI state.
+  The extension writes no filter history to browser storage.
+- The vault E2E step "filter memory survives reopening the popup and is cleared on lock" checks both
+  restoration and removal after unlock. The vault-collab tests cover switching between personal and
+  organization views, narrowing to a collection, and combining a read-only collection with another vault.
+- `src/ui/vault-scope.test.ts` checks separation of same-named paths in different organizations, parent
+  counts for items in multiple collections, and removal of invalid IDs after a sync.
+
 ## 2026-12-19 generator strength
 
 - `shared/gen-bits.test.ts` checks the generator's bit count against a brute-force count over every class split

@@ -123,9 +123,12 @@ const scenes = {
     await page.getByRole("button", { name: "New Send" }).click();
     await page.getByRole("button", { name: "File", exact: true }).click();
   },
+  filters: async (page) => page.getByRole("button", { name: "Filters", exact: true }).click(),
+  folderPicker: async (page) => page.getByRole("button", { name: "Folders", exact: true }).click(),
   folders: async (page) => {
     await page.getByRole("searchbox").waitFor();
     await page.getByRole("button", { name: "Folders", exact: true }).click();
+    await page.getByRole("button", { name: "Manage folders" }).click();
   },
   empty: async (page) => page.getByRole("searchbox").waitFor(),
   settingsSearch: async (page) => {
