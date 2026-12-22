@@ -1,9 +1,9 @@
 // Send screen: the user's sends, create a text or file send, edit or disable one, copy its link, delete it.
 import { MAX_UPLOAD_BYTES } from "../shared/constants.ts";
-import type { SendItem } from "../shared/messages.ts";
+import type { Response, SendItem } from "../shared/messages.ts";
 import { ci } from "../shared/validate.ts";
 import { allowedRecipients, recipients, type SendControls, type SendList, validRecipients } from "../shared/send-access.ts";
-import { checkedOf, type Child, day, firstFile, h, inputVal, plural, type Props, revealToggle, send, sessionNow, switchOf, t, withChevron } from "./dom.ts";
+import { checkedOf, type Child, day, fileBase64, firstFile, h, inputVal, plural, type Props, revealToggle, send, sessionNow, switchOf, t, withChevron } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
 import { twoTap } from "./vault-item-parts.ts";
 import { copy, type Ctx, iconButton, progress, st, str, toast } from "./vault-shared.ts";
@@ -269,6 +269,13 @@ function validateDraft(d: Draft): string | undefined {
   return undefined;
 }
 
+/** The file of a new file send, read; `unread`: it was moved or deleted since it was chosen. */
+async function chosenFile(d: Draft): Promise<{ file?: { name: string; data: string }; unread?: true }> {
+  if (d.id || d.kind !== "file" || !d.file) return {};
+  const data = await fileBase64(d.file);
+  return data === undefined ? { unread: true } : { file: { name: d.file.name, data } };
+}
+
 async function create(ctx: Ctx, d: Draft) {
   const err = validateDraft(d) ?? validateAccess(d);
   if (err) {
@@ -280,13 +287,13 @@ async function create(ctx: Ctx, d: Draft) {
   ctx.rerender();
   const asked = sessionNow();
   const request = { send: buildSendBody(d), previousEmails: d.previousEmails, hadPassword: d.originalHasPassword, removePassword: d.removePassword };
-  const file = !d.id && d.kind === "file" && d.file ? { name: d.file.name, data: new Uint8Array(await d.file.arrayBuffer()).toBase64() } : undefined;
+  const { file, unread } = await chosenFile(d);
   // A lock or another account while the file was read: this send was meant for the session before.
   if (asked !== sessionNow()) {
     sd.busy = false;
     return ctx.rerender();
   }
-  const r = await send<SendList>({ type: "saveSend", ...request, file });
+  const r: Response<SendList> = unread ? { ok: false, error: t("fileUnreadable") } : await send<SendList>({ type: "saveSend", ...request, file });
   sd.busy = false;
   if (!r.ok) {
     sd.error = r.error;

@@ -735,6 +735,9 @@
   "fileTooLarge": {
     "message": "The file is too large (max 25 MB)"
   },
+  "fileUnreadable": {
+    "message": "The file could not be read. Choose it again."
+  },
   "sendType": {
     "message": "Send type"
   },

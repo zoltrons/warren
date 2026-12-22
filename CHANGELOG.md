@@ -28,6 +28,7 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - Forms: "Address 2" gets the second line or stays empty, not the whole address again; an address in a one-line box
   keeps its lines apart; a card's expiry follows the "MM / YY" the box shows; a captcha is no longer saved as an
   apartment.
+- A file moved or deleted after you chose it for a Send or an attachment gives an error; before, Create stayed busy.
 
 ## 0.1.7 — 2026-12-20
 

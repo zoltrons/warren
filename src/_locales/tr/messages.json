@@ -735,6 +735,9 @@
   "fileTooLarge": {
     "message": "Dosya çok büyük (en çok 25 MB)"
   },
+  "fileUnreadable": {
+    "message": "Dosya okunamadı. Yeniden seç."
+  },
   "sendType": {
     "message": "Send türü"
   },

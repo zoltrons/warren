@@ -2,7 +2,7 @@
 import { MAX_QR_BYTES } from "../shared/qr.ts";
 import { MAX_UPLOAD_BYTES } from "../shared/constants.ts";
 import type { VaultItem, VaultList } from "../shared/messages.ts";
-import { type Child, h, plural, revealToggle, send, t, when } from "./dom.ts";
+import { type Child, fileBase64, h, plural, revealToggle, send, t, when } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
 import { qrSvg } from "./qr.ts";
 import {
@@ -370,7 +370,8 @@ export function safeFileName(name: string): string {
 export async function upload(ctx: Ctx, cipherId: string, file: File | undefined) {
   if (!file) return;
   if (file.size > MAX_UPLOAD_BYTES) return ((st.error = t("fileTooLarge")), ctx.rerender());
-  const data = new Uint8Array(await file.arrayBuffer()).toBase64();
+  const data = await fileBase64(file);
+  if (data === undefined) return ((st.error = t("fileUnreadable")), ctx.rerender());
   await vaultAction(ctx, { type: "addAttachment", cipherId, file: { name: file.name, data } }, "saved", false);
 }
 

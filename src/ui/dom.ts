@@ -179,6 +179,8 @@ export const inputVal = (e: Event): string =>
   e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement ? e.target.value : "";
 export const checkedOf = (e: Event): boolean => e.target instanceof HTMLInputElement && e.target.checked;
 export const firstFile = (e: Event): File | undefined => (e.target instanceof HTMLInputElement ? e.target.files?.[0] : undefined);
+/** A chosen file's content as base64; undefined when it cannot be read (moved or deleted since, or a folder). */
+export const fileBase64 = (file: File): Promise<string | undefined> => file.arrayBuffer().then((b) => new Uint8Array(b).toBase64(), () => undefined);
 export const detailsOpen = (e: Event): boolean => e.target instanceof HTMLDetailsElement && e.target.open;
 export const targetEl = (e: Event): Element | null => (e.target instanceof Element ? e.target : null);
 export const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
