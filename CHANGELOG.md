@@ -2,6 +2,28 @@
 
 All notable changes to Warren. Versions match the `v*` release tags.
 
+## 0.1.8 — unreleased
+
+### Changed
+
+- Saving an item is quicker in a large vault: passwords already rated weak or not are no longer rated again after every
+  change.
+
+### Fixed
+
+- Changes saved while the server was out of reach are no longer lost when Warren logs out on its own ("Log out" as the
+  timeout action, an expired session, five wrong PINs): they go to the server at your next login to that account. When
+  you log out yourself, the button says how many such changes would be lost.
+- A site's own address in another country (google.com.tr with a google.com login saved) no longer gets the "This site
+  imitates one of yours" page, and neither does a real name one letter away from a saved one (paypay, paypal); the popup
+  still points the latter out.
+- Filling no longer waits up to 30 seconds behind a sync when the server does not answer (away from home, VPN off).
+- A password you correct within seconds of a typo is the one the save bar offers; before, it kept the typo.
+- An address or card form no longer replaces the save prompt of a login still waiting in that tab, such as a password
+  Warren just made for a sign-up.
+- Saving an item again after "changed on another device" keeps a passkey a site added while the editor was open.
+- Log in with device: a connection lost right after the approval no longer means asking for a new one.
+
 ## 0.1.7 — 2026-12-20
 
 ### Security
