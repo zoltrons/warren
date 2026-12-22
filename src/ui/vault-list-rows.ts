@@ -390,7 +390,7 @@ export async function saveFromPage(ctx: Ctx) {
   const r = await send<PageLogin | null>({ type: "readPageLogin", tabId: page.tabId, origin: page.origin });
   if (!r.ok || !r.data) return toast(ctx, r.ok ? t("noLoginOnPage") : r.error, { error: true });
   const login = r.data;
-  const same = page.items.find((i) => i.type === 1 && !i.readOnly && i.sub === login.username);
+  const same = page.items.find((i) => i.type === 1 && !i.readOnly && i.sub.toLowerCase() === login.username.toLowerCase());
   if (same) {
     const item = await send<Json>({ type: "getItem", id: same.id });
     if (item.ok) return startEdit(ctx, item.data, { data: { password: login.password } });
