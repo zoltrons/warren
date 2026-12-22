@@ -4,8 +4,25 @@ import { onDomain, type SiteBreach } from "../shared/breach-catalog.ts";
 import { cardDedupKey, identityDedupKey } from "../shared/card.ts";
 import type { BreachedSite } from "../shared/types.ts";
 import { findLookalike, type LookalikeWarning } from "../shared/lookalike.ts";
+import { commonWordsVersion, passwordLevel } from "../shared/strength.ts";
 import { asObject as o, asString as s } from "../shared/validate.ts";
 import { getPsl, type Json, jsonList, store } from "./store-state.ts";
+
+/**
+ * Weak on its own, or built on the item's own name or username. Remembered in this worker for its life (a lock ends it):
+ * scoring a thousand passwords takes a few hundred ms, and the list is built again after every change to one item.
+ */
+export function isWeak(c: Json, pw: string): boolean {
+  const version = commonWordsVersion();
+  if (store.weak.version !== version) store.weak = { version, seen: new Map() };
+  const own = [s(c.name), s(o(c.login)?.username)];
+  const key = JSON.stringify([pw, ...own]);
+  const known = store.weak.seen.get(key);
+  if (known !== undefined) return known;
+  const weak = passwordLevel(pw, own) === 0;
+  store.weak.seen.set(key, weak);
+  return weak;
+}
 
 const cipherFormKey = (kind: "card" | "identity", c: Json): string => {
   if (kind === "card") return cardDedupKey(s(o(c.card)?.number));

@@ -3,7 +3,7 @@ import * as core from "../../dist/wasm/core_wasm.js";
 import type { Collection, Folder, SecurityReport, VaultItem, VaultList } from "../shared/messages.ts";
 import { shownBrand } from "../shared/card.ts";
 import { linkedValue } from "../shared/linked-fields.ts";
-import { commonWordsVersion, passwordLevel } from "../shared/strength.ts";
+import { commonWordsVersion } from "../shared/strength.ts";
 import { parseRange, sha1Hex } from "../shared/pwned-range.ts";
 import { isInsecureUri } from "../shared/uri-tools.ts";
 import { loadTotpSites, offersTotp } from "../shared/totp-sites.ts";
@@ -22,7 +22,7 @@ export {
 } from "./io.ts";
 export { passkeyAssert, passkeyCandidates, passkeyCreate, passkeyDetails, passkeyStale } from "./passkeys.ts";
 export { breachedSites, checkLookalike, formExists, passwordOwners } from "./vault-check.ts";
-import { documentFormValues } from "./vault-check.ts";
+import { documentFormValues, isWeak } from "./vault-check.ts";
 
 export const loaded = (): boolean => store.ciphers !== undefined;
 
@@ -166,8 +166,6 @@ const sortedSummaries = (m: Map<string, Json>): VaultItem[] => [...m.values()].m
 const loginPasswordOf = (c: Json): string => s(o(c.login)?.password);
 const loginUriStrings = (c: Json): string[] => jsonList(o(c.login)?.uris).map((u) => s(u.uri));
 const hiddenFieldsOf = (x: Json): Json[] => jsonList(x.fields).filter((f) => Number(f.type) === 1 && Boolean(s(f.name)));
-/** Weak on its own, or built on the item's own name or username. */
-const isWeak = (c: Json, pw: string): boolean => passwordLevel(pw, [s(c.name), s(o(c.login)?.username)]) === 0;
 const uriMatchNum = (u: Json): number | null => (typeof u.match === "number" ? u.match : null);
 
 export function listVault(): VaultList | null {

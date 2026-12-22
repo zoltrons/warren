@@ -26,6 +26,8 @@ export const store = {
   trash: new Map<string, Json>(),
   archive: new Map<string, Json>(),
   cachedList: undefined as { version: string; value: VaultList } | undefined,
+  /** Passwords already scored, with the item's name and username (vault-check.ts isWeak), for one version of the word list. */
+  weak: { version: -1, seen: new Map<string, boolean>() },
   uriIndex: undefined as { defaultMatch: number; byBase: Map<string, Set<Json>>; always: Set<Json>; equiv: Map<string, Set<string>> } | undefined,
   savedBases: undefined as Set<string> | undefined,
   passkeyIndex: undefined as Map<string, IndexedPasskey[]> | undefined,

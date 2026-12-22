@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { MATCH } from "../autofill/match.ts";
 import { invalidateCaches, store } from "./store-state.ts";
-import { breachedSites, checkLookalike, documentFormValues, formExists, passwordOwners } from "./vault-check.ts";
+import { breachedSites, checkLookalike, documentFormValues, formExists, isWeak, passwordOwners } from "./vault-check.ts";
 
 const pslJson = readFileSync(new URL("../../dist/psl.json", import.meta.url), "utf8");
 
@@ -95,3 +95,10 @@ test("passwordOwners names logins with this password saved for another site, nev
   }
 });
 
+test("a password's score is remembered with the item's own name and username, so a rename is scored again", () => {
+  const item = (name: string) => ({ name, login: { username: "ada" } });
+  assert.equal(isWeak(item("Shop"), "Rubberduckies"), false);
+  assert.equal(isWeak(item("Rubberduckies"), "Rubberduckies"), true, "built on the item's own name");
+  assert.equal(isWeak(item("Shop"), "Rubberduckies"), false);
+  assert.equal(store.weak.seen.size, 2, "the repeat was not scored");
+});
