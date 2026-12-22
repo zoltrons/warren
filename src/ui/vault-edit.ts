@@ -4,6 +4,7 @@ import { LINKED, linkedKey } from "../shared/linked-fields.ts";
 import { hasMarkup } from "../shared/markdown.ts";
 import type { VaultList } from "../shared/messages.ts";
 import { checkedOf, type Child, chipRow, enter, firstFile, h, inputVal, leave, type Props, rowOf, send, switchOf, t, UI_LOCALE, uiPref, withChevron, withReveal } from "./dom.ts";
+import { afterConflict } from "./edit-conflict.ts";
 import { type GeneratorPick, startGeneratorPick } from "./generator.ts";
 import { icon, type IconName } from "./icons.ts";
 import { renderMarkdown } from "./markdown.ts";
@@ -224,7 +225,7 @@ async function handleSaveFailure(ctx: Ctx, d: EditDraft, isNew: boolean, r: { er
   if (r.code === "conflict" && !isNew) {
     // The user decides: saving again replaces the other device's change (the draft takes the newer revision).
     const fresh = await send<Json>({ type: "getItem", id: str(d.base.id) });
-    if (fresh.ok) d.base = { ...d.base, revisionDate: fresh.data.revisionDate };
+    if (fresh.ok) d.base = afterConflict(d.base, obj(obj(JSON.parse(st.draftAtOpen))?.base) ?? {}, fresh.data);
     st.error = t("editConflict");
   } else if (r.code === "reprompt" && !isNew) {
     // Preserve the unsaved draft while asking for the master password so the user can retry saving.

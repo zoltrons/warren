@@ -618,7 +618,7 @@
     "message": "Warren ile doldur"
   },
   "editConflict": {
-    "message": "Bu öğe, sen açtıktan sonra başka bir cihazda değiştirildi. Bu değişikliklerin yerine seninkileri yazmak için yeniden kaydet, onları korumak için iptal et."
+    "message": "Bu öğe, sen açtıktan sonra başka bir cihazda ya da bir site tarafından değiştirildi. Bu değişikliklerin yerine seninkileri yazmak için yeniden kaydet (arada eklenen geçiş anahtarı kalır), onları korumak için iptal et."
   },
   "showAllResults": {
     "message": "$COUNT$ sonucun tümünü göster",

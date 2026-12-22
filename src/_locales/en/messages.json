@@ -618,7 +618,7 @@
     "message": "Fill with Warren"
   },
   "editConflict": {
-    "message": "This item was changed on another device since you opened it. Save again to replace those changes with yours, or cancel to keep them."
+    "message": "This item was changed on another device or by a site since you opened it. Save again to replace those changes with yours (a passkey added meanwhile stays), or cancel to keep them."
   },
   "showAllResults": {
     "message": "Show all $COUNT$ results",
