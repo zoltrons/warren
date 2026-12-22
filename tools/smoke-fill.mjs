@@ -452,10 +452,10 @@ scenario("inline actions require a visible frame and recover after visibility re
 });
 
 const concurrency = Math.min(6, queue.length);
-// The content script itself, on a page of its own: its listeners would outlive the scenario in a worker's page.
+// The content script itself, on a page of its own: its listeners would outlive the scenario in a worker's page. Loads
+// nothing: Helium's built-in blocker holds, then aborts, every load of its first seconds.
 async function contentPage(form) {
   const page = await context.newPage();
-  await page.goto(base, { waitUntil: "domcontentloaded" });
   await page.setContent(`<form onsubmit="return false">${form}<button>Sign in</button></form>`);
   await page.evaluate(() => {
     window.sent = [];
