@@ -15,7 +15,7 @@ export interface PageLogin {
   accountBox?: boolean;
 }
 
-export type ValueFormat = "digits" | "expCompact" | "expLong" | "yearShort";
+export type ValueFormat = "digits" | "expCompact" | "expLong" | "yearShort" | "oneLine";
 
 export interface ExecuteFill {
   /** The frame navigated away from this origin: never fill there. */

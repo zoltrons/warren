@@ -82,6 +82,8 @@ export const FORM_RULES: readonly (readonly [string, RegExp])[] = [
   ["email", /e-?mail|courriel|correo|почта/],
   ["tel", /phone|mobile|tel\b|tel[eé]f|t[eé]l[eé]phone|телефон|handy|celular|cellulare|portable|mobiel/],
   ["organization", /company|organi[sz]ation|firma|unternehmen|soci[eé]t[eé]|entreprise|empresa|azienda|организац|компани|bedrijf/],
+  // Before the whole address: "Address 2" is an address too. Never "Address (max 25 characters)".
+  ["address-line2", /(?:address|adres+e?|direcci[oó]n|indirizzo|endere[cç]o|адрес|street|stra(?:ss|ß)e|straat)\D{0,8}2(?!\d)/],
   ["address-line1", /address.?(1|line.?1)|street|stra(ss|ß)e|(^|\W)rue($|\W)|calle|(^|\W)rua($|\W)|улица|ulica|straat/],
   ["street-address", /street|address|adres|direcci[oó]n|indirizzo|endere[cç]o|адрес/],
   ["address-level2", /city|town|stadt|(^|\W)ort($|\W)|wohnort|ville|ciudad|citt[aà]|cidade|localidad|город|miasto|miejscowo|plaats/],

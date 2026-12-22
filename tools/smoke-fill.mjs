@@ -453,10 +453,10 @@ scenario("inline actions require a visible frame and recover after visibility re
 
 const concurrency = Math.min(6, queue.length);
 // The content script itself, on a page of its own: its listeners would outlive the scenario in a worker's page.
-scenario("a password corrected a moment after a typo is reported too, one submit only once", "", async () => {
+async function contentPage(form) {
   const page = await context.newPage();
   await page.goto(base, { waitUntil: "domcontentloaded" });
-  await page.setContent(`<form onsubmit="return false"><input id="u" name="username"><input id="p" type="password"><button>Sign in</button></form>`);
+  await page.setContent(`<form onsubmit="return false">${form}<button>Sign in</button></form>`);
   await page.evaluate(() => {
     window.sent = [];
     window.chrome = {
@@ -466,14 +466,31 @@ scenario("a password corrected a moment after a typo is reported too, one submit
   });
   await page.evaluate(bundle);
   await page.evaluate(contentBundle);
+  return page;
+}
+const sentBy = (page, type) => page.evaluate((type) => window.sent.filter((m) => m.type === type), type);
+
+scenario("a password corrected a moment after a typo is reported too, one submit only once", "", async () => {
+  const page = await contentPage(`<input id="u" name="username"><input id="p" type="password">`);
   await page.fill("#u", "ada");
   for (const password of ["typo", "right"]) {
     await page.fill("#p", password);
     await page.click("button");
     await page.waitForTimeout(1200);
   }
-  assert.deepEqual(await page.evaluate(() => window.sent.filter((m) => m.type === "loginSubmitted").map((m) => m.password)), ["typo", "right"]);
+  assert.deepEqual((await sentBy(page, "loginSubmitted")).map((m) => m.password), ["typo", "right"]);
   await page.close();
+});
+
+scenario("a captcha is no second address line; an apartment is", "", async () => {
+  const address = `<input name="firstname" value="Ada"><input name="address1" value="12 Main St"><input name="zipcode" value="12345">`;
+  for (const [box, want] of [[`<input name="captcha" value="x7Gk2">`, ""], [`<input name="apt_no" value="Apt 4">`, "Apt 4"], [`<input name="aptNumber" value="4">`, "4"]]) {
+    const page = await contentPage(address + box);
+    await page.click("button");
+    await page.waitForFunction(() => window.sent.some((m) => m.type === "identitySubmitted"));
+    assert.equal((await sentBy(page, "identitySubmitted"))[0].address2, want);
+    await page.close();
+  }
 });
 
 let cursor = 0;

@@ -25,6 +25,9 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - Log in with device: a connection lost right after the approval no longer means asking for a new one.
 - A large import is no longer given up after 30 seconds while the server is still saving it; trying again imported
   everything twice.
+- Forms: "Address 2" gets the second line or stays empty, not the whole address again; an address in a one-line box
+  keeps its lines apart; a card's expiry follows the "MM / YY" the box shows; a captcha is no longer saved as an
+  apartment.
 
 ## 0.1.7 — 2026-12-20
 

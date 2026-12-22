@@ -49,9 +49,12 @@ function bestSubmitButton(buttons: readonly ButtonDetails[], password: FieldDeta
 const refusesEnter = (buttons: readonly ButtonDetails[], password: FieldDetails): boolean =>
   buttons.some((b) => !b.isHidden && b.isSubmit === true && belongsWith(b, password) && RE_NEVER.test(normalizeText(b.text ?? "")));
 
+/** "MM / YY", "AA / YY", "MM / JJ", "•• / ••": a two-digit year, which with its spaces is as long as "MM/YYYY". */
+const TWO_DIGIT_YEAR = /(?<![\p{L}\d•])[\p{L}\d•]{2}\s*[/-]\s*[\p{L}\d•]{2}(?![\p{L}\d•])/u;
+
 function cardExpFormat(max: number, shape: string): ValueFormat | undefined {
   if (max === 4 || shape.includes("mmyy")) return "expCompact";
-  if (max === 7 || shape.includes("yyyy")) return "expLong";
+  if (shape.includes("yyyy") || (max === 7 && !TWO_DIGIT_YEAR.test(shape))) return "expLong";
   return undefined;
 }
 
@@ -189,12 +192,17 @@ function planLogin(
   return submit ? { ops, submit } : { ops };
 }
 
+function hintedKey(hint: string, keys: Set<string>): string | undefined {
+  // A second line the item does not have stays empty: the rules after it would type the whole address again.
+  const key = (FORM_RULES.find(([t, re]) => (keys.has(t) || t === "address-line2") && re.test(hint)) ?? DOC_RULES.find(([t, re]) => keys.has(t) && re.test(hint)))?.[0];
+  return key && keys.has(key) ? key : undefined;
+}
+
 function formKey(f: FieldDetails, keys: Set<string>): string | undefined {
   const ac = effectiveAutocompleteToken(f) ?? "";
   if (f.type === "email" || f.inputMode === "email" || ac === "email") return keys.has("email") ? "email" : undefined;
   if (AC_TOKENS.has(ac)) return keys.has(ac) ? ac : undefined;
-  const hint = fieldHint(f);
-  return (FORM_RULES.find(([t, re]) => keys.has(t) && re.test(hint)) ?? DOC_RULES.find(([t, re]) => keys.has(t) && re.test(hint)))?.[0];
+  return hintedKey(fieldHint(f), keys);
 }
 
 function planForm(page: CollectedPageDetails, keys: readonly string[]): FillPlan {
@@ -208,7 +216,8 @@ function planForm(page: CollectedPageDetails, keys: readonly string[]): FillPlan
       if (!key.startsWith("street-address") && !key.startsWith("address-line")) continue;
       if (keySet.has("street-address")) key = "street-address";
     }
-    const format = cardFormatFor(key, f);
+    // A one-line box drops line breaks: "12 Main St" and "Apt 4" would run together.
+    const format = key === "street-address" && f.type !== "textarea" ? "oneLine" : cardFormatFor(key, f);
     ops.push(format ? { fieldId: f.fieldId, source: key, format } : { fieldId: f.fieldId, source: key });
   }
   return { ops };

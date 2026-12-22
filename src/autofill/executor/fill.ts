@@ -101,6 +101,8 @@ function formatted(value: string, format: ValueFormat | undefined): string {
       return value.replace(/\/(\d\d)$/, "/20$1");
     case "yearShort":
       return value.slice(-2);
+    case "oneLine":
+      return value.replace(/\s*\n\s*/g, ", ");
     case undefined:
       return value;
   }

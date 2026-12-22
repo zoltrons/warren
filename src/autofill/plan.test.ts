@@ -124,6 +124,30 @@ test("card formats and textarea address rules match field constraints", () => {
   ]);
 });
 
+test("a second address line gets the second line, or nothing, never the whole address again", () => {
+  const p = page([
+    field(1, "text", "address1", { label: "Address 1" }),
+    field(2, "text", "address2", { label: "Address 2 (optional)" }),
+    field(3, "text", "f3", { label: "Adres 2" }),
+    field(4, "text", "f4", { label: "Address (max 25 characters)" }),
+    field(5, "textarea", "f5", { label: "Address" }),
+  ]);
+  const sources = (keys: string[]) => Object.fromEntries(planFill(p, { kind: "form", keys }).ops.map((o) => [o.fieldId, o.format ? `${o.source} ${o.format}` : o.source]));
+  const one = ["address-line1", "street-address"];
+  assert.deepEqual(sources(one), { 1: "address-line1", 4: "street-address oneLine", 5: "street-address" });
+  const mail = page([field(1, "text", "f1", { label: "E-mail address 2" })]);
+  assert.equal(planFill(mail, { kind: "form", keys: ["email", ...one] }).ops[0]?.source, "email");
+  assert.deepEqual(sources([...one, "address-line2"]), { 1: "address-line1", 2: "address-line2", 3: "address-line2", 4: "street-address oneLine", 5: "street-address" });
+});
+
+test("a card's expiry follows the year the box shows, not only its length", () => {
+  const formatOf = (placeholder: string, maxLength?: number) =>
+    planFill(page([field(1, "tel", "exp", { autocompleteType: "cc-exp", placeholder, maxLength })]), { kind: "form", keys: ["cc-exp"] }).ops[0]?.format;
+  for (const short of ["MM / YY", "AA / YY", "MM / JJ", "•• / ••", "12 / 28"]) assert.equal(formatOf(short, 7), undefined, short);
+  for (const long of ["MM/YYYY", "MM/JJJJ", "12/2028", ""]) assert.equal(formatOf(long, 7), "expLong", long);
+  assert.equal(formatOf("MM / YYYY", 9), "expLong");
+});
+
 test("autosubmit picks login buttons, refuses destructive submits, and respects truncation", () => {
   const loginFields = [field(1, "text", "username"), field(2, "password", "password")];
   const preferred = planFill(

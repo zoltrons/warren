@@ -132,7 +132,7 @@ const ID_MAP: [keyof CapturedIdentity, string[], RegExp][] = [
   ["phone", ["tel", "tel-national"], /\b(phone|tel|mobile|telefon)\b/i],
   ["company", ["organization"], /company|organization|[sş]irket/i],
   ["address1", ["address-line1", "street-address"], /address.?1|street.?addr|adres/i],
-  ["address2", ["address-line2"], /address.?2|apt|suite|daire/i],
+  ["address2", ["address-line2"], /address.?2|(?<![a-z])apt|apt(?![a-z])|suite|daire/i],
   ["city", ["address-level2"], /\b(city|town|[sş]ehir|il[cç]e)\b/i],
   ["state", ["address-level1"], /\b(state|province|region|eyalet|\bil\b)\b/i],
   ["postalCode", ["postal-code"], /postal|zip.?code|posta.?kodu/i],
