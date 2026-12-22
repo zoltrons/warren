@@ -267,9 +267,6 @@
   "folders": {
     "message": "Folders"
   },
-  "allItems": {
-    "message": "All"
-  },
   "noFolder": {
     "message": "No folder"
   },
@@ -472,12 +469,6 @@
   },
   "totpInvalid": {
     "message": "The authenticator key is not valid"
-  },
-  "totpSecret": {
-    "message": "Authenticator key (TOTP)"
-  },
-  "websitesOnePerLine": {
-    "message": "Websites (one per line)"
   },
   "save": {
     "message": "Save"
@@ -728,9 +719,6 @@
   },
   "sendDisabled": {
     "message": "Disabled"
-  },
-  "copyLink": {
-    "message": "Copy link"
   },
   "delete": {
     "message": "Delete"
@@ -1644,15 +1632,6 @@
   "fillThisSite": {
     "message": "Fill this site"
   },
-  "copyUserNameShort": {
-    "message": "Copy user"
-  },
-  "passwordStrength": {
-    "message": "Password strength"
-  },
-  "itemActions": {
-    "message": "Item actions"
-  },
   "draftDropped": {
     "message": "Unsaved edits of an item that asks for the master password again were discarded."
   },
@@ -1661,21 +1640,6 @@
   },
   "discard": {
     "message": "Discard"
-  },
-  "discardChanges": {
-    "message": "Discard changes"
-  },
-  "keepEditing": {
-    "message": "Keep editing"
-  },
-  "selectFolder": {
-    "message": "Folder"
-  },
-  "noFolderHint": {
-    "message": "No folder"
-  },
-  "itemTypeHint": {
-    "message": "Pick a type"
   },
   "searchHint": {
     "message": "Search names, usernames and websites. Use \"quotes\", -exclude, or title: username: domain: url: folder: type: is: (weak, reused, old, duplicate, insecure, expired, passkey, totp, favorite). Paste an address to find its site. Press / to jump here. On a login in the list, Ctrl+C (⌘C) copies the password, with Shift the username, with Alt the code."
@@ -1697,12 +1661,6 @@
   "dismiss": {
     "message": "Dismiss"
   },
-  "trashEmpty": {
-    "message": "Trash is empty"
-  },
-  "trashEmptyHint": {
-    "message": "Items you move to the trash wait here until you restore them or delete them for good."
-  },
   "vaultEmptyHint": {
     "message": "Add your first login, or bring your items over from another password manager."
   },
@@ -1721,17 +1679,8 @@
   "clearFilters": {
     "message": "Clear filters"
   },
-  "copiedShort": {
-    "message": "Copied"
-  },
-  "sidebarTheme": {
-    "message": "Appearance"
-  },
   "about": {
     "message": "About"
-  },
-  "sectionAll": {
-    "message": "All items"
   },
   "syncHint": {
     "message": "Last sync $P1$",
@@ -1743,12 +1692,6 @@
   },
   "loading": {
     "message": "Loading…"
-  },
-  "strengthShort": {
-    "message": "Strength"
-  },
-  "uriMatchBaseDomain": {
-    "message": "Base domain (recommended)"
   },
   "uriMatchHost": {
     "message": "Host"
@@ -2484,12 +2427,6 @@
   },
   "inArchive": {
     "message": "This item is archived. It is hidden from the list, search and autofill."
-  },
-  "archiveEmpty": {
-    "message": "Nothing is archived"
-  },
-  "archiveEmptyHint": {
-    "message": "Archive items you rarely use. They stay in your vault but leave the list, search and autofill."
   },
   "securityReport": {
     "message": "Security report"

@@ -5,7 +5,7 @@ import { linkedIdFor, linkedKey } from "../shared/linked-fields.ts";
 import { type Child, enter, h, inPanel, inputVal, isRecord, leave, rowOf, send, t, when, withChevron } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { SCHEMA, strength, strengthText } from "./vault-schema.ts";
-import { type Ctx, type EditDraft, iconButton, type Json, obj, open, refreshPageMatches, sectionTitle, settingsOf, st, str, toast } from "./vault-shared.ts";
+import { type Ctx, type EditDraft, iconButton, type Json, jsonList, obj, open, refreshPageMatches, sectionTitle, settingsOf, st, str, toast } from "./vault-shared.ts";
 import { writableCollections } from "./vault-tools.ts";
 
 export interface Prefill {
@@ -101,7 +101,6 @@ export async function pickFromPage(ctx: Ctx, isNew: boolean) {
   chrome.runtime.onMessage.addListener(listener);
 }
 
-const jsonList = (v: unknown): Json[] => (Array.isArray(v) ? v.filter(isRecord) : []);
 
 const draftUris = (login: Json | undefined) =>
   jsonList(login?.uris)

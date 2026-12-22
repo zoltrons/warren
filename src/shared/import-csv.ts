@@ -94,7 +94,8 @@ function isNoteRow(kind: string, url: string, hasPassword: boolean): boolean {
   return url === "http://sn" || /\bnote\b/.test(kind) || (/card|alias|identity|bank|passport|license/.test(kind) && !hasPassword);
 }
 
-function folderIdOf(folders: Map<string, string>, name: string): string | null {
+/** The id of the folder `name` in the import, made on first use; none for an item outside any folder. */
+export function folderIdOf(folders: Map<string, string>, name: string): string | null {
   if (!name) return null;
   const existing = folders.get(name);
   if (existing !== undefined) return existing;

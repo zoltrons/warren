@@ -280,6 +280,7 @@ export const settingsOf = (): Settings | undefined => currentCtx?.settings();
 
 export const str = (v: unknown) => (typeof v === "string" ? v : "");
 export const obj = (v: unknown): Json | undefined => (isRecord(v) ? v : undefined);
+export const jsonList = (v: unknown): Json[] => (Array.isArray(v) ? v.filter(isRecord) : []);
 
 // ---------- data ----------
 

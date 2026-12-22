@@ -267,9 +267,6 @@
   "folders": {
     "message": "Klasörler"
   },
-  "allItems": {
-    "message": "Tümü"
-  },
   "noFolder": {
     "message": "Klasör yok"
   },
@@ -472,12 +469,6 @@
   },
   "totpInvalid": {
     "message": "Doğrulayıcı anahtarı geçerli değil"
-  },
-  "totpSecret": {
-    "message": "Doğrulayıcı anahtarı (TOTP)"
-  },
-  "websitesOnePerLine": {
-    "message": "Web siteleri (her satıra bir tane)"
   },
   "save": {
     "message": "Kaydet"
@@ -728,9 +719,6 @@
   },
   "sendDisabled": {
     "message": "Devre dışı"
-  },
-  "copyLink": {
-    "message": "Bağlantıyı kopyala"
   },
   "delete": {
     "message": "Sil"
@@ -1644,15 +1632,6 @@
   "fillThisSite": {
     "message": "Bu siteyi doldur"
   },
-  "copyUserNameShort": {
-    "message": "Kullanıcıyı kopyala"
-  },
-  "passwordStrength": {
-    "message": "Parola gücü"
-  },
-  "itemActions": {
-    "message": "Öğe eylemleri"
-  },
   "draftDropped": {
     "message": "Ana parolayı yeniden soran bir kaydın kaydedilmemiş değişiklikleri atıldı."
   },
@@ -1661,21 +1640,6 @@
   },
   "discard": {
     "message": "Vazgeç"
-  },
-  "discardChanges": {
-    "message": "Değişikliklerden vazgeç"
-  },
-  "keepEditing": {
-    "message": "Düzenlemeye devam et"
-  },
-  "selectFolder": {
-    "message": "Klasör"
-  },
-  "noFolderHint": {
-    "message": "Klasör yok"
-  },
-  "itemTypeHint": {
-    "message": "Bir tür seç"
   },
   "searchHint": {
     "message": "Adlarda, kullanıcı adlarında ve web sitelerinde ara. \"Tırnak\", -hariç ya da title: username: domain: url: folder: type: is: (weak, reused, old, duplicate, insecure, expired, passkey, totp, favorite) kullan. Bir adres yapıştırırsan sitesini bulur. Buraya gelmek için / tuşuna bas. Listedeki bir girişte Ctrl+C (⌘C) parolayı, Shift ile kullanıcı adını, Alt ile kodu kopyalar."
@@ -1697,12 +1661,6 @@
   "dismiss": {
     "message": "Kapat"
   },
-  "trashEmpty": {
-    "message": "Çöp kutusu boş"
-  },
-  "trashEmptyHint": {
-    "message": "Çöp kutusuna taşıdığın öğeler, geri yükleyene ya da kalıcı olarak silene dek burada bekler."
-  },
   "vaultEmptyHint": {
     "message": "İlk girişini ekle ya da öğelerini başka bir parola yöneticisinden getir."
   },
@@ -1721,17 +1679,8 @@
   "clearFilters": {
     "message": "Filtreleri temizle"
   },
-  "copiedShort": {
-    "message": "Kopyalandı"
-  },
-  "sidebarTheme": {
-    "message": "Görünüm"
-  },
   "about": {
     "message": "Hakkında"
-  },
-  "sectionAll": {
-    "message": "Tüm öğeler"
   },
   "syncHint": {
     "message": "Son eşitleme $P1$",
@@ -1743,12 +1692,6 @@
   },
   "loading": {
     "message": "Yükleniyor…"
-  },
-  "strengthShort": {
-    "message": "Güç"
-  },
-  "uriMatchBaseDomain": {
-    "message": "Ana alan adı (önerilir)"
   },
   "uriMatchHost": {
     "message": "Ana makine"
@@ -2484,12 +2427,6 @@
   },
   "inArchive": {
     "message": "Bu öğe arşivlendi. Listede, aramada ve otomatik doldurmada gizlenir."
-  },
-  "archiveEmpty": {
-    "message": "Arşivde bir şey yok"
-  },
-  "archiveEmptyHint": {
-    "message": "Seyrek kullandığın öğeleri arşivle. Kasanda kalırlar ama listeden, aramadan ve otomatik doldurmadan çıkarlar."
   },
   "securityReport": {
     "message": "Güvenlik raporu"

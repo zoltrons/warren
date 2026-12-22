@@ -2,7 +2,7 @@
 // nothing here is copied code. Groups become folders ("Email/Work"), the recycle bin and entry histories are left
 // out, strings beyond the standard five become custom fields (hidden when KeePass protects them), and a field
 // referencing another entry's ({REF:P@I:...}) gets that entry's value.
-import type { Imported } from "./import-csv.ts";
+import { folderIdOf, type Imported } from "./import-csv.ts";
 import { child, children, parseXml, type XmlNode } from "./xml.ts";
 
 type Json = Record<string, unknown>;
@@ -109,7 +109,7 @@ export function keepassXmlToExport(text: string): Imported {
   index(root);
   const walk = (group: XmlNode, path: string) => {
     for (const entry of children(group, "Entry")) {
-      const it = item(entry, path ? folderId(folders, path) : null, byUuid);
+      const it = item(entry, folderIdOf(folders, path), byUuid);
       items.push(it);
       // An import carries no attached files: the user is told which items had them.
       if (children(entry, "Binary").length) attachmentsLeft.push(String(it.name));
@@ -122,14 +122,6 @@ export function keepassXmlToExport(text: string): Imported {
   };
   walk(root, ""); // the root group is the database itself, not a folder
   return { folders: [...folders].map(([name, id]) => ({ id, name })), items, attachmentsLeft };
-}
-
-function folderId(folders: Map<string, string>, path: string): string {
-  const existing = folders.get(path);
-  if (existing !== undefined) return existing;
-  const id = String(folders.size);
-  folders.set(path, id);
-  return id;
 }
 
 function stringsOf(entry: XmlNode): Map<string, { value: string; hidden: boolean }> {

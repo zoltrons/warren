@@ -4,7 +4,7 @@ import { linkedKey } from "../shared/linked-fields.ts";
 import { hasMarkup, toggleTask } from "../shared/markdown.ts";
 import { isInsecureUri, mainPage, toHttps } from "../shared/uri-tools.ts";
 import type { VaultItem } from "../shared/messages.ts";
-import { checkedOf, type Child, firstFile, h, isRecord, plural, send, switchOf, t, UI_LOCALE, when } from "./dom.ts";
+import { checkedOf, type Child, firstFile, h, plural, send, switchOf, t, UI_LOCALE, when } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { renderMarkdown } from "./markdown.ts";
 import { pwnedCount } from "./pwned.ts";
@@ -38,6 +38,7 @@ import {
   errorBox,
   iconButton,
   type Json,
+  jsonList,
   type MenuItem,
   narrowTo,
   obj,
@@ -59,7 +60,6 @@ import { collectionName, writableCollections, writableOrgs } from "./vault-tools
 export { label, SCHEMA, type Spec, strength } from "./vault-schema.ts";
 export { largeTypeView, qrView, repromptView, twoTap, vaultAction } from "./vault-item-parts.ts";
 
-const jsonList = (v: unknown): Json[] => (Array.isArray(v) ? v.filter(isRecord) : []);
 const fmtDate = (v: unknown) => (typeof v === "string" && v ? when(v) : "");
 
 /**
