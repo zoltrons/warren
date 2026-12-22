@@ -204,8 +204,6 @@ pub fn decrypt(s: &Session, cipher: &mut Value) -> Result<()> {
         });
         apply(obj, &mut |v| decrypt_str(key, v))?; // attachment names stay field-encrypted
         obj.extend(blob::open(key, &data)?);
-        // Marks the item for the worker: read-only until Warren writes blobs (docs/COMPATIBILITY.md).
-        obj.insert("blob".into(), Value::Bool(true));
         // The blob is authenticated as a whole, and its URIs carry no checksum.
         return Ok(());
     }
@@ -299,8 +297,6 @@ pub fn move_to_org(s: &Session, cipher: &mut Value, org: &str) -> Result<()> {
 pub fn encrypt(s: &Session, cipher: &mut Value) -> Result<()> {
     unique_keys(cipher)?;
     let obj = cipher.as_object_mut().ok_or("cipher is not an object")?;
-    // decrypt's marker for a blob item: Warren's own, never sent.
-    obj.remove("blob");
     obj.retain(|k, _| !eq_ci(k, "data"));
     let (base, item) = cipher_keys(s, obj)?;
     let key = item.as_ref().unwrap_or(base);
@@ -582,9 +578,8 @@ mod tests {
             ),
             (json!(1), json!("from blob"), json!("u"))
         );
-        assert!(c.get("card").is_none() && c.get("data").is_none() && c["blob"] == true);
+        assert!(c.get("card").is_none() && c.get("data").is_none());
         encrypt(&s, &mut c).unwrap();
-        assert!(c.get("blob").is_none());
         // A V1 account writes it back field by field.
         assert!(
             c.get("data").is_none() && c["login"]["username"].as_str().unwrap().starts_with("2.")
@@ -624,13 +619,7 @@ mod tests {
             ),
             (json!("n"), json!("https://a.test"))
         );
-        assert_eq!(
-            (
-                written["attachments"][0]["fileName"].clone(),
-                written["blob"].clone()
-            ),
-            (json!("f.txt"), json!(true))
-        );
+        assert_eq!(written["attachments"][0]["fileName"], "f.txt");
         let mut org = json!({ "type": 2, "name": "o", "organizationId": "org-1" });
         add_key(&v2, &mut org).unwrap();
         encrypt(&v2, &mut org).unwrap();

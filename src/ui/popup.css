@@ -559,7 +559,6 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 .field .trailing { display: flex; align-items: center; gap: 2px; }
 .field:has(:disabled) { opacity: var(--disabled); }
 .field-block { display: flex; flex-direction: column; gap: 4px; }
-.sheet-body .field { background: var(--surface); }
 
 /* ---------- buttons (Chrome pills: filled primary, outlined and text in the link color, tonal) ---------- */
 
@@ -1130,19 +1129,6 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .menu-item[aria-checked="true"] svg.i { color: var(--primary); }
 .menu-gap { width: 16px; flex: none; }
 
-/* ---------- sheet (row-opened form) ---------- */
-
-.sheet {
-  display: flex; flex-direction: column; gap: 12px;
-  padding: 12px;
-  background: var(--surface-container);
-  border-radius: var(--corner-medium);
-}
-.sheet-head { display: flex; align-items: center; gap: 8px; }
-.sheet-head strong { flex: 1; font-size: var(--fs-body-medium); font-weight: 500; }
-.sheet-body { display: flex; flex-direction: column; gap: 8px; }
-.sheet-actions { display: flex; justify-content: flex-end; gap: 8px; }
-
 /* ---------- vault list ---------- */
 
 .suggestions { display: flex; flex-direction: column; gap: 8px; }
@@ -1161,7 +1147,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .skeleton-line.w40 { width: 40%; }
 .skeleton-line.w70 { width: 68%; }
 .row.skeleton .body { gap: 4px; }
-.skeleton, .shimmer { animation: shimmer var(--pulse) var(--ease) infinite; }
+.skeleton { animation: shimmer var(--pulse) var(--ease) infinite; }
 @keyframes shimmer { 50% { opacity: 0.55; } }
 
 /* ---------- item view ---------- */

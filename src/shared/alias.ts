@@ -15,7 +15,7 @@ export type AliasField = "token" | "baseUrl" | "domain" | "prefix";
 
 export interface AliasSettings {
   vendor: AliasVendor;
-  /** API key / token issued by the service. Lives in storage.session, never on disk. */
+  /** API key / token issued by the service. On disk only encrypted with the user key (background/alias.ts). */
   token: string;
   /** Self-hosted API base URL; empty means the service's public API. */
   baseUrl: string;
