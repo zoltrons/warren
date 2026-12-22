@@ -62,3 +62,17 @@ test("new identity queues save bar and skips already-saved address", async () =>
   await identitySubmitted(8, "https://shop.test/addr", ident, show);
   assert.equal(shown, 1);
 });
+
+test("a login still waiting in the tab keeps its prompt; an expired one gives way", async () => {
+  let shown = 0;
+  const show = async () => { shown++; };
+  const card = { cardholderName: "Ada", number: "5555555555554444", expMonth: "12", expYear: "2030", code: "123" };
+  const login = { kind: "add", generated: true, url: "https://shop.test/signup", username: "ada", password: "made-up", token: "t", expiresAt: Date.now() + 60_000 };
+  session["save:9"] = login;
+  await cardSubmitted(9, "https://shop.test/pay", card, show);
+  assert.deepEqual([shown, session["save:9"]], [0, login]);
+  session["save:9"] = { ...login, expiresAt: Date.now() - 1 };
+  await cardSubmitted(9, "https://shop.test/pay", card, show);
+  assert.equal(shown, 1);
+  assert.equal((session["save:9"] as { kind: string }).kind, "card");
+});

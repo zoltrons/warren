@@ -6,7 +6,7 @@ import { coreCall } from "./core.ts";
 import { msg } from "./errors.ts";
 import { lockEpoch } from "./lock.ts";
 import { pageHost, readPrivate } from "./private.ts";
-import { getSettings, setTabState } from "./store.ts";
+import { getSettings, getTabState, setTabState } from "./store.ts";
 import { ensureLoaded, isUnlocked, save } from "./vault.ts";
 
 export interface CardPayload {
@@ -59,8 +59,14 @@ const cardAlreadySaved = (number: string): Promise<boolean> =>
 const identityAlreadySaved = (id: IdentityPayload): Promise<boolean> =>
   coreCall<boolean>({ op: "formExists", kind: "identity", key: identityDedupKey(id) });
 
-async function canOfferFormSave(url: string): Promise<boolean> {
-  if (!(await getSettings()).savePrompt || !(await isUnlocked())) return false;
+/** The tab has one save prompt: a login still waiting keeps it, as its (generated) password may be saved nowhere else. */
+async function loginWaits(tabId: number): Promise<boolean> {
+  const p = await getTabState("save", tabId);
+  return !!p && p.kind !== "card" && p.kind !== "identity" && p.expiresAt > Date.now();
+}
+
+async function canOfferFormSave(tabId: number, url: string): Promise<boolean> {
+  if (!(await getSettings()).savePrompt || !(await isUnlocked()) || (await loginWaits(tabId))) return false;
   if ((await readPrivate()).neverSave.includes(pageHost(url) ?? "")) return false;
   await ensureLoaded();
   return true;
@@ -73,7 +79,7 @@ export async function cardSubmitted(
   showBar: (tabId: number, epoch: number) => Promise<void>,
 ): Promise<void> {
   const epoch = lockEpoch();
-  if (!(await canOfferFormSave(url)) || (await cardAlreadySaved(card.number)) || epoch !== lockEpoch()) return;
+  if (!(await canOfferFormSave(tabId, url)) || (await cardAlreadySaved(card.number)) || epoch !== lockEpoch()) return;
   const brand = cardBrand(card.number) ?? "";
   const label = `${brand || msg("typeCard")} •••• ${cardDedupKey(card.number).slice(-4)}`;
   await setTabState("save", tabId, { kind: "card", url, token: "", expiresAt: Date.now() + FORM_SAVE_TTL_MS, card, brand, label });
@@ -87,7 +93,7 @@ export async function identitySubmitted(
   showBar: (tabId: number, epoch: number) => Promise<void>,
 ): Promise<void> {
   const epoch = lockEpoch();
-  if (!(await canOfferFormSave(url)) || (await identityAlreadySaved(identity)) || epoch !== lockEpoch()) return;
+  if (!(await canOfferFormSave(tabId, url)) || (await identityAlreadySaved(identity)) || epoch !== lockEpoch()) return;
   const label = [identity.firstName, identity.lastName].filter(Boolean).join(" ").trim() || identity.email || new URL(url).hostname;
   const sub = [identity.address1, identity.city, identity.postalCode].filter(Boolean).join(", ");
   await setTabState("save", tabId, { kind: "identity", url, token: "", expiresAt: Date.now() + FORM_SAVE_TTL_MS, identity, label, sub });
