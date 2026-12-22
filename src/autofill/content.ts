@@ -404,7 +404,9 @@ addEventListener("pageshow", (e) => { if (e.persisted && api.hasPasswordField())
 
 // ---------- save / update detection ----------
 
-const REPORT_GAP_MS = 5000;
+/** One submit can report twice (its click, then its event, by when a page may have hashed the field). No longer than that: a
+ * mistyped password is often corrected within seconds, and the save bar must not keep the typo. */
+const REPORT_GAP_MS = 1000;
 let reported = "";
 let lastReport = 0;
 

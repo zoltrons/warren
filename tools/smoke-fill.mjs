@@ -16,17 +16,19 @@ import { analyzePage } from "../src/autofill/classify.ts";
 import { planFill } from "../src/autofill/plan.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const bundle = (
-  await build({
-    absWorkingDir: root,
-    entryPoints: ["src/autofill/page.ts"],
-    bundle: true,
-    write: false,
-    format: "iife",
-    target: "chrome120",
-    logLevel: "warning",
-  })
-).outputFiles[0].text;
+const [bundle, contentBundle] = await Promise.all(
+  ["page", "content"].map(async (name) => (
+    await build({
+      absWorkingDir: root,
+      entryPoints: [`src/autofill/${name}.ts`],
+      bundle: true,
+      write: false,
+      format: "iife",
+      target: "chrome120",
+      logLevel: "warning",
+    })
+  ).outputFiles[0].text),
+);
 
 const fixtures = {
   decoy: `<input id="decoy" type="password" style="position:absolute;width:0;height:0;opacity:0;border:0">
@@ -450,6 +452,30 @@ scenario("inline actions require a visible frame and recover after visibility re
 });
 
 const concurrency = Math.min(6, queue.length);
+// The content script itself, on a page of its own: its listeners would outlive the scenario in a worker's page.
+scenario("a password corrected a moment after a typo is reported too, one submit only once", "", async () => {
+  const page = await context.newPage();
+  await page.goto(base, { waitUntil: "domcontentloaded" });
+  await page.setContent(`<form onsubmit="return false"><input id="u" name="username"><input id="p" type="password"><button>Sign in</button></form>`);
+  await page.evaluate(() => {
+    window.sent = [];
+    window.chrome = {
+      runtime: { sendMessage: async (m) => (window.sent.push(m), { ok: true, data: { rows: 0 } }), onMessage: { addListener() {} }, getURL: (p) => p },
+      i18n: { getMessage: (k) => k },
+    };
+  });
+  await page.evaluate(bundle);
+  await page.evaluate(contentBundle);
+  await page.fill("#u", "ada");
+  for (const password of ["typo", "right"]) {
+    await page.fill("#p", password);
+    await page.click("button");
+    await page.waitForTimeout(1200);
+  }
+  assert.deepEqual(await page.evaluate(() => window.sent.filter((m) => m.type === "loginSubmitted").map((m) => m.password)), ["typo", "right"]);
+  await page.close();
+});
+
 let cursor = 0;
 async function worker() {
   const page = await context.newPage();
