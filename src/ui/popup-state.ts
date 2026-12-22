@@ -1,7 +1,7 @@
 // Shared popup/settings UI state, request bus, biometric/passkey auth helpers, and form primitives.
 import type { ExportFormat, LoginRequest, Request, Response, State } from "../shared/messages.ts";
 import { createBiometricCredential, getBiometricPrf } from "./biometric.ts";
-import { type Child, errMsg, h, inputVal, newSession, type Props, send, sessionNow, t } from "./dom.ts";
+import { type Child, errMsg, h, inputVal, newSession, plural, type Props, send, sessionNow, t } from "./dom.ts";
 import { closeEmergency } from "./emergency.ts";
 import { icon } from "./icons.ts";
 import { passkeyAssertion } from "./login-passkey.ts";
@@ -127,11 +127,19 @@ export function armedLogout() {
   }
   ui.armLogout = true;
   render();
+  // The label names the offline saves a logout drops: one may have been made since this popup asked for the state.
+  void stateRequest({ type: "getState", passive: true }).then(render);
   setTimeout(() => {
     if (!ui.armLogout) return;
     ui.armLogout = false;
     render();
   }, 4000);
+}
+
+export function logoutLabel(): string {
+  if (!ui.armLogout) return t("logOut");
+  const unsent = state && "unsent" in state ? state.unsent : undefined;
+  return unsent ? plural("confirmLogOutUnsent", unsent) : t("confirmLogOut");
 }
 
 /** The server's challenge, the passkey's assertion and PRF output here, then the login in the worker. */

@@ -38,6 +38,7 @@ import {
   cancelTwoFactor,
   checkEpoch,
   completeLogin,
+  dropCache,
   guardKdf,
   kdfFromToken,
   loginLock,
@@ -315,7 +316,8 @@ async function storeSsoAccount(base: string, t: TokenResponse, owner: number): P
   const mine = newOwner();
   await lockNow();
   assertOwner(mine);
-  await removeLocal("vault", "outbox", "outboxIds", "syncedAt", "orgPolicy");
+  const account = { email, userId: jwtSubject(t.access_token), kdf, protectedUserKey: t.Key, encryptedPrivateKey: accountKeysOf(t) };
+  await dropCache(base, account);
   assertOwner(mine);
   await setLocal("account", account);
   await storeRefreshToken(tokens.refreshToken, mine);

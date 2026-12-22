@@ -56,6 +56,20 @@ export const rememberKey = async (serverUrl: string, email: string): Promise<str
   // Hashed: the token outlives a logout, and the account's email address should not stay on disk with it.
   new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${serverUrl}|${email}`))).toHex();
 
+/**
+ * Whose offline saves (outbox.ts) wait on disk: the server, the account and its user key, hashed so nothing names the
+ * account after a logout. The wrapped private key changes when the user key does (a rotation), and a save encrypted with
+ * the old key must never reach the server.
+ */
+export const outboxOwnerOf = (base: string, a: Pick<Account, "userId" | "encryptedPrivateKey" | "protectedUserKey">): Promise<string> =>
+  rememberKey(`outbox|${base}`, `${a.userId ?? ""}|${a.encryptedPrivateKey ?? a.protectedUserKey}`);
+
+/** At a login: never show a previous account's cache. Offline saves stay only when this very account made them. */
+export async function dropCache(base: string, account: Account): Promise<void> {
+  const mine = (await getLocal("outboxOwner")) === (await outboxOwnerOf(base, account));
+  await removeLocal("vault", "outboxIds", "syncedAt", "orgPolicy", ...(mine ? [] : (["outbox", "outboxOwner"] as const)));
+}
+
 export async function requireServer(): Promise<string> {
   const server = await getLocal("server");
   if (!server) throw new UserError("wrongPhase", msg("errNoServerConfigured"));
@@ -159,7 +173,7 @@ export async function completeLogin(ctx: LoginContext, t: TokenResponse): Promis
   const owner = await checkEpoch(ctx.epoch, async () => {
     // Another account from here: a refresh, a sync or a hub begun for the one before must not write over this one.
     const mine = newOwner();
-    await removeLocal("vault", "outbox", "outboxIds", "syncedAt", "orgPolicy"); // never show a previous account's cache
+    await dropCache(ctx.base, account);
     return mine;
   });
   await checkEpoch(ctx.epoch, () => setLocal("account", account));
@@ -329,11 +343,16 @@ export async function afterUnlock(account: Account, epoch: number): Promise<void
   if (account.protectedPin) void reconcilePinBackground(account, epoch).catch(() => undefined);
 }
 
-export async function logout(): Promise<void> {
+/**
+ * `dropUnsent`: the user's own logout, which said so. One nobody chose (the timeout action, a session the server ended,
+ * wrong PINs) keeps the offline saves, encrypted as they are, for that account's next login (dropCache).
+ */
+export async function logout(dropUnsent = false): Promise<void> {
   newOwner();
   stopPush();
   await lockNow();
-  await removeLocal("account", "vault", "outbox", "outboxIds", "syncedAt", "orgPolicy", "genHistory", "aliasSettings", "biometric", "private", "wordlist");
+  await removeLocal("account", "vault", "outboxIds", "syncedAt", "orgPolicy", "genHistory", "aliasSettings", "biometric", "private", "wordlist");
+  if (dropUnsent) await removeLocal("outbox", "outboxOwner");
   await chrome.storage.local.remove("lastUsed"); // clear-text stamps of older builds
   await clearPendingSaves(true);
   // An SSO login still waiting for its callback ends here too: a late one must not log an account back in.

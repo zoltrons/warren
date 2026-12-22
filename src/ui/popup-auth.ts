@@ -17,6 +17,7 @@ import {
   host,
   inTab,
   loginWithPasskey,
+  logoutLabel,
   passwordField,
   render,
   stateRequest,
@@ -374,6 +375,6 @@ export function lockedView(s: Extract<State, { phase: "locked" }>): HTMLElement 
       s.pinUnlock ? h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => ((ui.usePassword = !ui.usePassword), (ui.error = undefined), render()) }, t(withPin ? "useMasterPassword" : "usePin")) : null,
     ),
     // Leaving the account is not an unlock method: set apart and quieter.
-    h("div", { class: "actions apart" }, h("button", { type: "button", class: `btn text small ${ui.armLogout ? "danger" : "quiet"}`, disabled: ui.busy, onclick: armedLogout }, ui.armLogout ? t("confirmLogOut") : t("logOut"))),
+    h("div", { class: "actions apart" }, h("button", { type: "button", class: `btn text small ${ui.armLogout ? "danger" : "quiet"}`, disabled: ui.busy, onclick: armedLogout }, logoutLabel())),
   );
 }

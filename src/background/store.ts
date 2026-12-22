@@ -213,6 +213,8 @@ interface LocalSchema {
   vault: VaultCache;
   /** Saves made while the server could not be reached, already encrypted and shown in `vault` (outbox.ts). */
   outbox: QueuedSave[];
+  /** Whose saves `outbox` holds (account-core.ts outboxOwnerOf): it outlives a logout the user did not choose. */
+  outboxOwner: string;
   /** The server's id of each item made offline and sent since, by the id made up for it (vault.ts sentAs). */
   outboxIds: Record<string, string>;
   /** `vault.orgPolicy` on its own: read on every popup request (auto-lock), so never through the whole vault. */

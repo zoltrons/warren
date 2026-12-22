@@ -27,7 +27,7 @@ import {
 } from "../transport/vault.ts";
 import { ApiError } from "../transport/http.ts";
 import { asObject, asString, ci } from "../shared/validate.ts";
-import { auth, endIfKdfChanged, relocateRefreshToken, requireServer, UserError } from "./account.ts";
+import { auth, endIfKdfChanged, outboxOwnerOf, relocateRefreshToken, requireServer, UserError } from "./account.ts";
 import { msg } from "./errors.ts";
 import { coreAlive, coreCall, coreGeneration } from "./core.ts";
 import { assertEpoch, lockEpoch, ownerEpoch, touchAutoLock } from "./lock.ts";
@@ -193,9 +193,12 @@ function queueSave(enc: Record<string, unknown>, epoch: number): Promise<void> {
     if (!cache) throw new UserError("invalid", msg("errTheVaultIsLocked"));
     const { outbox, entry } = enqueue((await getLocal("outbox")) ?? [], enc, Date.now());
     const ciphers = withOutbox(cache.ciphers, [entry]);
-    // After the read: a logout meanwhile removed both, and they must stay removed.
+    const account = await getLocal("account");
+    if (!account) throw new UserError("sessionExpired", msg("errPleaseLogInAgain"));
+    const outboxOwner = await outboxOwnerOf(await requireServer(), account);
+    // After the reads: a logout meanwhile removed the vault, and it must stay removed.
     assertEpoch(epoch);
-    await chrome.storage.local.set({ vault: { ...cache, ciphers }, outbox });
+    await chrome.storage.local.set({ vault: { ...cache, ciphers }, outbox, outboxOwner });
     // Queued is saved: a lock now must not read as a failure (a retry would queue a new item twice). Unlock reloads.
     await coreCall({ op: "upsertCipher", cipher: localCopy(entry, cache.ciphers.find((c) => ci(c, "id") === entry.id)) }, () => assertEpoch(epoch)).catch(() => undefined);
   });

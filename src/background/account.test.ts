@@ -67,10 +67,12 @@ const noop = async () => undefined;
 };
 
 /** fetch answers per path, released by the test: each request waits for `answer(path, ...)`. */
-const waiting = new Map<string, ((r: Response) => void)[]>();
+const waiting = new Map<string, ((r: Response | Error) => void)[]>();
 globalThis.fetch = (async (url: string) => {
   const path = new URL(url).pathname;
-  return new Promise<Response>((resolve) => waiting.set(path, [...(waiting.get(path) ?? []), resolve]));
+  const r = await new Promise<Response | Error>((resolve) => waiting.set(path, [...(waiting.get(path) ?? []), resolve]));
+  if (r instanceof Error) throw r;
+  return r;
 }) as typeof fetch;
 /** Resolves once a request to `path` is out. */
 async function arrived(path: string) {
@@ -80,14 +82,14 @@ async function answer(path: string, body: unknown, status = 200) {
   await arrived(path);
   const next = waiting.get(path)?.shift();
   assert.ok(next, `no request to ${path}`);
-  next(new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
+  next(body instanceof Error ? body : new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
 }
 
 const jwt = (sub: string) => `h.${Buffer.from(JSON.stringify({ sub, email: "a@b.test" })).toString("base64url")}.s`;
 const tokens = (sub: string, refresh: string) => ({ access_token: jwt(sub), expires_in: 3600, refresh_token: refresh, Key: "2.k|k|k" });
 const KDF = { kdf: 0, kdfIterations: 600_000 };
 
-const { auth, confirmReprompt, finishSso, login, logout, unlock, unlockWithBiometric, unlockWithPin } = await import("./account.ts");
+const { auth, checkDeviceLogin, confirmReprompt, finishSso, login, logout, outboxOwnerOf, unlock, unlockWithBiometric, unlockWithPin } = await import("./account.ts");
 const { lockNow } = await import("./lock.ts");
 const { repromptGranted } = await import("./reprompt.ts");
 
@@ -454,3 +456,58 @@ test("PIN-only: the key on disk is sealed with the device key, and a lost device
   assert.equal(coreReqs.unlockPin?.protectedUserKey, "2.armed-pin");
 });
 
+/** Logs in to a@b.test as `sub`, whose user key wraps the private key `privateKey`. */
+async function logInWith(sub: string, privateKey: string) {
+  const running = login("a@b.test", "pw");
+  await answer("/identity/accounts/prelogin", KDF);
+  await answer("/identity/connect/token", { ...tokens(sub, "r1"), PrivateKey: privateKey });
+  await running;
+}
+
+test("offline saves outlive a logout nobody chose, and wait for that account and user key only", async () => {
+  local.server = { url: "https://vault.test" };
+  const queue = [{ id: "made-up", create: true, enc: { name: "2.n" }, at: 1 }];
+  const waitFor = async (userId: string, encryptedPrivateKey: string) => {
+    local.outbox = queue;
+    local.outboxOwner = await outboxOwnerOf("https://vault.test", { userId, encryptedPrivateKey, protectedUserKey: "2.k|k|k" });
+  };
+  await waitFor("user-a", "2.priv");
+  await logout(); // the timeout action, or a session the server ended
+  assert.deepEqual(local.outbox, queue);
+  assert.equal(local.vault, undefined);
+  await logInWith("user-a", "2.priv");
+  assert.deepEqual(local.outbox, queue, "the same account sends them at its next sync");
+
+  await logout();
+  await logInWith("user-b", "2.priv");
+  assert.equal(local.outbox, undefined, "another account never gets them");
+
+  await waitFor("user-a", "2.priv");
+  await logout();
+  await logInWith("user-a", "2.rotated");
+  assert.equal(local.outbox, undefined, "encrypted with a user key the account no longer has");
+
+  await waitFor("user-a", "2.priv");
+  await logout(true);
+  assert.deepEqual([local.outbox, local.outboxOwner], [undefined, undefined], "the user's own logout, which said so");
+});
+
+test("log in with device: a connection lost after the approval keeps the request for the next check", async () => {
+  await logout();
+  const deviceLogin = { email: "a@b.test", id: "req", accessCode: "code", fingerprint: "f", expiresAt: Date.now() + 60_000 };
+  session.session = { unlocked: false, deviceLogin };
+  const approved = { id: "req", publicKey: "k", key: "4.key", creationDate: "2026-12-23", requestApproved: true };
+  const lost = checkDeviceLogin();
+  await answer("/api/auth-requests/req/response", approved);
+  await answer("/identity/accounts/prelogin", new TypeError("Failed to fetch"));
+  await assert.rejects(lost, { name: "NetworkError" });
+  assert.deepEqual((session.session as { deviceLogin?: unknown }).deviceLogin, deviceLogin);
+
+  const again = checkDeviceLogin();
+  await answer("/api/auth-requests/req/response", approved);
+  await answer("/identity/accounts/prelogin", KDF);
+  await answer("/identity/connect/token", tokens("user-a", "r1"));
+  await again;
+  const now = session.session as { unlocked?: boolean; deviceLogin?: unknown };
+  assert.deepEqual([now.unlocked, now.deviceLogin], [true, undefined]);
+});

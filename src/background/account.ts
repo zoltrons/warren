@@ -31,6 +31,7 @@ export {
   cancelTwoFactor,
   confirmReprompt,
   logout,
+  outboxOwnerOf,
   PENDING_ALARM,
   relocateRefreshToken,
   requireServer,

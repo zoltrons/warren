@@ -224,7 +224,8 @@ Other content scripts are registered at runtime (`chrome.scripting.registerConte
 
 * `chrome.storage.local`: server URL, device id, encrypted vault (as returned by `/api/sync`), saves made
   while the server was out of reach (`outbox`, `background/outbox.ts`: encrypted like the vault, shown in it at
-  once, sent by the next sync before it fetches; an edit the server finds stale is kept as a new item instead),
+  once, sent by the next sync before it fetches; an edit the server finds stale is kept as a new item instead; kept through a
+  logout the user did not choose, for that account's next login),
   protected user key, KDF parameters, settings and encrypted history. A persisted refresh token is sealed
   with the user key. Legacy plaintext tokens migrate on unlock. Two-step remember tokens are plaintext
   unless disabled. `account.ts:setSignInStorage` clears them and refuses to enable the restriction while

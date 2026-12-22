@@ -236,8 +236,12 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
     whose request found no server (no answer, or a proxy's 502/503/504) waits in `storage.local` `outbox` as the
     ciphertext request it was, and the vault shows it (`background/outbox.ts`). Organization items and new items with
     collections never wait. The next sync sends the queue before storing what it fetched, with the account's own
-    token and user id, only while the account that queued it is still the one signed in (`ownerEpoch`); login and
-    logout delete the queue with the cache. An edit keeps its `lastKnownRevisionDate`: the server refuses it if the
+    token and user id, only while the account that queued it is still the one signed in (`ownerEpoch`). A logout nobody
+    chose (the timeout action, a session the server ended, wrong PINs) keeps the queue, still ciphertext and with no key
+    left on disk, beside a SHA-256 of `outbox|<server>|<user id>|<wrapped private key>` (`outboxOwner`): the next login
+    keeps it only when that matches, so another account, or this one after its user key was rotated, never sends it
+    (`dropCache`, `src/background/account-core.ts`). The user's own logout deletes it, and its button says how many
+    changes go. An edit keeps its `lastKnownRevisionDate`: the server refuses it if the
     item changed meanwhile, and the save is then kept as a new item with an in-app notice; a later offline edit of
     the same item keeps the first one's revision, so it never overwrites another device's change unseen. A save whose
     name ciphertext the server already holds (an attempt landed after all) is not sent twice, and an earlier one that

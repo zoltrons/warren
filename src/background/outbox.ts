@@ -1,6 +1,7 @@
 // Saves made while the server could not be reached. The worker already encrypted each one: the queue holds the
 // request as it would have been sent (ciphertext, like the vault cache it lives in) and the vault shows it at once.
-// The next sync sends what the server still lacks. Gone with the vault cache (logout, another account).
+// The next sync sends what the server still lacks. Kept through a logout the user did not choose, for that account's next
+// login; gone with the user's own logout and with another account's login (account-core.ts dropCache).
 import { ApiError, NetworkError } from "../transport/http.ts";
 import { asObject, asString, ci, normalizeKeys } from "../shared/validate.ts";
 

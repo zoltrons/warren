@@ -3,7 +3,7 @@ import type { State } from "../shared/messages.ts";
 import { applyTheme, checkedOf, h, inPanel, inputVal, savedTheme, setUiPref, switchOf, t, THEMES, uiPref, when, WIDTHS, withChevron } from "./dom.ts";
 import { openEmergency } from "./emergency.ts";
 import { icon } from "./icons.ts";
-import { armedLogout, host, inTab, render, ui, windowId } from "./popup-state.ts";
+import { armedLogout, host, inTab, logoutLabel, render, ui, windowId } from "./popup-state.ts";
 import { boolRow, exportImportRows, row, settingsSection, syncNow, toggle } from "./settings-data.ts";
 import { clearOpened, hasOpened, recentShown, setRecentShown } from "./vault-shared.ts";
 
@@ -106,7 +106,7 @@ export function accountSection(s: Unlocked): HTMLElement {
           ),
       // The OS biometric prompt can close the action popup; setup and unlock also work in a tab.
       !inPanel && !inTab ? row(t("openInTab"), t("openInTabHint"), icon("external"), { type: "button", onclick: () => void chrome.tabs.create({ url: location.href }) }, "button") : null,
-      row(ui.armLogout ? t("confirmLogOut") : t("logOut"), undefined, icon("logout"), { type: "button", class: "row danger", onclick: armedLogout }, "button"),
+      row(logoutLabel(), undefined, icon("logout"), { type: "button", class: "row danger", onclick: armedLogout }, "button"),
     ),
   );
 }

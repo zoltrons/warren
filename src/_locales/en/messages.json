@@ -1259,6 +1259,14 @@
   "confirmLogOut": {
     "message": "Click again to log out"
   },
+  "confirmLogOutUnsent": {
+    "message": "Click again to log out and lose $P1$ changes the server does not have",
+    "placeholders": { "P1": { "content": "$1" } }
+  },
+  "confirmLogOutUnsent_one": {
+    "message": "Click again to log out and lose $P1$ change the server does not have",
+    "placeholders": { "P1": { "content": "$1" } }
+  },
   "deleteForever": {
     "message": "Delete forever"
   },

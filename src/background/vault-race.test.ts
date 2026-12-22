@@ -748,6 +748,7 @@ test("offline: a save the server could not be reached for waits, shows at once, 
   await answer("/api/ciphers/srv", new TypeError("Failed to fetch"));
   await saving;
   assert.deepEqual((local.outbox as { id: string }[]).map((q) => q.id), ["srv"]);
+  assert.match(String(local.outboxOwner), /^[0-9a-f]{64}$/, "whose saves they are, without naming the account");
   assert.partialDeepStrictEqual((local.vault as { ciphers: unknown[] }).ciphers, [{ id: "srv", name: "2.new", revisionDate: "r1" }]);
   assert.partialDeepStrictEqual(lastReq.upsertCipher, { cipher: { id: "srv", name: "2.new" } });
 

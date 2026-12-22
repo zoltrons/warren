@@ -1259,6 +1259,14 @@
   "confirmLogOut": {
     "message": "Çıkış yapmak için yeniden tıkla"
   },
+  "confirmLogOutUnsent": {
+    "message": "Çıkış yapmak ve sunucuya gitmemiş $P1$ değişikliği silmek için yeniden tıkla",
+    "placeholders": { "P1": { "content": "$1" } }
+  },
+  "confirmLogOutUnsent_one": {
+    "message": "Çıkış yapmak ve sunucuya gitmemiş $P1$ değişikliği silmek için yeniden tıkla",
+    "placeholders": { "P1": { "content": "$1" } }
+  },
   "deleteForever": {
     "message": "Kalıcı olarak sil"
   },

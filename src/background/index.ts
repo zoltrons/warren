@@ -79,8 +79,8 @@ async function buildAccountState(
 const serverFields = (s: Server | undefined) => (s ? { serverUrl: s.url, serverVersion: s.version, webVaultVersion: s.webVault } : {});
 
 async function getState(): Promise<State> {
-  const [server, account, session, settings, syncedAt, bio] = await Promise.all([
-    getLocal("server"), getLocal("account"), getSession(), getSettings(), getLocal("syncedAt"), getLocal("biometric"),
+  const [server, account, session, settings, syncedAt, bio, outbox] = await Promise.all([
+    getLocal("server"), getLocal("account"), getSession(), getSettings(), getLocal("syncedAt"), getLocal("biometric"), getLocal("outbox"),
   ]);
   const base = { settings, ...serverFields(server), syncedAt, ...(session.ssoError ? { ssoError: session.ssoError } : {}) };
   if (!server) {
@@ -93,7 +93,7 @@ async function getState(): Promise<State> {
     return { phase: "deviceLogin", ...base, email: session.deviceLogin.email, fingerprint: session.deviceLogin.fingerprint };
   if (session.pending) await cancelTwoFactor();
   if (!account) return { phase: "loggedOut", ...base };
-  return buildAccountState(base, account, session, bio);
+  return { ...(await buildAccountState(base, account, session, bio)), ...(outbox?.length ? { unsent: outbox.length } : {}) };
 }
 
 const parseSettingHost = (v: string | undefined): string | undefined => {
@@ -193,7 +193,7 @@ const routes: { [K in Request["type"]]: (req: Extract<Request, { type: K }>) => 
   confirmReprompt: unlockedStateOp((r) => confirmReprompt(r.id, r.password)),
   repromptGranted: withUnlocked((r) => repromptGranted(r.id), false),
   lock: stateOp(() => lockNow()),
-  logout: stateOp(() => logout()),
+  logout: stateOp(() => logout(true)),
   setSettings: stateOp((r) => applySettings(r)),
   setDefaultManager: stateOp((r) => setDefaultManager(r.enabled)),
   setBasicAuth: stateOp((r) => setBasicAuth(r.enabled)),

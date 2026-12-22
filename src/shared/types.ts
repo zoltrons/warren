@@ -66,6 +66,8 @@ interface AccountState extends StateBase {
   loginRequests?: number;
   /** In-app notices waiting (background/notices.ts). */
   notices?: number;
+  /** Offline saves the server does not have yet: the user's own logout drops them. */
+  unsent?: number;
 }
 export type State =
   | (StateBase & { phase: "setup" })
