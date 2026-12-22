@@ -110,6 +110,9 @@ export const frameOf = async (p: Page, file: string) => {
     if (f) {
       await f.waitForLoadState("load").catch(() => undefined);
       await f.waitForFunction(() => document.body && document.body.offsetHeight > 20, undefined, { timeout: 3000 }).catch(() => undefined);
+      // The browser sends clicks to the page under a frame for up to ~100 ms after it appears (6 of 100 were lost), and no
+      // event tells when that ends. Users are not affected: a shipped build ignores the first 300 ms (guardClicks).
+      await p.waitForTimeout(150);
       return f;
     }
     await p.waitForTimeout(25);
