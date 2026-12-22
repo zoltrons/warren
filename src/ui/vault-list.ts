@@ -1,7 +1,7 @@
 // Vault list screen: search bar, filter picker, sort menu, banners, grouped sections and keyboard navigation.
 import { byRelevance, parseQuery } from "../shared/search.ts";
 import type { PageMatches, VaultItem } from "../shared/messages.ts";
-import { type Child, h, inputVal, plural, pruneNear, setUiPref, t, uiPref } from "./dom.ts";
+import { type Child, debounced, h, inputVal, plural, pruneNear, setUiPref, t, uiPref } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { newItem } from "./vault-edit.ts";
 import { bindRowEvents, itemRow, matches, saveFromPage, searchable, sortItems, suggestionRow } from "./vault-list-rows.ts";
@@ -293,7 +293,7 @@ function listBanner(ctx: Ctx): Child {
 }
 
 function searchControl(redraw: () => void) {
-  let typing: ReturnType<typeof setTimeout> | undefined;
+  const typed = debounced(redraw, 120);
   const reset = () => {
     st.filters.query = "";
     rememberFilters();
@@ -315,12 +315,12 @@ function searchControl(redraw: () => void) {
       rememberFilters();
       clearBtn.hidden = !st.filters.query;
       // List only, so the search box keeps focus and caret. A big vault waits for a pause in the typing.
-      clearTimeout(typing);
-      if ((st.list?.items.length ?? 0) > 1000) typing = setTimeout(redraw, 120);
+      if ((st.list?.items.length ?? 0) > 1000) typed.later();
       else redraw();
     },
     onkeydown: (e: KeyboardEvent) => {
-      // ArrowDown steps into the results; Enter opens the first one.
+      // ArrowDown steps into the results; Enter opens the first one, of what is typed and not of the list before it.
+      if ((e.key === "ArrowDown" || e.key === "Enter") && !e.isComposing) typed.flush();
       const first = document.querySelector<HTMLElement>(".list-body [role=listitem] > .row-main");
       if ((e.key === "ArrowDown" || e.key === "Enter") && first && !e.isComposing) {
         e.preventDefault();
@@ -343,7 +343,7 @@ function searchControl(redraw: () => void) {
   return {
     element: h("div", { class: "search" }, icon("search"), input, clearBtn),
     sync: () => {
-      clearTimeout(typing);
+      typed.cancel();
       input.value = st.filters.query;
       clearBtn.hidden = !st.filters.query;
       redraw();

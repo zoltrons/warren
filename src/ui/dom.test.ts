@@ -25,7 +25,7 @@ set("addEventListener", (type: string, fn: (e: unknown) => void) => (listeners[t
 
 let now = 1000;
 Date.now = () => now;
-const { ago, guardClicks, h, leave, plural, wordsStartWith, when } = await import("./dom.ts");
+const { ago, debounced, guardClicks, h, leave, plural, wordsStartWith, when } = await import("./dom.ts");
 guardClicks();
 
 test("a lock during the initial snapshot retries once without extending the timeout", async (t) => {
@@ -147,4 +147,32 @@ test("ago: minutes, hours and days in words; the date once a week has passed", (
   assert.equal(ago(at, at + 3 * 3_600_000), "3 hours ago");
   assert.equal(ago(at, at + 86_400_000), "yesterday");
   assert.equal(ago(at, at + 8 * 86_400_000), when(at));
+});
+
+test("debounced: runs once after the pause, at once on flush, never after a cancel", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    let runs = 0;
+    const d = debounced(() => runs++, 120);
+    d.flush();
+    assert.equal(runs, 0, "nothing was waiting");
+    d.later();
+    mock.timers.tick(100);
+    d.later();
+    mock.timers.tick(100);
+    assert.equal(runs, 0, "a new key starts the pause again");
+    d.flush();
+    assert.equal(runs, 1);
+    mock.timers.tick(200);
+    assert.equal(runs, 1, "a flushed run does not come twice");
+    d.later();
+    d.cancel();
+    mock.timers.tick(200);
+    assert.equal(runs, 1);
+    d.later();
+    mock.timers.tick(120);
+    assert.equal(runs, 2);
+  } finally {
+    mock.timers.reset();
+  }
 });
