@@ -101,7 +101,6 @@ export async function pickFromPage(ctx: Ctx, isNew: boolean) {
   chrome.runtime.onMessage.addListener(listener);
 }
 
-
 const draftUris = (login: Json | undefined) =>
   jsonList(login?.uris)
     .map((u) => ({ uri: str(u.uri), match: typeof u.match === "number" ? u.match : null }))
