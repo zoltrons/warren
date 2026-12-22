@@ -27,7 +27,7 @@ import {
   toTokens,
   TwoFactorRequired,
 } from "../transport/auth.ts";
-import { ApiError } from "../transport/http.ts";
+import { ApiError, NetworkError } from "../transport/http.ts";
 import { CoreError, coreCall } from "./core.ts";
 import { UserError, msg } from "./errors.ts";
 import { assertEpoch, assertOwner, lockEpoch, lockNow, newOwner, ownerEpoch } from "./lock.ts";
@@ -97,15 +97,18 @@ export async function checkDeviceLogin(): Promise<void> {
     await cancelTwoFactor();
     throw new UserError("badServer", msg("errApproveTheRequestFromAn"));
   }
-  await updateSession({ deviceLogin: undefined });
   try {
     await passwordLogin({
       base, email: d.email, kdf: await prelogin(base, d.email), authHash: d.accessCode,
       via: { kind: "device", id: d.id, accessCode: d.accessCode, key: r.key }, epoch,
     });
   } catch (e) {
+    // No answer: the approval still stands, and the popup's next check tries again until the request expires.
+    if (e instanceof NetworkError) throw e;
+    await updateSession({ deviceLogin: undefined });
     mapLoginError(e);
   }
+  await updateSession({ deviceLogin: undefined });
 }
 
 /** Other devices' requests waiting for this one, with the phrase to compare. */
@@ -314,7 +317,7 @@ async function storeSsoAccount(base: string, t: TokenResponse, owner: number): P
   assertOwner(mine);
   await removeLocal("vault", "outbox", "outboxIds", "syncedAt", "orgPolicy");
   assertOwner(mine);
-  await setLocal("account", { email, userId: jwtSubject(t.access_token), kdf, protectedUserKey: t.Key, encryptedPrivateKey: accountKeysOf(t) });
+  await setLocal("account", account);
   await storeRefreshToken(tokens.refreshToken, mine);
   assertOwner(mine);
   await updateSession({ sso: undefined, pin: undefined, accessToken: tokens.accessToken, accessExpiresAt: tokens.expiresAt });
