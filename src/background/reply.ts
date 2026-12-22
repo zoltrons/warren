@@ -17,6 +17,9 @@ export function toError(e: unknown): Response<unknown> {
 }
 
 const parallelReads = new Set<Request["type"]>([
+  // It writes, but guards itself (vault.ts commit, lock and owner epochs). Queued, a server that never answers would hold
+  // every fill and save behind it for the 30 s the request takes to give up.
+  "sync",
   "getState", "loginRequests", "notices", "vaultList", "getItem", "totp", "generate", "aliasSettings",
   "generatorHistory", "downloadAttachment", "pageMatches", "takeNewLogin", "takeFieldPick",
   "vaultFilters", "stashDraft", "readPageLogin", "sendList", "getSend", "passkeyPrompt", "repromptGranted",

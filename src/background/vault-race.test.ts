@@ -724,6 +724,12 @@ test("a lock suppresses delayed read replies but preserves committed write outco
   assert.deepEqual(replies.at(-1), { ok: true, data: "result" });
 });
 
+test("a sync runs beside the queue: a server that never answers must not hold up a fill or a save", async () => {
+  const { requestMode } = await import("./reply.ts");
+  assert.equal(requestMode("sync"), "parallel");
+  assert.equal(requestMode("fill"), "write");
+});
+
 test("a lock cancels queued reads before the handler starts", async () => {
   const { replyToRequest } = await import("./reply.ts");
   let started = false;

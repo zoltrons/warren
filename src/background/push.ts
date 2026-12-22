@@ -112,14 +112,15 @@ const RECENT_SYNC_MS = 10_000;
 
 function queueSync(skipIfRecent = false): void {
   clearTimeout(pushSync);
+  // Not in the router's queue: see "sync" in reply.ts.
   pushSync = setTimeout(() => {
-    enqueueWork(async () => {
+    void (async () => {
       if (!(await isUnlocked())) return;
       const age = Date.now() - ((await getLocal("syncedAt")) ?? 0);
       if (skipIfRecent && age >= 0 && age < RECENT_SYNC_MS) return;
       if (await sync(false)) void resumePasskeys().catch(() => undefined);
       await updateTabUi();
-    });
+    })().catch((e: unknown) => console.error(e));
   }, 1000);
 }
 

@@ -65,7 +65,8 @@ restriction has its own authenticated route because changing it has side effects
 `DIRECT_SETTING_KEYS`. Use `updateSettings(manualFillSettings)` to apply the preset to the latest
 settings inside the write queue. A popup or side panel can have an older snapshot.
 Classify new UI reads in `src/background/reply.ts` as parallel or queued. Both get a final epoch
-check before the reply. Keep the guards at each sensitive operation inside the handler too.
+check before the reply. Keep the guards at each sensitive operation inside the handler too. `sync` runs beside the
+queue on purpose: queued, a server that never answers would hold up every fill and save.
 
 | Concern | Go to | Notes |
 |---|---|---|

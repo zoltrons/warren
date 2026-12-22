@@ -337,8 +337,8 @@ function handleUiMessage(raw: unknown, reply: (r: Response<unknown>) => void): b
   }
   const mode = requestMode(req.type);
   const run = replyToRequest(() => dispatchBy("type", routes, req), mode !== "write", reply);
-  if (mode === "parallel") void run();
-  else if (req.type === "lock") void run().then(updateTabUi);
+  if (mode === "parallel" && req.type !== "sync") void run();
+  else if (mode === "parallel" || req.type === "lock") void run().then(updateTabUi);
   else queue = queue.then(run, run).then(updateTabUi);
   return true;
 }
