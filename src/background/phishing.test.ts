@@ -19,8 +19,11 @@ let onSettings: ((changes: Record<string, { oldValue?: unknown; newValue?: unkno
   runtime: {
     getURL: (p: string) => `chrome-extension://warren/${p}`,
     // The crypto worker: the vault holds microsoft.com, and the lookalike check answers like the real one.
-    sendMessage: async ({ req }: { req: { op: string; url?: string } }) =>
-      req.op === "checkLookalike" && req.url?.includes("rnicrosoft") ? { ok: true, value: { kind: "lookalike", similarTo: "microsoft.com" } } : { ok: true, value: null },
+    sendMessage: async ({ req }: { req: { op: string; url?: string } }) => {
+      if (req.op === "checkLookalike" && req.url?.includes("rnicrosoft")) return { ok: true, value: { kind: "lookalike", similarTo: "microsoft.com" } };
+      if (req.op === "checkLookalike" && req.url?.includes("microsofd")) return { ok: true, value: { kind: "lookalike", similarTo: "microsoft.com", near: true } };
+      return { ok: true, value: null };
+    },
   },
   offscreen: { hasDocument: async () => true },
 };
@@ -66,6 +69,7 @@ test("lookalike: while unlocked, a site imitating a vault site gets the warning 
   assert.equal(await checkNavigation(3, "https://rnicrosoft.com/login"), true);
   assert.equal(updates.at(-1)?.url, `chrome-extension://warren/phishing.html?like=microsoft.com#${encodeURIComponent("https://rnicrosoft.com/login")}`);
   assert.equal(await checkNavigation(3, "https://microsoft.com/"), false);
+  assert.equal(await checkNavigation(3, "https://microsofd.com/"), false, "one letter off may be a real brand: the popup's hint, not a blocked page");
   local.settings = { lookalikeWarnings: false };
   assert.equal(await checkNavigation(3, "https://rnicrosoft.com/login"), false);
   local.settings = {};

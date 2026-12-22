@@ -11,12 +11,15 @@ test("findLookalike detects punycode and visual confusables without false positi
   assert.deepEqual(findLookalike("g00gle.com", saved, psl), { kind: "lookalike", similarTo: "google.com" });
   assert.deepEqual(findLookalike("paypa1.com", saved, psl), { kind: "lookalike", similarTo: "paypal.com" });
   assert.deepEqual(findLookalike("rnicrosoft.com", saved, psl), { kind: "lookalike", similarTo: "microsoft.com" });
-  assert.deepEqual(findLookalike("githuub.com", saved, psl), { kind: "lookalike", similarTo: "github.com" });
-  assert.deepEqual(findLookalike("goolge.com", saved, psl), { kind: "lookalike", similarTo: "google.com" });
-  assert.deepEqual(findLookalike("payapl.com", saved, psl), { kind: "lookalike", similarTo: "paypal.com" });
+  assert.deepEqual(findLookalike("githuub.com", saved, psl), { kind: "lookalike", similarTo: "github.com", near: true });
+  assert.deepEqual(findLookalike("goolge.com", saved, psl), { kind: "lookalike", similarTo: "google.com", near: true });
+  assert.deepEqual(findLookalike("payapl.com", saved, psl), { kind: "lookalike", similarTo: "paypal.com", near: true });
   assert.deepEqual(findLookalike("xn--pple-43d.com", saved, psl), { kind: "punycode" });
   assert.equal(findLookalike("accounts.google.com", saved, psl), undefined);
   assert.equal(findLookalike("example.org", saved, psl), undefined);
+  // A brand's own site in another country, not an imitation; and a real brand one letter away is only a hint.
+  for (const own of ["www.google.com.tr", "google.co.uk", "microsoft.de"]) assert.equal(findLookalike(own, saved, psl), undefined, own);
+  assert.deepEqual(findLookalike("paypay.ne.jp", saved, psl), { kind: "lookalike", similarTo: "paypal.com", near: true });
 });
 
 test("suspiciousFormAction flags cross-site and http-downgrade form targets only", () => {

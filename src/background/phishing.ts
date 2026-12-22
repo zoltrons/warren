@@ -53,11 +53,11 @@ async function allowed(host: string): Promise<boolean> {
   return Array.isArray(list) && list.includes(host);
 }
 
-/** The vault site `u` imitates (worker `checkLookalike`, confusable letters only, not punycode alone); unlocked only. */
+/** The vault site `u` imitates (worker `checkLookalike`, confusable letters only, not punycode or one other letter); unlocked only. */
 async function lookalikeOf(u: URL): Promise<string | undefined> {
   if (!(await isUnlocked())) return undefined;
   const w = await coreCall<LookalikeWarning | null>({ op: "checkLookalike", url: u.href }).catch(() => null);
-  return w?.kind === "lookalike" ? w.similarTo : undefined;
+  return w?.kind === "lookalike" && !w.near ? w.similarTo : undefined;
 }
 
 /** Why `u` gets the warning page: on the phishing list, or imitating a vault site (its name). */

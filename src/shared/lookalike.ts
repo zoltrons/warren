@@ -5,6 +5,8 @@ import { isLoopback } from "./url.ts";
 export interface LookalikeWarning {
   kind: "punycode" | "lookalike";
   similarTo?: string;
+  /** One letter off rather than drawn to look the same: real brands are too (paypay, paypal), so it is only a hint. */
+  near?: true;
 }
 
 const SKELETON_MAP: [RegExp, string][] = [
@@ -42,16 +44,15 @@ function editDistanceOne(a: string, b: string): boolean {
 
 const mainLabel = (baseDomain: string): string => baseDomain.split(".")[0] ?? "";
 
-const isConfusable = (pageMain: string, pageSkel: string, saved: string): boolean => {
+const isNear = (pageMain: string, pageSkel: string, saved: string): boolean => {
   const savedMain = mainLabel(saved);
-  const savedSkel = skeleton(savedMain);
-  if (savedSkel.length < 5) return false;
-  return pageSkel === savedSkel || (pageMain.length >= 6 && savedMain.length >= 6 && editDistanceOne(pageSkel, savedSkel));
+  return pageMain.length >= 6 && savedMain.length >= 6 && editDistanceOne(pageSkel, skeleton(savedMain));
 };
 
 /**
  * Checks whether `pageHost` is an IDN punycode host or visually confusable with any saved vault base domain.
- * Returns undefined when the page already is a saved base domain. Equivalent domains never mute it: the server sends
+ * Returns undefined when the page already is a saved base domain, or a saved name under another ending (google.com.tr
+ * for google.com): brands own those, and nothing in the name tells a real one from a fake one. Equivalent domains never mute it: the server sends
  * them without a MAC (SECURITY.md 10a).
  */
 export function findLookalike(pageHost: string, savedBaseDomains: readonly string[], psl: Psl): LookalikeWarning | undefined {
@@ -64,8 +65,12 @@ export function findLookalike(pageHost: string, savedBaseDomains: readonly strin
   const pageMain = mainLabel(pageBase);
   const pageSkel = skeleton(pageMain);
   if (pageSkel.length < 5) return undefined;
-  for (const saved of savedSet) if (isConfusable(pageMain, pageSkel, saved)) return { kind: "lookalike", similarTo: saved };
-  return undefined;
+  const all = [...savedSet];
+  if (all.some((saved) => mainLabel(saved) === pageMain)) return undefined;
+  const same = all.find((saved) => skeleton(mainLabel(saved)) === pageSkel);
+  if (same) return { kind: "lookalike", similarTo: same };
+  const near = all.find((saved) => isNear(pageMain, pageSkel, saved));
+  return near ? { kind: "lookalike", similarTo: near, near: true } : undefined;
 }
 
 /** Without the suffix list the whole host counts: guessing the last two labels makes bank.co.uk and evil.co.uk one site. */

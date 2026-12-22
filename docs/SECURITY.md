@@ -514,8 +514,9 @@ short on purpose. Either way the reason is given here or in Known gaps.
   64-bit hashes of the hosts (`src/shared/phish-list.ts`, `src/background/phishing.ts`). A download under 1 000 hosts
   never replaces a working list. A match sends the tab to `phishing.html`; its "Continue anyway" allows that host for
   the browser session (`storage.session`, which content scripts cannot reach). The same page warns, while unlocked,
-  before a site whose registrable name is confusable with a vault site (the worker's `checkLookalike`, the popup's
-  check). A typed password that a login for another site holds makes the worker name that login and its site to the
+  before a site whose registrable name is drawn to look like a vault site's (the worker's `checkLookalike`, the popup's
+  check). The same name under another ending (google.com.tr for google.com) gets no warning, and a name one letter off
+  (`near`) only the popup's hint: both are often the brand's own or another real brand. A typed password that a login for another site holds makes the worker name that login and its site to the
   save bar (`passwordOwners`, `src/offscreen/vault-check.ts`): the bar frame gets a name and a domain, as it already
   gets the choices of an update, never a password. The bar shows it on the masked password's own line (one line,
   ellipsized), because the frame's height reaches the page: a taller bar would tell a page that submits guessed
