@@ -178,7 +178,8 @@ interface VaultState {
   itemFailedFor: string | undefined;
   overlay: Overlay | undefined;
   reveal: Set<string>;
-  totp: { code: string; next: string; period: number; remaining: number } | undefined;
+  /** `endsAt`: when the code runs out (epoch ms). */
+  totp: { code: string; next: string; period: number; remaining: number; endsAt: number } | undefined;
   totpFailed: string | undefined;
   confirmDelete: number;
   armed: string;

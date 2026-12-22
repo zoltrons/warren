@@ -29,6 +29,7 @@ All notable changes to Warren. Versions match the `v*` release tags.
   keeps its lines apart; a card's expiry follows the "MM / YY" the box shows; a captcha is no longer saved as an
   apartment.
 - A file moved or deleted after you chose it for a Send or an attachment gives an error; before, Create stayed busy.
+- The countdown of a one-time code is right after the computer slept or the tab was in the background.
 
 ## 0.1.7 — 2026-12-20
 

@@ -238,7 +238,8 @@ export function hideForReprompt(ctx: Ctx, id: string) {
 
 function tickTotp(ctx: Ctx, id: string) {
   if (!st.totp) return;
-  st.totp.remaining -= 1;
+  // By the clock, not by counted ticks: a hidden tab's timers slow down and a sleeping computer's stop.
+  st.totp.remaining = Math.ceil((st.totp.endsAt - Date.now()) / 1000);
   if (st.totp.remaining <= 0) {
     clearInterval(timers.totp);
     void refreshTotp(ctx, id);
@@ -264,7 +265,7 @@ export async function refreshTotp(ctx: Ctx, id: string) {
     st.totpFailed = id;
     return ctx.rerender();
   }
-  st.totp = { code: r.data.code, next: r.data.next, period: r.data.period || 30, remaining: r.data.remaining };
+  st.totp = { code: r.data.code, next: r.data.next, period: r.data.period || 30, remaining: r.data.remaining, endsAt: Date.now() + r.data.remaining * 1000 };
   ctx.rerender();
   clearInterval(timers.totp);
   timers.totp = setInterval(() => tickTotp(ctx, id), 1000);
