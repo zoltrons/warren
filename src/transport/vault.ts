@@ -25,6 +25,9 @@ export async function fullSync(base: string, token: string): Promise<SyncRespons
   return parse(syncResponse, await call(base, "GET", "/api/sync?excludeDomains=false", { token }));
 }
 
+/** The default request timeout is too short for a 25 MB body on a slow uplink, or a server saving thousands of items. */
+const uploadTimeout = () => AbortSignal.timeout(5 * 60_000);
+
 const cipherPath = (id: string, suffix = "") => `/api/ciphers/${encodeURIComponent(id)}${suffix}`;
 const sendPath = (id: string, suffix = "") => `/api/sends/${encodeURIComponent(id)}${suffix}`;
 
@@ -77,7 +80,7 @@ export async function trashCipher(base: string, token: string, id: string): Prom
 }
 
 export async function importCiphers(base: string, token: string, data: { ciphers: unknown[]; folders: unknown[]; folderRelationships: unknown[] }): Promise<void> {
-  await call(base, "POST", "/api/ciphers/import", { token, json: data });
+  await call(base, "POST", "/api/ciphers/import", { token, json: data, signal: uploadTimeout() });
 }
 
 /** Re-checks the master password (400 when wrong). */
@@ -89,9 +92,6 @@ export async function verifyPassword(base: string, token: string, masterPassword
 
 const attachmentPath = (cipherId: string, attachmentId?: string) =>
   cipherPath(cipherId, `/attachment${attachmentId ? `/${encodeURIComponent(attachmentId)}` : ""}`);
-
-/** The default request timeout is too short for a 25 MB body on a slow uplink. */
-const uploadTimeout = () => AbortSignal.timeout(5 * 60_000);
 
 /** An encrypted attachment for a 25 MB file, with the EncArrayBuffer framing: 40 MB is ample. */
 const MAX_ATTACHMENT_BYTES = 40 * 1024 * 1024;

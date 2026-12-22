@@ -23,6 +23,8 @@ All notable changes to Warren. Versions match the `v*` release tags.
   Warren just made for a sign-up.
 - Saving an item again after "changed on another device" keeps a passkey a site added while the editor was open.
 - Log in with device: a connection lost right after the approval no longer means asking for a new one.
+- A large import is no longer given up after 30 seconds while the server is still saving it; trying again imported
+  everything twice.
 
 ## 0.1.7 — 2026-12-20
 

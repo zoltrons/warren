@@ -1,7 +1,8 @@
 // The transport must not let a broken or hostile server exhaust the worker's memory.
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { ApiError, MAX_RESPONSE_BYTES, NetworkError, readBytes, stallTimeout } from "./http.ts";
+import { ApiError, MAX_RESPONSE_BYTES, NetworkError, readBytes, STALL_MS, stallTimeout } from "./http.ts";
+import { fullSync, importCiphers } from "./vault.ts";
 
 const stream = (chunks: Uint8Array[], headers: Record<string, string> = {}) =>
   new Response(
@@ -65,6 +66,27 @@ test("stallTimeout aborts only after a quiet stretch, and progress resets it", (
     mock.timers.tick(30);
     assert.equal(stopped.signal.aborted, false);
   } finally {
+    mock.timers.reset();
+  }
+});
+
+test("an import is not given up like a dead request: a retry would import everything twice", async () => {
+  const realFetch = globalThis.fetch;
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const signals: AbortSignal[] = [];
+  globalThis.fetch = ((_url: string, init: RequestInit) => new Promise((_, reject) => {
+    const signal = init.signal!;
+    signals.push(signal);
+    signal.addEventListener("abort", () => reject(signal.reason as Error));
+  })) as typeof fetch;
+  try {
+    void importCiphers("https://vault.test", "t", { ciphers: [{}], folders: [], folderRelationships: [] });
+    const sync = fullSync("https://vault.test", "t");
+    mock.timers.tick(STALL_MS + 1);
+    await assert.rejects(sync, NetworkError);
+    assert.deepEqual(signals.map((s) => s.aborted), [false, true]);
+  } finally {
+    globalThis.fetch = realFetch;
     mock.timers.reset();
   }
 });
