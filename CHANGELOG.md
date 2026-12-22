@@ -33,6 +33,8 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - Search in a vault of over 1000 items: Enter right after typing opens the first match, not the first of the list
   before it.
 - "Save login from page" updates the saved login when only the case of the user name differs, as the save bar does.
+- The passkey menu under a sign-in field no longer closes and reopens while you pick, when a sync lists the same
+  passkeys in another order.
 
 ## 0.1.7 — 2026-12-20
 

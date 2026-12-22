@@ -109,7 +109,7 @@ const { coreAlive, coreCall } = await import("./core.ts");
 const { lockNow, newOwner } = await import("./lock.ts");
 const { addGeneratorHistory, resealLegacy } = await import("./seal.ts");
 const { ApiError } = await import("../transport/http.ts");
-const { onPasskeyPort, passkeyDecision, rememberFill } = await import("./passkey.ts");
+const { onPasskeyPort, passkeyDecision, rememberFill, resumePasskeys } = await import("./passkey.ts");
 const { curveInput, withChosenAlg } = await import("./passkey-rp.ts");
 const { setTabState } = await import("./store.ts");
 
@@ -377,6 +377,32 @@ test("two conditional creates at once after one fill make one passkey", async ()
   for (let i = 0; i < 200 && a.posted.length + b.posted.length < 1; i++) await new Promise((r) => setTimeout(r, 5));
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(ops.filter((o) => o === "passkeyCreate").length, 1);
+});
+
+test("a sync redraws a passkey menu only when its passkeys changed, not when their order did", async () => {
+  unlock();
+  const tabs = (globalThis as unknown as { chrome: { tabs: { sendMessage: unknown } } }).chrome.tabs;
+  const original = tabs.sendMessage;
+  let redraws = 0;
+  tabs.sendMessage = async (_tab: number, m: { type: string }) => void (redraws += Number(m.type === "passkeyAvailable"));
+  const passkey = (n: string) => ({ itemId: `item-${n}`, credentialId: `cred-${n}`, userName: n, name: "a" });
+  reply.passkeyCandidates = [passkey("one"), passkey("two")];
+  const port = pagePort(4);
+  try {
+    port.send({ kind: "get", conditional: true, options: { challenge: "Y2hhbGxlbmdl", allow: [], userVerification: "preferred" } });
+    for (let i = 0; i < 200 && !redraws; i++) await new Promise((r) => setTimeout(r, 5));
+    assert.equal(redraws, 1, "the waiting request is announced once");
+    reply.passkeyCandidates = [passkey("two"), passkey("one")];
+    await resumePasskeys();
+    assert.equal(redraws, 1);
+    reply.passkeyCandidates = [passkey("two"), passkey("one"), passkey("three")];
+    await resumePasskeys();
+    assert.equal(redraws, 2);
+  } finally {
+    port.send({ abort: true }); // ends its wait, whose timer would keep the test process alive
+    delete reply.passkeyCandidates;
+    tabs.sendMessage = original;
+  }
 });
 
 test("a page renaming its account in a loop gets only a few saves", async () => {

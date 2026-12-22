@@ -56,7 +56,8 @@ interface Pending {
   done(r: PasskeyResult): void;
 }
 
-const candidateKey = (list: PasskeyCandidate[]) => list.map((c) => `${c.itemId}\0${c.credentialId}\0${c.userName}\0${c.name}`).join("\n");
+/** Sorted: a sync can list the same passkeys in another order, which is no reason to redraw a menu the user is clicking in. */
+const candidateKey = (list: PasskeyCandidate[]) => list.map((c) => `${c.itemId}\0${c.credentialId}\0${c.userName}\0${c.name}`).toSorted().join("\n");
 
 // In memory on purpose: if the service worker dies, the relay reconnects conditional gets and falls back modal calls.
 const pending = new Map<string, Pending>();
