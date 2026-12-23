@@ -2,7 +2,7 @@
 
 All notable changes to Warren. Versions match the `v*` release tags.
 
-## 0.1.9 — Unreleased
+## 0.1.8.1 — 2026-12-23
 
 ### Changed
 

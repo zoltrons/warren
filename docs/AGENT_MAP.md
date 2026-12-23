@@ -308,7 +308,8 @@ effect; mention a new permission or dependency explicitly.
 
 **Version bump** (commit `Version X.Y.Z`): `src/manifest.json`, `package.json`, `package-lock.json` (the root
 `version` fields), `dev/preview/stub.ts` (`getManifest`), and the dated `## X.Y.Z — YYYY-MM-DD` section in
-`CHANGELOG.md`.
+`CHANGELOG.md`. A small follow-up to a release may be `X.Y.Z.N`: Chrome orders it after `X.Y.Z`, but npm refuses a
+fourth part, so `package.json` and `package-lock.json` stay at `X.Y.Z`.
 
 **Release.** Only when the owner asks. After the `Version X.Y.Z` commit is pushed to `main`:
 `bash tools/release.sh X.Y.Z`. It starts a full `ci` run on that commit (every job, whatever the change; a passed
