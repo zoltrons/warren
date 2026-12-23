@@ -35,10 +35,11 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - Plainer words: "Timeout action" is "When the time is up", "URI match detection" is "Website matching", and the
   inline menu is called the autofill menu everywhere. The Turkish texts use one word for a passkey and one way of
   addressing you.
-- A new look in Warren's own snow and night cherry: calm, flat surfaces, with raspberry (ear pink at night) for a
-  screen's one main action and a light wash of it on the other buttons. The rabbit leads the search box and peeks over
-  the password box when Warren is locked. The tab bar is a floating capsule, item icons have solid colors, an item
-  reads as a table of names and values, and text and icons are drawn sharper.
+- A new look in Warren's own snow and night cherry, in soft layers: white (or cherry) cards lie on a plain page with a
+  faint shadow, and lines thin out at their ends. Raspberry (ear pink at night) marks a screen's one main action, with
+  a light wash of it on the other buttons. The rabbit leads the search box and peeks over the password box when Warren
+  is locked. The tab bar is a floating capsule, item icons have solid colors, an item reads as a table of names and
+  values, and text and icons are drawn sharper.
 - Input fields are one quiet line, the name on the left and the value beside it, with a colored edge on the one in
   use. With the system's "increase contrast" setting they get a full outline.
 - Lock screen: the PIN or password box comes first, and "Unlock with biometrics" sits under the Unlock button.
