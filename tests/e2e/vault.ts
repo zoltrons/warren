@@ -1,7 +1,7 @@
 // e2e group "vault": vault list, items, edit, folders, trash, orgs, import/export, settings.
 // Runs alone with --only vault (run.ts), together with the groups it imports.
 import assert from "node:assert/strict";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { answerAuthRequest, authRequestStatus, createAuthRequest, passwordToken, pendingAuthRequests } from "../../src/transport/auth.ts";
@@ -394,6 +394,40 @@ await step("security report: breach check finds only the login whose hash HIBP l
   s0.done();
   await page.evaluate(() => chrome.runtime.sendMessage({ type: "sync", force: true }));
   await page.waitForFunction(() => !document.body.textContent?.includes("Dropbox no 2FA"));
+});
+
+await step("duplicate logins: merged into the chosen one, the copy goes to the trash", async () => {
+  const s = await apiSession(vaultUser);
+  const uris = [{ uri: "https://dupe.example/login", match: null }];
+  const keyValue = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ format: "der", type: "pkcs8" }).toString("base64url");
+  const fido2 = { credentialId: randomUUID(), keyType: "public-key", keyAlgorithm: "ECDSA", keyCurve: "P-256", keyValue, rpId: "dupe.example", userHandle: "AQID", userName: "ada", counter: "0", discoverable: "true", creationDate: new Date().toISOString() };
+  const kept = await s.create({ type: 1, name: "Dupe kept", login: { username: "ada", password: "still-valid", uris } });
+  const copy = await s.create({ type: 1, name: "Dupe copy", notes: "from the import", login: { username: "Ada", password: "outdated", totp: TOTP_KEY, fido2Credentials: [fido2], uris: [...uris, { uri: "https://dupe.example/admin", match: null }] } });
+  await page.evaluate(() => chrome.runtime.sendMessage({ type: "sync", force: true }));
+  await rows().filter({ hasText: "Dupe copy" }).first().waitFor();
+  await openSettings("Security watchdog");
+  await page.getByRole("button", { name: "Duplicate logins" }).click();
+  await page.getByRole("heading", { name: "dupe.example" }).waitFor();
+  await page.getByRole("button", { name: "Merge 2 logins" }).click();
+  await page.getByRole("menuitem", { name: /Dupe kept/ }).click();
+  await page.getByRole("status").filter({ hasText: "Merged" }).waitFor();
+  assert.equal(await page.getByRole("heading", { name: "dupe.example" }).count(), 0);
+  const all = await s.ciphers();
+  const merged = all.find((x) => x.id === kept.id);
+  assert.equal(merged?.login?.password, "still-valid");
+  assert.equal(merged?.login?.totp, TOTP_KEY);
+  assert.equal(merged?.notes, "from the import");
+  assert.equal(merged?.login?.fido2Credentials?.[0]?.keyValue, keyValue, "the passkey's private key survived the merge");
+  assert.deepEqual(merged?.login?.uris?.map((u: { uri: string }) => u.uri), ["https://dupe.example/login", "https://dupe.example/admin"]);
+  assert.equal(merged?.passwordHistory?.[0]?.password, "outdated");
+  assert.ok(all.find((x) => x.id === copy.id)?.deletedDate, "the copy is not in the trash");
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("heading", { name: "Security watchdog" }).waitFor();
+  await page.getByRole("button", { name: "Vault", exact: true }).click();
+  for (const id of [kept.id, copy.id]) await call(BASE, "DELETE", `/api/ciphers/${id}`, { token: s.token });
+  s.done();
+  await page.evaluate(() => chrome.runtime.sendMessage({ type: "sync", force: true }));
+  await page.waitForFunction(() => !document.body.textContent?.includes("Dupe kept"));
 });
 
 await step("server HIBP proxy: without an admin key the extension's lookup says so", async () => {

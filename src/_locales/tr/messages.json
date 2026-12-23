@@ -665,6 +665,9 @@
   "fillAnyway": {
     "message": "Yine de doldur"
   },
+  "fillAddSite": {
+    "message": "Doldur ve bu siteyi ekle"
+  },
   "fillNoMatch": {
     "message": "Bu giriş $P1$ için kayıtlı değil. Orada doldurmak parolanı yanlış siteye verebilir.",
     "placeholders": {
@@ -939,6 +942,40 @@
   },
   "settingsReportHint": {
     "message": "Kasanızdaki zayıf, tekrar kullanılan ve sızmış parolaları bulun"
+  },
+  "settingsDuplicatesHint": {
+    "message": "Aynı site ve kullanıcı adıyla birden çok kez kaydedilmiş girişleri birleştir"
+  },
+  "duplicates": {
+    "message": "Yinelenen girişler"
+  },
+  "duplicatesHint": {
+    "message": "Birleştirince tek bir giriş kalır; tüm kopyaların web siteleri, notları, özel alanları, kodu ve geçiş anahtarı onda toplanır. Hangi parolanın kalacağını sen seçersin: diğerleri parola geçmişine, diğer kopyalar çöp kutusuna gider."
+  },
+  "duplicatesNone": {
+    "message": "Yinelenen giriş yok"
+  },
+  "mergeLogins": {
+    "message": "$P1$ girişi birleştir",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "mergeKeep": {
+    "message": "$P2$ tarihli parola kalsın ($P1$)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "merged": {
+    "message": "Birleştirildi, diğer kopyalar çöp kutusunda"
   },
   "settingsSub_watchdog": {
     "message": "Zayıf, tekrarlı ve sızmış parolalar"
@@ -2828,6 +2865,9 @@
   },
   "errReprompt": {
     "message": "Bu öğeyi kullanmak için Warren'da ana parolanı gir"
+  },
+  "errMerge": {
+    "message": "Bu girişler birleştirilmedi: birden fazlasının kendi geçiş anahtarı veya ekleri var ya da biri bu arada değişti."
   },
   "errCannotReachServer": {
     "message": "Sunucuya ulaşılamıyor. Bağlantını ve sunucu adresini denetle."

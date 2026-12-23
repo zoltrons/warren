@@ -99,19 +99,31 @@ export function byRelevance<T extends { name: string }>(items: T[], query: strin
     .map((x) => x.item);
 }
 
-/** Ids of logins that share a site (host of the first website) and a username with another login: import leftovers. */
-export function duplicateIds(items: readonly { id: string; type: number; sub: string; uris: string[] }[]): Set<string> {
-  const byKey = new Map<string, string[]>();
+type Listed = Pick<VaultItem, "id" | "type" | "sub" | "uris">;
+
+function grouped<T extends Listed>(items: readonly T[], owner: (i: T) => string): T[][] {
+  const byKey = new Map<string, T[]>();
   for (const i of items) {
-    const host = i.type === 1 ? (i.uris.map(website).find(Boolean)?.hostname.replace(/^www\./, "") ?? "") : "";
+    // With its port: services on one home server are different sites.
+    const host = i.type === 1 ? (i.uris.map(website).find(Boolean)?.host.replace(/^www\./, "") ?? "") : "";
     if (!host) continue;
-    const key = `${host}\n${fold(i.sub)}`;
-    const ids = byKey.get(key);
-    if (ids) ids.push(i.id);
-    else byKey.set(key, [i.id]);
+    const key = `${host}\n${fold(i.sub)}\n${owner(i)}`;
+    const group = byKey.get(key);
+    if (group) group.push(i);
+    else byKey.set(key, [i]);
   }
-  return new Set([...byKey.values()].filter((ids) => ids.length > 1).flat());
+  return [...byKey.values()].filter((g) => g.length > 1);
 }
+
+/** Ids of logins that share a site (host and port of the first website) and a username with another login: import leftovers. */
+export const duplicateIds = (items: readonly Listed[]): Set<string> => new Set(grouped(items, () => "").flatMap((g) => g.map((i) => i.id)));
+
+/** The duplicates that can become one item: the user may change and delete them all, and the same people see each. */
+export const duplicateGroups = (items: readonly VaultItem[]): VaultItem[][] =>
+  grouped(
+    items.filter((i) => !i.readOnly && i.canDelete !== false && !i.hidesPassword),
+    (i) => [i.organizationId ?? "", ...(i.collectionIds ?? []).toSorted()].join(),
+  );
 
 const YEAR_MS = 365 * 24 * 3600 * 1000;
 

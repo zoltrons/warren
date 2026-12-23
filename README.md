@@ -57,6 +57,7 @@ Rendered from the popup with a stubbed worker (`node dev/preview/build.mjs && no
 - Security report: reused, weak and non-https logins, sites that offer two-step codes you have not set up, and an
   on-demand breach check of passwords (only 5 characters of each hash leave the device) and of login e-mail addresses
   (through your server's HIBP key).
+- Duplicate logins (same site and username) merged into one, with the password you pick.
 
 **Autofill and passkeys**
 - Fill from the popup, `Ctrl+Shift+L` (`⌘⇧L` on macOS), the context menu or an inline menu on the field; optional

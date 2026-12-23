@@ -87,6 +87,8 @@ const items: VaultItem[] = [
   item({ id: "10", name: "Zendesk", sub: "ada@example.com", uris: ["https://zendesk.com"] }),
 ];
 
+if (scene === "duplicates") items.push(item({ id: "20", name: "github.com", sub: "octo", uris: ["https://github.com"], creationDate: Date.parse("2026-11-02T09:00:00Z") }));
+
 const vault: VaultList = {
   items,
   folders: [
@@ -257,6 +259,8 @@ function respond(req: Request): Response<unknown> {
       return { ok: true, data: [] };
     case "barInfo":
       return { ok: true, data: { kind: "add", host: "github.com", username: "octo" } };
+    case "fill":
+      return { ok: true, data: { filled: false, reason: "noMatch" } };
     default:
       return { ok: true, data: null };
   }

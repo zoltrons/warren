@@ -34,7 +34,8 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
 
 3. **Filling is triple-checked.** For a login the item must match the site's URL (the one exception: a login
    picked in the popup for another site fills only after the user accepts the "Fill anyway" dialog, as in the
-   official client; `fill` with `anyway`, sent by extension pages only). A popup fill names the tab and origin
+   official client; `fill` with `anyway`, sent by extension pages only; the site is saved to the login only when the
+   user picks "Fill and add this site" there). A popup fill names the tab and origin
    the popup showed and is refused once either changed, dialog or not. `page.js` re-checks
    `location.origin` inside the frame both when it collects and when it writes (`src/autofill/page.ts`,
    `executor/fill.ts`). An inline pick rechecks the active field id, form owner, menu kind and

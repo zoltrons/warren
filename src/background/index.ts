@@ -45,6 +45,7 @@ import {
   getSend, list as vaultList, moveToOrg, purge, readItemSecret, requireUnlocked, restore, save,
   saveFolder, saveSend, sendList, setCollections, sync, trash,
 } from "./vault.ts";
+import { mergeItems } from "./merge.ts";
 import { clearClipboard, CLIPBOARD_ALARM, scheduleClipboardClear } from "./clipboard.ts";
 import { exportVault, importVault } from "./vault-io.ts";
 import { addGeneratorHistory, clearGeneratorHistory, generatorHistory } from "./seal.ts";
@@ -214,6 +215,7 @@ const routes: { [K in Request["type"]]: (req: Extract<Request, { type: K }>) => 
   saveItem: withUnlocked((r) => save(r.item, r.collectionIds)),
   moveToOrg: withUnlocked((r) => moveToOrg(r.id, r.organizationId, r.collectionIds)),
   setCollections: withUnlocked((r) => setCollections(r.id, r.collectionIds)),
+  mergeItems: withUnlocked((r) => mergeItems(r.ids)),
   deleteItem: withUnlocked((r) => trash(r.id)),
   restoreItem: withUnlocked((r) => restore(r.id)),
   archiveItem: withUnlocked((r) => archive(r.id, true)),

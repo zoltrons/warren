@@ -38,6 +38,8 @@ test("popup requests: unknown types, and new organization items without a collec
   throws(() => parseRequest({ type: "eval" }), /unknown message type/);
   throws(() => parseRequest({ type: "saveItem", item: { type: 1, name: "n", organizationId: "org" } }), /needs a collection/);
   parseRequest({ type: "saveItem", item: { type: 1, name: "n", organizationId: "org" }, collectionIds: ["c"] });
+  parseRequest({ type: "mergeItems", ids: ["a", "b"] });
+  throws(() => parseRequest({ type: "mergeItems", ids: Array.from({ length: 51 }, String) }), /ids/);
   throws(() => parseRequest({ type: "moveToOrg", id: "c1", organizationId: "org", collectionIds: [] }), /at least one/);
   throws(() => parseRequest({ type: "setCollections", id: "c1", collectionIds: [""] }), /collection ids/);
   parseRequest({ type: "saveItem", item: { id: "c1", type: 1, name: "n", organizationId: "org" } });

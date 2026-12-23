@@ -88,6 +88,19 @@ const scenes = {
     await page.locator(".settings-nav .title").getByText("Security", { exact: true }).click();
     await page.getByRole("heading", { name: "Security", exact: true, level: 1 }).waitFor();
   },
+  duplicates: async (page) => {
+    await page.getByRole("searchbox").waitFor();
+    await page.getByRole("navigation").getByRole("button", { name: "Settings" }).click();
+    await page.locator(".settings-nav .title").getByText("Security watchdog", { exact: true }).click();
+    await page.getByRole("button", { name: "Duplicate logins" }).click();
+    await page.getByRole("button", { name: "Merge 2 logins" }).click();
+  },
+  fillAnyway: async (page) => {
+    await page.getByRole("searchbox").waitFor();
+    await page.getByRole("listitem").filter({ hasText: "GitHub" }).first().locator(".row-main").click();
+    await page.getByRole("button", { name: "Fill this site" }).click();
+    await page.getByRole("dialog").waitFor();
+  },
   generator: async (page) => {
     await page.getByRole("searchbox").waitFor();
     await page.getByRole("navigation").getByRole("button", { name: "Generator" }).click();

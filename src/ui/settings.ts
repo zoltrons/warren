@@ -120,10 +120,15 @@ function savingSection(cfg: Settings): HTMLElement {
 
 /** The vault's security report, and the checks that feed it or warn on a page. */
 function watchdogSection(cfg: Settings, ctx: Ctx): HTMLElement {
-  const openReport = () => (open(ctx, { kind: "report" }), (st.trail = ["settings"]), ctx.goto("vault"));
+  const openScreen = (kind: "report" | "duplicates") => () => (open(ctx, { kind }), (st.trail = ["settings"]), ctx.goto("vault"));
   return settingsSection(
     t("settingsWatchdog"),
-    h("div", { class: "group" }, row(t("securityReport"), t("settingsReportHint"), icon("chevron"), { type: "button", onclick: openReport }, "button")),
+    h(
+      "div",
+      { class: "group" },
+      row(t("securityReport"), t("settingsReportHint"), icon("chevron"), { type: "button", onclick: openScreen("report") }, "button"),
+      row(t("duplicates"), t("settingsDuplicatesHint"), icon("chevron"), { type: "button", onclick: openScreen("duplicates") }, "button"),
+    ),
     h(
       "div",
       { class: "group" },

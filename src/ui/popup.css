@@ -1150,6 +1150,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 }
 .confirm p { margin: 0 0 20px; font-size: var(--fs-body-medium); }
 .confirm .actions { flex-direction: row; justify-content: flex-end; }
+.confirm .actions:has(> :nth-child(3)) { flex-direction: column; align-items: stretch; }
 .confirm::backdrop { background: rgb(0 0 0 / 0.32); }
 
 /* ---------- popover menu (Chrome's: 8 px radius, 8 px vertical padding, full-width 32 px items) ---------- */
@@ -1160,7 +1161,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
   position-area: block-end span-inline-start;
   position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
   margin: 6px 0; padding: 8px 0;
-  min-width: 190px;
+  min-width: 190px; max-width: calc(100vw - 32px);
   background: var(--surface-container-high); color: var(--on-surface);
   border: 0; border-radius: var(--corner-medium);
   box-shadow: var(--shadow-float);

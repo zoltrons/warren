@@ -63,7 +63,7 @@ export interface Ctx {
 }
 
 export type Sort = "name" | "nameDesc" | "updated" | "created" | "opened";
-export type Route = { kind: "list" } | { kind: "item"; id: string } | { kind: "edit"; isNew: boolean } | { kind: "folders" } | { kind: "org"; id: string } | { kind: "report"; check?: true } | { kind: "notices" };
+export type Route = { kind: "list" } | { kind: "item"; id: string } | { kind: "edit"; isNew: boolean } | { kind: "folders" } | { kind: "org"; id: string } | { kind: "report"; check?: true } | { kind: "duplicates" } | { kind: "notices" };
 
 /** Mutually exclusive overlays on the vault screen (Large Type, QR, memory test, master-password re-prompt). */
 export type Overlay =
@@ -382,11 +382,11 @@ const reopened = (from: Route): Route => (from.kind === "report" && st.report?.e
 
 function trailTo(from: Route, to: Route): VaultState["trail"] {
   if (to.kind === "list") return [];
-  const deeper = (to.kind === "item" || to.kind === "report") && (from.kind === "report" || from.kind === "notices");
+  const deeper = (to.kind === "item" || to.kind === "report") && (from.kind === "report" || from.kind === "duplicates" || from.kind === "notices");
   return deeper && from.kind !== to.kind ? [...st.trail, reopened(from)] : st.trail;
 }
 
-/** Back from an item, the report or the notices: to the screen it was opened from, else the list. */
+/** Back from an item, the report, the duplicates or the notices: to the screen it was opened from, else the list. */
 export function goBack(ctx: Ctx): void {
   const to = st.trail.at(-1) ?? { kind: "list" };
   st.trail = st.trail.slice(0, -1);
@@ -394,6 +394,9 @@ export function goBack(ctx: Ctx): void {
   open(ctx, { kind: "list" });
   ctx.goto("settings", undefined, "watchdog");
 }
+
+/** Screens that list items: Back from an item returns the focus to its row. */
+const listsItems = (r: Route): boolean => r.kind === "list" || r.kind === "report" || r.kind === "duplicates";
 
 export function open(ctx: Ctx, route: Route) {
   clearInterval(timers.totp);
@@ -411,8 +414,8 @@ export function open(ctx: Ctx, route: Route) {
   else if (!st.trail.some((r) => r !== "settings" && r.kind === "report")) st.report = undefined;
   if (route.kind === "item") noteOpened(route.id);
   ctx.rerender();
-  // Back on the list or the report, focus returns to the row the item was opened from (the copy in view, when it is listed twice).
-  if ((route.kind === "list" || route.kind === "report") && from.kind === "item") {
+  // Back on the list, the report or the duplicates, focus returns to the row the item was opened from (the copy in view, when it is listed twice).
+  if (listsItems(route) && from.kind === "item") {
     const id = from.id;
     ctx.afterRender(() => {
       const rows = [...document.querySelectorAll<HTMLElement>(`[data-item="${CSS.escape(id)}"]`)];

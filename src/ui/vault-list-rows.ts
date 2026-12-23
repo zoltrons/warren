@@ -11,6 +11,7 @@ import {
   copy,
   type Ctx,
   type Json,
+  jsonList,
   loadOpened,
   menu,
   type MenuItem,
@@ -346,13 +347,31 @@ export function itemRow(i: VaultItem): HTMLElement {
 // ---------- this site ----------
 
 async function handleFillMiss(ctx: Ctx, id: string, err: string | undefined, noMatchHost: string | undefined, page: typeof st.page): Promise<void> {
-  if (noMatchHost && (await confirmFill(noMatchHost))) return fill(ctx, id, true, page);
+  if (noMatchHost) {
+    const editable = st.list?.items.some((i) => i.id === id && !i.readOnly) ?? false;
+    const choice = await confirmFill(noMatchHost, editable);
+    if (choice === "add") return fillAndAddSite(ctx, id, page);
+    if (choice === "fill") return fill(ctx, id, true, page);
+  }
   toast(ctx, err ?? t("fillFailed"), { error: true });
   // Show the site the browser is on now, so the next click is for the page the user sees.
   if (err) await refreshPageMatches(true).then(() => ctx.rerender());
 }
 
-export async function fill(ctx: Ctx, id: string, anyway = false, page = st.page): Promise<void> {
+/** The site is saved only once the page took the login, and the popup closes only once it is saved. */
+async function fillAndAddSite(ctx: Ctx, id: string, page: typeof st.page): Promise<void> {
+  const item = await fullItem(ctx, id);
+  if (!item || !page?.origin) return;
+  const login = obj(item.login);
+  const uris = [...jsonList(login?.uris), { uri: page.origin, match: null }];
+  await fill(ctx, id, true, page, () => vaultAction(ctx, { type: "saveItem", item: { ...item, login: { ...login, uris } } }, "saved", false));
+}
+
+async function closeAfter(run: (() => Promise<boolean>) | undefined): Promise<void> {
+  if (!run || (await run())) window.close();
+}
+
+export async function fill(ctx: Ctx, id: string, anyway = false, page = st.page, afterFill?: () => Promise<boolean>): Promise<void> {
   // Bound to the page shown here: the worker refuses once the tab or its site changed, also after the dialog.
   const { tabId, origin, host } = page ?? {};
   if (tabId === undefined || !origin) return toast(ctx, t("fillFailed"), { error: true });
@@ -361,23 +380,23 @@ export async function fill(ctx: Ctx, id: string, anyway = false, page = st.page)
     if (r.code === "reprompt") return open(ctx, { kind: "item", id });
     return handleFillMiss(ctx, id, r.error, undefined, page);
   }
-  if (r.data.filled) return window.close();
+  if (r.data.filled) return closeAfter(afterFill);
   // A login saved for another site: fill only after the user says so, like the official client.
   await handleFillMiss(ctx, id, undefined, r.data.reason === "noMatch" && !anyway ? host : undefined, page);
 }
 
-/** Cancel is the filled button: the other one can hand a password to the wrong site. */
-export function confirmFill(host: string): Promise<boolean> {
-  const choose = (v: string) => () => d.close(v);
+/** Cancel is the filled button: the others can hand a password to the wrong site. `canAdd`: offer to save the site too. */
+export function confirmFill(host: string, canAdd: boolean): Promise<string> {
+  const button = (key: string, value: string, cls: string) => h("button", { type: "button", class: `btn ${cls}`, onclick: () => d.close(value) }, t(key));
   const d: HTMLDialogElement = h(
     "dialog",
     { class: "confirm", "aria-labelledby": "confirm-fill-text" },
     h("p", { id: "confirm-fill-text" }, t("fillNoMatch", host)),
-    h("div", { class: "actions" }, h("button", { type: "button", class: "btn filled", onclick: choose("") }, t("cancel")), h("button", { type: "button", class: "btn neutral danger", onclick: choose("fill") }, t("fillAnyway"))),
+    h("div", { class: "actions" }, button("cancel", "", "filled"), button("fillAnyway", "fill", "neutral danger"), canAdd ? button("fillAddSite", "add", "neutral danger") : null),
   );
   document.body.append(d);
   d.showModal();
-  return new Promise((resolve) => d.addEventListener("close", () => (d.remove(), resolve(d.returnValue === "fill"))));
+  return new Promise((resolve) => d.addEventListener("close", () => (d.remove(), resolve(d.returnValue))));
 }
 
 export const fillButton = (i: VaultItem) =>

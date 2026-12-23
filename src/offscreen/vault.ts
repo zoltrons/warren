@@ -161,7 +161,7 @@ export function summary(c: Json): VaultItem {
 
 // Only the vault list carries ownership, for its filters; other summaries stay as they were.
 const ownership = (c: Json) => ({ organizationId: s(c.organizationId), collectionIds: Array.isArray(c.collectionIds) ? c.collectionIds.map(s).filter(Boolean) : [] });
-const listSummary = (c: Json): VaultItem => (c.organizationId ? { ...summary(c), ...ownership(c) } : summary(c));
+export const listSummary = (c: Json): VaultItem => (c.organizationId ? { ...summary(c), ...ownership(c) } : summary(c));
 const sortedSummaries = (m: Map<string, Json>): VaultItem[] => [...m.values()].map(listSummary).toSorted(byName);
 const loginPasswordOf = (c: Json): string => s(o(c.login)?.password);
 const loginUriStrings = (c: Json): string[] => jsonList(o(c.login)?.uris).map((u) => s(u.uri));

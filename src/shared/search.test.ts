@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { byRelevance, duplicateIds, folded, matchesQuery, parseQuery, type Searchable } from "./search.ts";
+import type { VaultItem } from "./messages.ts";
+import { byRelevance, duplicateGroups, duplicateIds, folded, matchesQuery, parseQuery, type Searchable } from "./search.ts";
 
 const item = (over: Partial<Searchable> = {}): Searchable => folded({ name: "GitHub", sub: "ada@example.com", uris: ["https://github.com/login"], folder: "Work", type: ["login"], flags: ["favorite"], ...over });
 const find = (q: string, i = item()) => matchesQuery(parseQuery(q), i);
@@ -56,6 +57,21 @@ test("duplicates share a site and a username; other types and other users are no
   // The site is the first website, after an app's id.
   const app = { id: "f", type: 1, sub: "ada", uris: ["androidapp://com.github.android", "https://github.com"] };
   assert.deepEqual([...duplicateIds([l("a", "Ada", "https://github.com"), app])].toSorted(), ["a", "f"]);
+});
+
+test("services on two ports of one server are not duplicates", () => {
+  const l = (id: string, uri: string) => ({ id, type: 1, sub: "admin", uris: [uri] });
+  assert.equal(duplicateIds([l("a", "http://192.168.1.5:8080"), l("b", "http://192.168.1.5:9000")]).size, 0);
+});
+
+test("only duplicates of one owner that the user may change and delete are offered to merge", () => {
+  const l = (id: string, rest: Partial<VaultItem> = {}): VaultItem => ({ id, type: 1, name: id, sub: "ada", uris: ["https://x.test"], favorite: false, readOnly: false, hasTotp: false, ...rest });
+  const org = { organizationId: "o", collectionIds: ["c1"] };
+  const groups = duplicateGroups([
+    l("a"), l("b"), l("c", { readOnly: true }), l("d", { canDelete: false }), l("e", { hidesPassword: true }),
+    l("f", org), l("g", org), l("h", { ...org, collectionIds: ["c2"] }),
+  ]);
+  assert.deepEqual(groups.map((g) => g.map((i) => i.id)), [["a", "b"], ["f", "g"]]);
 });
 
 test("a pasted address matches the site, not the whole text", () => {

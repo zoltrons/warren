@@ -78,6 +78,7 @@ queue on purpose: queued, a server that never answers would hold up every fill a
 | Fill from popup / shortcut / context menu, badge, toolbar icon | `src/background/autofill.ts` | `updateTabUi` for the icon and badge. |
 | Inline menu and save bar logic | `src/background/inline.ts`, `save-bar.ts`; the generator panel: `inline-generator.ts`, `src/ui/menu-generator.ts` | Frame nonces and tokens (invariant 4). |
 | Autofill engine (no values, no keys) | `src/background/engine.ts` → `src/autofill/{clues,classify,plan,safe-regex}.ts` | Pure TS in the SW; sees names, never values. |
+| Merging duplicate logins | `src/ui/vault-duplicates.ts`, `src/background/merge.ts`, `src/offscreen/merge.ts`; groups: `duplicateGroups` in `src/shared/search.ts` | Merged in the worker (passkey keys). The copies are trashed only after the server took the merged login. |
 | "Pick from page" | `src/background/picker.ts`, `src/autofill/picker.ts` | |
 | Passkeys | `src/background/passkey.ts`, `src/offscreen/fido2.ts`, `passkey-keys.ts` | `checkRpId` (invariant 11). |
 | Reprompt (master password re-ask) | `src/background/reprompt.ts` | Every secret-returning request passes `repromptPending`. |

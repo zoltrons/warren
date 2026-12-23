@@ -665,6 +665,9 @@
   "fillAnyway": {
     "message": "Fill anyway"
   },
+  "fillAddSite": {
+    "message": "Fill and add this site"
+  },
   "fillNoMatch": {
     "message": "This login is not saved for $P1$. Filling it there can hand your password to the wrong site.",
     "placeholders": {
@@ -939,6 +942,40 @@
   },
   "settingsReportHint": {
     "message": "Find weak, reused and leaked passwords in your vault"
+  },
+  "settingsDuplicatesHint": {
+    "message": "Merge logins saved more than once for a site and username"
+  },
+  "duplicates": {
+    "message": "Duplicate logins"
+  },
+  "duplicatesHint": {
+    "message": "Merging keeps one login with the websites, notes, custom fields, code and passkey of all copies. You pick the password to keep: the others go to its password history, and the other copies to the trash."
+  },
+  "duplicatesNone": {
+    "message": "No duplicate logins"
+  },
+  "mergeLogins": {
+    "message": "Merge $P1$ logins",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "mergeKeep": {
+    "message": "Keep the password from $P2$ ($P1$)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "merged": {
+    "message": "Merged, the other copies are in the trash"
   },
   "settingsSub_watchdog": {
     "message": "Weak, reused and leaked passwords"
@@ -2828,6 +2865,9 @@
   },
   "errReprompt": {
     "message": "Enter your master password in Warren to use this item"
+  },
+  "errMerge": {
+    "message": "These logins were not merged: more than one has its own passkey or attachments, or one was changed in the meantime."
   },
   "errCannotReachServer": {
     "message": "Cannot reach the server. Check your connection and the server address."

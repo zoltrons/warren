@@ -79,6 +79,11 @@ export async function trashCipher(base: string, token: string, id: string): Prom
   await call(base, "PUT", cipherPath(id, "/delete"), { token });
 }
 
+/** Several items to the trash in one request. */
+export async function trashCiphers(base: string, token: string, ids: string[]): Promise<void> {
+  await call(base, "PUT", "/api/ciphers/delete", { token, json: { ids } });
+}
+
 export async function importCiphers(base: string, token: string, data: { ciphers: unknown[]; folders: unknown[]; folderRelationships: unknown[] }): Promise<void> {
   await call(base, "POST", "/api/ciphers/import", { token, json: data, signal: uploadTimeout() });
 }

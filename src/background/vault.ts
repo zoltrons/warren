@@ -239,7 +239,7 @@ export async function list(): Promise<VaultList> {
 }
 
 /** A change to an item on the server: its own waiting offline save goes first, then the re-prompt check. The id to use. */
-async function requireWritable(given: string, permission?: "canDelete" | "canRestore"): Promise<string> {
+export async function requireWritable(given: string, permission?: "canDelete" | "canRestore"): Promise<string> {
   const id = await settle(given);
   await requireReprompt(id, permission);
   return id;
@@ -350,7 +350,7 @@ export async function saveEncrypted(enc: Record<string, unknown>, guard?: () => 
 }
 
 /** Trash, restore, permanent delete and folder changes re-sync instead of patching the cache by hand. */
-async function thenSync(change: (base: string, token: string) => Promise<void>, epoch = lockEpoch()): Promise<VaultList> {
+export async function thenSync(change: (base: string, token: string) => Promise<void>, epoch = lockEpoch()): Promise<VaultList> {
   const { base, token } = await auth();
   assertEpoch(epoch);
   await change(base, token);

@@ -190,7 +190,8 @@ const requestSchema = taggedUnion(
     moveToOrg: refine(obj({ id: str, organizationId: str, collectionIds }), (s) => {
       if (!s.collectionIds.length) throw new ValidationError("collectionIds: pick at least one collection");
     }),
-    setCollections: { id: str, collectionIds },
+    /** mergeItems: duplicate logins into one; the first one's values win. */
+    setCollections: { id: str, collectionIds }, mergeItems: { ids: bounded(50, secret) },
     deleteItem: { id: str },
     restoreItem: { id: str },
     archiveItem: { id: str },
@@ -295,7 +296,7 @@ const coreRequestSchema = taggedUnion(
     breachedSites: { breaches: siteBreaches },
     prepareSave: { item: record },
     prepareShare: { id: str, organizationId: str },
-    preparePassword: { id: str, password: str, revisionDate: opt(num), username: opt(str) },
+    prepareMerge: { ids: bounded(50, secret) }, preparePassword: { id: str, password: str, revisionDate: opt(num), username: opt(str) },
     totp: { id: str },
     generate: { options: record },
     encryptText: { values: arr(str) },

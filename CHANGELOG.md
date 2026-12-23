@@ -10,11 +10,17 @@ All notable changes to Warren. Versions match the `v*` release tags.
   a password, passphrase or PIN to your length and characters, to copy or fill. "Use as default" keeps the settings
   for later. It takes the place of the "Use a strong password" row on sign-up forms.
 - The plus next to it adds a login for the site, also where you already have one.
+- Settings, Security watchdog, "Duplicate logins": logins saved more than once for the same site and username, each
+  group merged into one. You pick the password to keep. The websites, notes, custom fields, code and passkey of all
+  copies stay, the replaced passwords go to the password history and the other copies to the trash.
+- Filling a login on a site it is not saved for offers "Fill and add this site" next to "Fill anyway", so the next
+  visit matches it.
 
 ### Changed
 
 - Saving an item is quicker in a large vault: passwords already rated weak or not are no longer rated again after every
   change.
+- `is:duplicate` in the search tells services on different ports of one server apart.
 - Exporting as plain JSON says that the file is unencrypted, as CSV already did.
 - Filters that match nothing offer "Clear filters".
 - The card of a login request from another device can be closed; the request then waits under the bell. It used to

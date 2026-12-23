@@ -5,6 +5,7 @@ import { type CoreRequest, type CoreResult, parseCoreRequest } from "../shared/m
 import type { FilterView } from "../shared/filter-memory.ts";
 import { dispatchBy } from "../shared/validate.ts";
 import { loadCommonWords } from "../shared/strength.ts";
+import { prepareMerge } from "./merge.ts";
 import * as vault from "./vault.ts";
 
 let wasmReady: ReturnType<typeof init> | undefined;
@@ -73,6 +74,7 @@ const ops: HandlerMap = {
   breachedSites: ({ breaches }) => vault.breachedSites(breaches),
   prepareSave: ({ item }) => vault.prepareSave(item),
   prepareShare: ({ id, organizationId }) => vault.prepareShare(id, organizationId),
+  prepareMerge: ({ ids }) => prepareMerge(ids),
   preparePassword: ({ id, password, revisionDate, username }) => vault.preparePassword(id, password, revisionDate, username),
   totp: ({ id }) => vault.totp(id),
   generate: ({ options }) => vault.generate(options),

@@ -75,6 +75,38 @@ await step("Ctrl+Shift+L handler: fills matching sites only", async () => {
   console.log(`    assigned shortcut: ${JSON.stringify(cmd.shortcut)}`);
 });
 
+await step("fill anyway on another site: the site is saved to the login only when asked", async () => {
+  const s = await apiSession(vaultUser);
+  const item = async () => (await s.ciphers()).find((x) => x.name === "Local app");
+  const uris = async () => (await item())?.login?.uris?.map((u: { uri: string }) => u.uri);
+  const other = await ctx.newPage();
+  const values = () => other.evaluate(() => ["u", "p"].map((id) => (document.getElementById(id) as HTMLInputElement).value));
+  const fillFromItem = async (choice: string) => {
+    await other.goto("http://127.0.0.1:8099/login");
+    if (page.isClosed()) setPage(await ctx.newPage());
+    await other.bringToFront();
+    await page.goto(popupUrl);
+    await page.getByRole("heading", { name: "On 127.0.0.1:8099" }).waitFor().catch(() => undefined);
+    await page.getByRole("listitem").filter({ hasText: "Local app" }).first().getByRole("button").first().click();
+    await page.getByRole("button", { name: "Fill this site" }).click();
+    const closed = page.waitForEvent("close");
+    await page.getByRole("dialog").getByRole("button", { name: choice, exact: true }).click();
+    await closed;
+    assert.deepEqual(await values(), ["local-user", "local-pass"]);
+  };
+  await fillFromItem("Fill anyway");
+  assert.deepEqual(await uris(), [SITE]);
+  await fillFromItem("Fill and add this site");
+  assert.deepEqual(await uris(), [SITE, "http://127.0.0.1:8099"]);
+  // As it was: later steps count this login's sites.
+  const saved = await item();
+  await reopenPopup();
+  await page.evaluate((x) => chrome.runtime.sendMessage({ type: "saveItem", item: x }), { ...saved, login: { ...saved!.login, uris: [{ uri: SITE, match: null }] } });
+  assert.deepEqual(await uris(), [SITE]);
+  s.done();
+  await other.close();
+});
+
 await step("autofill: a zero-size password decoy is skipped, a username-first step still fills", async () => {
   await loginPage.goto(`${SITE}/decoy`);
   await loginPage.bringToFront();
