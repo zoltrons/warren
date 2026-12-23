@@ -302,7 +302,7 @@ const PAGES: readonly { page: Page; title: string; icon: IconName; sections: (s:
   { page: "autofill", title: "autofill", icon: "fill", sections: (s) => [menusSection(s.settings), fillingSection(s.settings), blockedSection(s.settings)] },
   { page: "watchdog", title: "settingsWatchdog", icon: "shield", sections: (s, ctx) => [watchdogSection(s.settings, ctx)] },
   { page: "vault", title: "vault", icon: "vault", sections: (s) => [vaultSection(s)] },
-  { page: "saving", title: "settingsSaving", icon: "download", sections: (s) => [savingSection(s.settings)] },
+  { page: "saving", title: "settingsSaving", icon: "addCircle", sections: (s) => [savingSection(s.settings)] },
   { page: "appearance", title: "appearance", icon: "tune", sections: (s) => [appearanceSection(s)] },
   { page: "account", title: "account", icon: "user", sections: (s) => [accountSection(s), aboutSection(s)] },
 ];

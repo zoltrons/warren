@@ -14,6 +14,13 @@ export const TYPE_LABEL: Record<number, string> = {
   8: "typePassport",
 };
 
+/** One glyph per type, wherever a type shows: tiles, the filter, the editor. */
+const TYPE_ICON: Record<number, IconName> = { 1: "key", 2: "note", 3: "card", 4: "user", 5: "terminal", 6: "landmark", 7: "idCard", 8: "passport" };
+export const typeIcon = (type: number): IconName => TYPE_ICON[type] ?? "key";
+
+/** The order types are offered in: the everyday ones first. */
+export const TYPE_ORDER = [1, 3, 4, 2, 5, 6, 7, 8] as const;
+
 export const TYPE_ENGLISH: Record<number, string> = { 1: "login", 2: "note", 3: "card", 4: "identity", 5: "ssh" };
 
 export interface Spec {

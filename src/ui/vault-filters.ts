@@ -2,7 +2,7 @@ import { parseQuery } from "../shared/search.ts";
 import { matches } from "./vault-list-rows.ts";
 import { h, t } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
-import { TYPE_LABEL } from "./vault-schema.ts";
+import { TYPE_LABEL, TYPE_ORDER, typeIcon } from "./vault-schema.ts";
 import { type Ctx, iconButton, rememberFilters, st } from "./vault-shared.ts";
 
 import { emptyView, predicate, reconcile, switchScope, type Trees } from "./vault-scope.ts";
@@ -11,8 +11,6 @@ import { locationList, locationLabel, type Selection } from "./vault-locations.t
 type Choice = { id: string; label: string; glyph: IconName; count?: number };
 type Field = "kind" | "folder" | "owner";
 type PickFilter = (id: string) => void;
-
-const TYPES = [[1, "key"], [3, "card"], [4, "user"], [2, "note"], [5, "key"], [6, "landmark"], [7, "card"], [8, "globe"]] as const;
 
 function kindLabel(kind: string): string | undefined {
   if (!kind) return undefined;
@@ -55,7 +53,7 @@ function filterGrid(pick: PickFilter, index: Trees) {
     if (!always && !counts.has(id) && st.filters.kind !== id) return;
     rows.push(option({ id, glyph, label: kindLabel(id) ?? t("untitled"), count: counts.get(id) ?? 0 }, pick));
   };
-  for (const [type, glyph] of TYPES) append(`t:${type}`, glyph, type <= 4);
+  for (const type of TYPE_ORDER) append(`t:${type}`, typeIcon(type), type <= 4);
   append("weak", "error");
   append("reused", "error");
   for (const id of ["archive", "trash"] as const) {

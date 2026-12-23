@@ -23,6 +23,8 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - The vault list's header gives the search box more room: sorting moved down to the filter bar, the vault filter has a
   name ("Vaults") instead of only an icon, and the number of items shows while you search or filter. The search box
   has the same shape as the one in Settings.
+- An item type has one icon everywhere (the filter showed other ones for SSH keys, licenses and passports), and a
+  passkey is a fingerprint in the editor too.
 
 ### Fixed
 

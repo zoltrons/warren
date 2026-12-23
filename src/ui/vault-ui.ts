@@ -5,6 +5,7 @@ import { cardMark } from "./card-mark.ts";
 import { type Child, h, type Props, send, t, targetEl, UI_LOCALE, whenNear } from "./dom.ts";
 import { cachedFavicon, type Favicon, isPublicIconHost, loadFavicon } from "./favicon.ts";
 import { icon, type IconName } from "./icons.ts";
+import { typeIcon } from "./vault-schema.ts";
 import { type Ctx, settingsOf, st } from "./vault-shared.ts";
 
 export function hue(s: string): number {
@@ -32,7 +33,6 @@ export function iconUrl(uris: string[]): string | undefined {
 
 /** The palette's inks (popup.css --ink-*): a monogram takes one by its name, so a list reads as one family. */
 const INKS = ["red", "green", "blue", "violet", "aqua", "yellow"] as const;
-const TYPE_ICON: Record<number, IconName> = { 2: "note", 3: "card", 4: "user", 5: "terminal", 6: "landmark", 7: "idCard", 8: "passport" };
 
 const graphemeSeg = new Intl.Segmenter(UI_LOCALE, { granularity: "grapheme" });
 export const firstGrapheme = (name: string): string => {
@@ -82,7 +82,7 @@ function attachFavicon(el: HTMLElement, src: string, letter: string, fallback: I
 /** A tinted letter tile; logins with a website get the server's favicon, cards their network's mark. */
 export function tile(name: string, type: number, uris: string[] = [], brand = ""): HTMLElement {
   const letter = firstGrapheme(name);
-  const fallback: IconName = TYPE_ICON[type] ?? "key";
+  const fallback: IconName = typeIcon(type);
   const ink = INKS[hue(name) % INKS.length] ?? "blue";
   const el = h("span", { class: "tile", style: `--tile:var(--ink-${ink})`, "aria-hidden": "true" }, letter || icon(fallback));
   const mark = type === 3 && brand ? cardMark(brand) : undefined;

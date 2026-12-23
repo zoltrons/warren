@@ -360,8 +360,8 @@ export function passkeyEditor(ctx: Ctx, d: EditDraft): Child[] {
       h(
         "div",
         { class: "field-card-top" },
-        icon("key"),
-        h("span", { class: "name" }, [str(cred.rpId), str(cred.userName), created ? t("passkeyCreatedOn", when(created)) : ""].filter(Boolean).join(" · ")),
+        icon("fingerprint"),
+        h("span", { class: "name grow" }, [str(cred.rpId), str(cred.userName), created ? t("passkeyCreatedOn", when(created)) : ""].filter(Boolean).join(" · ")),
         iconButton("trash", t("removePasskey"), remove, { class: "icon-btn sm" }),
       ),
     );
