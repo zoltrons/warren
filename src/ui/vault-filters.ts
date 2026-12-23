@@ -86,7 +86,7 @@ function navigateOptions(e: KeyboardEvent, panel: HTMLElement, columns: number) 
 
 function picker(field: Field, active: string | undefined, content: () => HTMLElement[]) {
   const locations = field !== "kind";
-  const label = t({ kind: "filters", folder: "folders", owner: "organization" }[field]);
+  const label = t({ kind: "filters", folder: "folders", owner: "vaultsLabel" }[field]);
   const glyph = { kind: "filter", folder: "folder", owner: "building" } as const;
   const button = h("button", { type: "button", class: "filter-trigger", "data-field": field, "aria-label": active ?? label, title: active ?? label, "data-active": String(!!active) },
     icon(glyph[field]), h("span", { class: "ellipsis" }, active ?? label), icon("chevronDown"));
@@ -110,7 +110,7 @@ function picker(field: Field, active: string | undefined, content: () => HTMLEle
   return [button, panel];
 }
 
-export function filterBar(ctx: Ctx, redraw: () => void, count: HTMLElement, index: Trees) {
+export function filterBar(ctx: Ctx, redraw: () => void, { count, sort }: { count: HTMLElement; sort: HTMLElement }, index: Trees) {
   const list = st.list;
   const hidden = list && !list.items.length && !list.trash.length && !list.archive.length && !list.folders.length && !hasFilters();
   const bar = h("div", { class: "filter-bar", role: "group", "aria-label": t("filters"), hidden });
@@ -153,6 +153,7 @@ export function filterBar(ctx: Ctx, redraw: () => void, count: HTMLElement, inde
       count,
     );
     if (hasFilters()) bar.append(iconButton("close", t("clearFilters"), clear, { class: "icon-btn sm" }));
+    bar.append(sort);
   }
   draw();
   return bar;

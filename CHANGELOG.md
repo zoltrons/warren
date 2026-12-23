@@ -20,6 +20,9 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - The card of a login request from another device can be closed; the request then waits under the bell. It used to
   cover the search box on every tab until answered.
 - An item's name shows in the top bar once you scroll past it.
+- The vault list's header gives the search box more room: sorting moved down to the filter bar, the vault filter has a
+  name ("Vaults") instead of only an icon, and the number of items shows while you search or filter. The search box
+  has the same shape as the one in Settings.
 
 ### Fixed
 
@@ -63,6 +66,9 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - The security report stops its loading bar when it fails.
 - Back returns to where you were: from an item to the security report or the notifications it was opened from, at the
   same row, and from the report to Settings. It always went to the vault list.
+- With large text, or in a narrow side panel, the search box no longer shrinks to nothing and the filters no longer
+  read "F" and "F.".
+- The chosen item type stays readable in the filter bar next to a long organization name.
 
 ## 0.1.7 — 2026-12-20
 

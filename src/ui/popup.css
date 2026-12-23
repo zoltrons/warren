@@ -411,8 +411,9 @@ label.btn:has(> input[type="file"]:focus-visible) { box-shadow: 0 0 0 2px var(--
 @keyframes title-in { from { opacity: 0; } to { opacity: 1; } }
 /* Optical alignment: the 18 px glyph inside a leading 32 px back button sits flush with the 16 px content edge. */
 .top > .icon-btn:first-child { margin-inline-start: -7px; }
-/* Narrow side panels (≤ 300 px): keep the search box full-width on its own line instead of squishing it beside 5 icons. */
-@container (max-width: 300px) {
+/* Narrow side panels (≤ 300 px), and large text in the popup (rem): the search box gets its own line instead of being
+   squished to nothing beside the icons. */
+@container (max-width: 18.75rem) {
   .top:has(> .search) { flex-wrap: wrap; row-gap: 8px; justify-content: flex-end; }
   .top:has(> .search) > .search { flex: 1 0 100%; }
 }
@@ -626,7 +627,10 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
   font-size: var(--fs-body-small); font-variant-numeric: tabular-nums;
 }
 .filter-bar .icon-btn { flex: none; }
-.filter-trigger[data-field="owner"][data-active="false"], .filter-bar.scoped [data-active="false"] {
+/* The kind is one short word: it stays whole, a long folder or vault name is cut instead. */
+.filter-trigger[data-field="kind"] { flex-shrink: 0; }
+/* A shown count, or chosen vaults, take the room of the names not in use. */
+.filter-bar:has(.result-count:not(:empty)) [data-field="owner"][data-active="false"], .filter-bar.scoped [data-active="false"] {
   flex: none; width: 32px; justify-content: center;
   :is(span, svg:last-child) { display: none; }
 }
@@ -635,11 +639,17 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
   svg.i { display: none; }
 }
 .filter-bar:has([data-field="owner"]) .result-count { padding-inline: 2px; }
+.filter-bar:has([data-field="owner"]) .filter-trigger { padding-inline: 5px; gap: 4px; }
 .filter-bar:has([data-field="owner"]) .filter-trigger svg.i:last-child { display: none; }
-@container (max-width: 360px) {
+@container (max-width: 22.5rem) {
   .filter-trigger { padding-inline: 5px; gap: 4px; }
   .filter-trigger[data-active="true"] svg.i:first-child { display: none; }
   .filter-bar .result-count { padding-inline: 2px; }
+}
+/* Too narrow for the names (a slim side panel, large text): icons alone, not "F" and "F."; each keeps its label. */
+@container (max-width: 20rem) {
+  .filter-trigger[data-active="false"] { flex: none; width: 2rem; justify-content: center; }
+  .filter-trigger[data-active="false"] :is(span, svg:last-child) { display: none; }
 }
 .menu.filter-panel {
   position-anchor: --vault-filters; position-area: none; position-try-fallbacks: none;
@@ -691,15 +701,9 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 .location-row > .menu-item:only-of-type { padding-inline-start: 42px; }
 .location-row > .menu-item > svg.i { flex: none; }
 .location-actions { display: flex; justify-content: space-between; align-items: center; }
-.list-page .search {
-  background: var(--surface-container); border-color: var(--outline-variant);
-  border-radius: var(--corner-medium); box-shadow: none;
-}
-.list-page .search:focus-within { border-color: var(--focus-ring); background: var(--surface-container); box-shadow: none; }
 .folder-panel .search, .folder-panel .search:focus-within { background: var(--surface); }
 .folder-panel .search { padding-inline-end: 2px; }
 .filter-panel .menu-item[aria-pressed="true"] .filter-count { color: inherit; }
-.list-page .search:focus-within svg.i:first-child { color: var(--link); }
 .filter-count { color: var(--on-surface-variant); font-size: var(--fs-body-small); font-variant-numeric: tabular-nums; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -892,7 +896,7 @@ a.row { text-decoration: none; color: var(--on-surface); }
 /* A list row keeps room for its tile and name; Fill and the actions wrap under it before that. */
 .row > .row-main { flex: 1 1 8em; }
 /* Very narrow (a side panel at high zoom): the status marks give their room to the name; the row's label keeps them. */
-@container (max-width: 240px) { .row-main .meta { display: none; } }
+@container (max-width: 15rem) { .row-main .meta { display: none; } }
 .row > .field-actions, .row > .select, .row > .trailing { margin-inline-start: auto; }
 .row > .trailing { display: flex; align-items: center; gap: 8px; flex: none; }
 /* Inline-editable text inside a row (folder names, the new-folder field). */
@@ -980,7 +984,7 @@ a.row { text-decoration: none; color: var(--on-surface); }
 
 .search {
   display: flex; align-items: center; gap: 8px;
-  height: 36px; padding: 0 4px 0 12px;
+  height: 2.25rem; padding: 0 4px 0 12px;
   border: 1px solid transparent; border-radius: var(--corner-full);
   background: var(--surface-container); color: var(--on-surface-variant);
   flex: 1; min-width: 0;
@@ -1082,7 +1086,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .nav .pill { max-width: 100%; }
 .nav .label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Below ~220 px the labels would only show "Gene…": icons alone, the label kept for screen readers. */
-@container (max-width: 220px) { .nav .label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); } }
+@container (max-width: 13.75rem) { .nav .label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); } }
 .nav button:hover { color: var(--on-surface); }
 .nav button:hover .pill { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
 .nav button[aria-current="page"] { color: var(--link); }

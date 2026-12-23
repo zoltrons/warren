@@ -373,18 +373,20 @@ export function listView(ctx: Ctx): HTMLElement {
   const search = searchControl(() => redraw());
   const redraw = () => {
     const q = st.filters.query.trim().toLowerCase();
+    const narrowed = !!q || hasFilters();
     const source = listSource();
     const clauses = parseQuery(st.filters.query);
     const selected = predicate(st.filters, index);
     const items = sortItems(source.filter((i) => selected(i) && matches(i, clauses)));
-    count.textContent = st.list ? plural("itemsFound", items.length) : "";
+    // While browsing, its room goes to the filters' names; a search or a filter says how many it leaves.
+    count.textContent = st.list && narrowed ? plural("itemsFound", items.length) : "";
     fillList(ctx, listBox, items, q);
     const loading = st.loading && !st.list;
     // The empty vault leads with its own "New item" (emptyState): the header one would say it twice.
-    addBtn.hidden = !!st.list && !items.length && !q && !hasFilters();
+    addBtn.hidden = !!st.list && !items.length && !narrowed;
     if (sortBtn instanceof HTMLButtonElement) sortBtn.disabled = !loading && !source.length;
     // Said to screen readers while a search or filter is on: how many items it leaves (polite, so typing is not cut).
-    if (!q && !hasFilters()) status.textContent = "";
+    if (!narrowed) status.textContent = "";
     else status.textContent = items.length ? plural("itemsFound", items.length) : t("noMatches");
   };
   redraw();
@@ -395,12 +397,11 @@ export function listView(ctx: Ctx): HTMLElement {
     topBar(
       search.element,
       bellButton(ctx),
-      sortBtn,
       iconButton("refresh", t("syncNow"), () => void syncNow(ctx, true), { id: "vault-sync", class: `icon-btn sm${st.syncing ? " spin" : ""}`, disabled: st.syncing }),
       iconButton("lock", t("lockNow"), () => ctx.lock(), { class: "icon-btn sm" }),
       addBtn,
     ),
-    filterBar(ctx, search.sync, count, index),
+    filterBar(ctx, search.sync, { count, sort: sortBtn }, index),
     errorBox(),
     listBanner(ctx),
     status,

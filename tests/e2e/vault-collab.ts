@@ -11,7 +11,7 @@ await step("organization item shows its organization and collection names", asyn
   await unlockIfLocked();
   await createOrgNote(vaultUser, "Team Alpha", "Engineering", "Team wiki");
   await page.getByRole("button", { name: "Sync now" }).click();
-  const org = page.getByRole("button", { name: "Organization", exact: true });
+  const org = page.getByRole("button", { name: "Vaults", exact: true });
   await org.click();
   await page.getByRole("button", { name: "Me (personal vault)" }).click();
   assert.equal(await rows().filter({ hasText: "Team wiki" }).count(), 0);
@@ -42,7 +42,7 @@ await step("organization item shows its organization and collection names", asyn
   await page.getByRole("button", { name: "Filters", exact: true }).click();
   await page.getByRole("button", { name: "Login", exact: true }).click();
   assert.equal(await rows().count(), 0);
-  await page.getByRole("button", { name: "Clear filters" }).click();
+  await page.getByRole("button", { name: "Clear filters" }).first().click(); // in the bar, and under "Nothing fits these filters"
   await rows().filter({ hasText: "Team wiki" }).click();
   await page.getByRole("heading", { name: "Team wiki" }).waitFor();
   await page.getByText("Team Alpha", { exact: true }).waitFor();
@@ -258,7 +258,7 @@ await step("a read-only collection member cannot trash the organization's note",
   assert.equal(denied.code, "invalid");
   await back();
   // A read-only membership belongs in the filter, even when it cannot accept new items.
-  await page.getByRole("button", { name: "Organization", exact: true }).click();
+  await page.getByRole("button", { name: "Vaults", exact: true }).click();
   await page.locator(".filter-panel").getByRole("button", { name: "Reference note", exact: true }).click();
   await rows().filter({ hasText: "Reference note" }).waitFor();
   assert.equal(await rows().filter({ hasText: "Team wiki v2" }).count(), 0);
