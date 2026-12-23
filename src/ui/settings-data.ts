@@ -324,10 +324,10 @@ async function sendImport(text: string, password?: string, attachmentsLeft: stri
 
 const isExportFormat = (v: string): v is ExportFormat => (EXPORT_FORMATS as readonly string[]).includes(v);
 
-function exportHint(format: ExportFormat | undefined): string | undefined {
+function exportHint(format: ExportFormat | undefined): string {
   if (format === "encrypted") return t("exportEncryptedHint");
   if (format === "csv") return t("exportCsvHint");
-  return undefined;
+  return t("exportJsonHint");
 }
 
 function onExportFormat(e: Event) {

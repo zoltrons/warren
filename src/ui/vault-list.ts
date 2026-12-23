@@ -7,9 +7,9 @@ import { newItem } from "./vault-edit.ts";
 import { bindRowEvents, itemRow, matches, saveFromPage, searchable, sortItems, suggestionRow } from "./vault-list-rows.ts";
 import { siteNoticeNodes } from "./vault-site-actions.ts";
 import { bellButton } from "./notices.ts";
-import { predicate, reconcile, trees } from "./vault-scope.ts";
+import { emptyView, predicate, reconcile, trees } from "./vault-scope.ts";
 import { filterBar, hasFilters } from "./vault-filters.ts";
-import { clearOpened, type Ctx, errorBox, firstGrapheme, iconButton, loadOpened, menu, recentShown, rememberFilters, sectionTitle, SORT_KEY, SORTS, st, syncNow, topBar } from "./vault-shared.ts";
+import { clearOpened, type Ctx, errorBox, firstGrapheme, iconButton, loadOpened, menu, recentShown, rememberFilters, retryButton, sectionTitle, SORT_KEY, SORTS, st, syncNow, topBar } from "./vault-shared.ts";
 
 export { bindRowEvents, fill, itemRow, sortItems } from "./vault-list-rows.ts";
 export { TYPE_LABEL } from "./vault-schema.ts";
@@ -17,7 +17,8 @@ export { TYPE_LABEL } from "./vault-schema.ts";
 function emptyMessage(q: string): [string, string?] {
   const { favorites, folder, kind, owner, collection } = st.filters;
   if (!q && !folder.length && !kind && !owner.length && !collection.length && favorites) return ["favoritesEmpty"];
-  if (q || hasFilters()) return ["noMatches", "noMatchesHint"];
+  if (q) return ["noMatches", "noMatchesHint"];
+  if (hasFilters()) return ["noFilterMatches"];
   return ["vaultEmpty", "vaultEmptyHint"];
 }
 
@@ -30,6 +31,7 @@ export function emptyState(ctx: Ctx, q: string): HTMLElement {
     h("strong", {}, t(key)),
     hint ? h("p", {}, t(hint)) : null,
     q ? h("button", { type: "button", class: "btn text small", onclick: () => ((st.filters.query = ""), rememberFilters(), ctx.rerender()) }, t("clearSearch")) : null,
+    hasFilters() ? h("button", { type: "button", class: "btn text small", onclick: () => ((st.filters = { ...emptyView(), query: st.filters.query }), rememberFilters(), ctx.rerender()) }, t("clearFilters")) : null,
     !filtered && h(
           "div",
           { class: "row-actions" },
@@ -69,7 +71,8 @@ function siteNodes(ctx: Ctx, page: PageMatches, items: VaultItem[], browsing: bo
     sectionTitle(t("onThisSite", host)),
     ...notices,
     site.length ? h("div", { class: "group", role: "list" }, ...site.map(suggestionRow)) : null,
-    browsing ? h("button", { type: "button", class: "btn text small add-page", onclick: () => void saveFromPage(ctx) }, icon("plus"), t("saveFromPage")) : null,
+    // Not on a site that imitates another: the offer would vouch for it, right under the warning.
+    browsing && !page.lookalike ? h("button", { type: "button", class: "btn text small add-page", onclick: () => void saveFromPage(ctx) }, icon("plus"), t("saveFromPage")) : null,
   ];
 }
 
@@ -374,11 +377,11 @@ export function listView(ctx: Ctx): HTMLElement {
     const clauses = parseQuery(st.filters.query);
     const selected = predicate(st.filters, index);
     const items = sortItems(source.filter((i) => selected(i) && matches(i, clauses)));
-    count.textContent = plural("itemsFound", items.length);
+    count.textContent = st.list ? plural("itemsFound", items.length) : "";
     fillList(ctx, listBox, items, q);
     const loading = st.loading && !st.list;
     // The empty vault leads with its own "New item" (emptyState): the header one would say it twice.
-    addBtn.hidden = !loading && !items.length && !q && !hasFilters(); // not under the first-load skeleton
+    addBtn.hidden = !!st.list && !items.length && !q && !hasFilters();
     if (sortBtn instanceof HTMLButtonElement) sortBtn.disabled = !loading && !source.length;
     // Said to screen readers while a search or filter is on: how many items it leaves (polite, so typing is not cut).
     if (!q && !hasFilters()) status.textContent = "";
@@ -401,6 +404,6 @@ export function listView(ctx: Ctx): HTMLElement {
     errorBox(),
     listBanner(ctx),
     status,
-    listOrSkeleton(listBox),
+    st.list || st.loading ? listOrSkeleton(listBox) : retryButton(() => ((st.error = undefined), ctx.rerender())), // vaultScreen loads it
   );
 }

@@ -6,7 +6,7 @@ import { allowedRecipients, recipients, type SendControls, type SendList, validR
 import { checkedOf, type Child, day, fileBase64, firstFile, h, inputVal, isDoubleClick, plural, type Props, revealToggle, send, sessionNow, switchOf, t, withChevron } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
 import { twoTap } from "./vault-item-parts.ts";
-import { copy, type Ctx, iconButton, progress, st, str, toast } from "./vault-shared.ts";
+import { copy, type Ctx, iconButton, progress, retryButton, st, str, toast } from "./vault-shared.ts";
 
 export const sendSubScreen = (): boolean => Boolean(sd.draft);
 
@@ -185,6 +185,7 @@ function sendRow(ctx: Ctx, s: SendItem): HTMLElement {
 
 function listBody(ctx: Ctx, items: SendItem[]): HTMLElement {
   if (sd.loading && !sd.list) return progress();
+  if (!sd.list) return retryButton(() => ((sd.error = undefined), ctx.rerender())); // rendering without a list or an error loads it
   if (items.length) return h("div", { class: "group", role: "list" }, ...items.map((s) => sendRow(ctx, s)));
   return h(
     "div",
@@ -205,7 +206,7 @@ function listView(ctx: Ctx): HTMLElement {
       { class: "top" },
       h("h1", { class: "grow" }, t("send")),
       // The empty list leads with its own "New Send": the header one would say it twice.
-      h("button", { type: "button", class: "icon-btn sm add", hidden: !(sd.loading && !sd.list) && !items.length, "aria-label": t("newSend"), title: t("newSend"), onclick: () => (openDraft(newDraft()), ctx.rerender()) }, icon("plus")),
+      h("button", { type: "button", class: "icon-btn sm add", hidden: !!sd.list && !items.length, "aria-label": t("newSend"), title: t("newSend"), onclick: () => (openDraft(newDraft()), ctx.rerender()) }, icon("plus")),
     ),
     errorBox(),
     sd.busy ? progress() : null,

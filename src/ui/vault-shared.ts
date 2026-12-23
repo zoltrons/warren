@@ -27,6 +27,7 @@ export {
   type MenuItem,
   openMenuEl,
   progress,
+  retryButton,
   section,
   sectionTitle,
   setIconBase,
@@ -192,7 +193,8 @@ interface VaultState {
   toastAction: { label: string; run: () => void; shortcut?: boolean } | undefined;
   toastLeaving: boolean;
   notesPreview: boolean;
-  pwned: { text: string; bad: boolean } | undefined;
+  /** The breach check of the open login; "unknown": still asking, or it could not be asked. */
+  pwned: { text: string; state: "bad" | "clean" | "unknown" } | undefined;
   copied: string;
   sawList: boolean;
   uriOpen: Set<number>;

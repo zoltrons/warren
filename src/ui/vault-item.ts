@@ -86,14 +86,14 @@ export function quickActions(ctx: Ctx, id: string, uris: string[], fillable: boo
 }
 
 export async function checkBreach(ctx: Ctx, id: string, password: string) {
-  st.pwned = { text: t("checking"), bad: false };
+  st.pwned = { text: t("checking"), state: "unknown" };
   ctx.rerender();
-  let result: { text: string; bad: boolean };
+  let result: NonNullable<typeof st.pwned>;
   try {
     const n = await pwnedCount(password);
-    result = n > 0 ? { text: t("pwnedFound", n.toLocaleString(UI_LOCALE)), bad: true } : { text: t("pwnedClean"), bad: false };
+    result = n > 0 ? { text: t("pwnedFound", n.toLocaleString(UI_LOCALE)), state: "bad" } : { text: t("pwnedClean"), state: "clean" };
   } catch {
-    result = { text: t("pwnedFailed"), bad: false };
+    result = { text: t("pwnedFailed"), state: "unknown" };
   }
   if (st.route.kind !== "item" || st.route.id !== id) return; // the user moved on
   st.pwned = result;
@@ -345,13 +345,16 @@ function watchReprompt(ctx: Ctx, id: string, item: Json) {
   }, REPROMPT_CHECK_MS);
 }
 
+/** Green only for a clean answer: a check that failed or still runs has said nothing about the password. */
+const PWNED_LOOK = { bad: ["warn", "error"], clean: ["info", "check"], unknown: ["", "info"] } as const;
+
 function passwordTools(ctx: Ctx, id: string, password: string): Child[] {
   if (!password) return [];
   const mem = st.overlay?.kind === "memory" ? st.overlay : undefined;
   return [
     // Password tools come after what the user opened the item for: the credentials and where they go.
     h("div", { class: "group" }, actionRow("shield", t("checkBreaches"), () => void checkBreach(ctx, id, password)), actionRow("memory", t("memoryTest"), () => ((st.overlay = mem ? undefined : { kind: "memory" }), ctx.rerender()))),
-    st.pwned ? h("div", { class: `notice ${st.pwned.bad ? "warn" : "info"}`, role: "status" }, icon(st.pwned.bad ? "error" : "info"), h("div", {}, st.pwned.text)) : null,
+    st.pwned ? h("div", { class: `notice ${PWNED_LOOK[st.pwned.state][0]}`, role: "status" }, icon(PWNED_LOOK[st.pwned.state][1]), h("div", {}, st.pwned.text)) : null,
     mem ? memoryForm(ctx, password, mem.ok) : null,
   ];
 }

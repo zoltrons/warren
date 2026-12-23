@@ -171,6 +171,10 @@ export function copyButton(ctx: Ctx, key: string, value: string, label: string) 
   );
 }
 
+/** What a list shows in place of "nothing here yet" when it could not be loaded; the error itself is above it. */
+export const retryButton = (retry: () => void): HTMLElement =>
+  h("div", { class: "empty" }, h("button", { type: "button", class: "btn neutral small", onclick: retry }, icon("refresh"), t("tryAgain")));
+
 export const errorBox = (): Child => (st.error ? h("div", { class: "error", role: "alert" }, icon("error"), h("div", {}, st.error)) : null);
 
 // Ctrl/Cmd+Z runs a notice's Undo while it is up, so the keyboard does not have to reach it past the tab bar.

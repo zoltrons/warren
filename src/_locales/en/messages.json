@@ -237,6 +237,12 @@
   "noMatchesHint": {
     "message": "Try fewer or different words. Search also reads username:, url:, folder: and \"exact words\"."
   },
+  "noFilterMatches": {
+    "message": "Nothing fits these filters"
+  },
+  "tryAgain": {
+    "message": "Try again"
+  },
   "vaultEmpty": {
     "message": "Your vault is empty"
   },
@@ -1562,6 +1568,9 @@
   },
   "exportCsvHint": {
     "message": "Logins and secure notes only, unencrypted: keep the file safe."
+  },
+  "exportJsonHint": {
+    "message": "Unencrypted: anyone who opens the file can read every password. Delete it when you are done."
   },
   "filePassword": {
     "message": "File password"

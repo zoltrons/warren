@@ -33,7 +33,7 @@ export function siteNoticeNodes(page: PageMatches): Child[] {
   const out: Child[] = [];
   if (page.lookalike) {
     const text = page.lookalike.kind === "punycode" ? t("warnPunycodeSite") : t("warnLookalikeSite", page.lookalike.similarTo ?? "");
-    out.push(h("div", { class: "notice banner", role: "alert" }, icon("error"), h("div", { class: "body" }, h("p", { class: "caption" }, text))));
+    out.push(h("div", { class: "notice warn", role: "alert" }, icon("error"), h("div", {}, text)));
   }
   if (page.ssoHint) {
     out.push(h("div", { class: "notice banner" }, icon("info"), h("div", { class: "body" }, h("p", { class: "caption" }, t("ssoSignedInWith", page.ssoHint)))));

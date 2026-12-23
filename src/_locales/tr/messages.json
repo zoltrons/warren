@@ -237,6 +237,12 @@
   "noMatchesHint": {
     "message": "Daha az ya da farklı sözcükler dene. Arama username:, url:, folder: ve \"tam ifade\" biçimlerini de anlar."
   },
+  "noFilterMatches": {
+    "message": "Bu filtrelere uyan öğe yok"
+  },
+  "tryAgain": {
+    "message": "Yeniden dene"
+  },
   "vaultEmpty": {
     "message": "Kasan boş"
   },
@@ -1562,6 +1568,9 @@
   },
   "exportCsvHint": {
     "message": "Yalnızca girişler ve güvenli notlar, şifresiz: dosyayı güvende tut."
+  },
+  "exportJsonHint": {
+    "message": "Şifresiz: dosyayı açan herkes tüm parolaları okuyabilir. İşin bitince sil."
   },
   "filePassword": {
     "message": "Dosya parolası"

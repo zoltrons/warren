@@ -15,6 +15,8 @@ All notable changes to Warren. Versions match the `v*` release tags.
 
 - Saving an item is quicker in a large vault: passwords already rated weak or not are no longer rated again after every
   change.
+- Exporting as plain JSON says that the file is unencrypted, as CSV already did.
+- Filters that match nothing offer "Clear filters".
 
 ### Fixed
 
@@ -51,6 +53,11 @@ All notable changes to Warren. Versions match the `v*` release tags.
   folder, a Send or an attachment, or log out, without the question ever being seen.
 - Emergency access: taking an account over asks for the new master password twice and says it needs 12 characters. A
   typo used to lock the account for good. The access and waiting-time menus of an invitation have names.
+- A vault or Send list that could not be loaded says so and offers "Try again". Before, it said "Your vault is empty"
+  and offered to import.
+- A breach check that could not be made is no longer shown in green, like a clean result.
+- The warning about a site that imitates a saved one is red, and "Save login from this page" is not offered under it.
+- The security report stops its loading bar when it fails.
 
 ## 0.1.7 — 2026-12-20
 

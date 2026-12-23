@@ -130,7 +130,7 @@ export function reportView(ctx: Ctx): HTMLElement {
       ...block(t("reportNoTotp"), d.noTotp), ...sitesNote(rep), ...reportChecks(ctx, rep, d, block),
     );
   }
-  const page = h("div", { class: "page" }, topBar(iconButton("back", t("back"), () => open(ctx, { kind: "list" })), h("h1", {}, t("securityReport"))), errorBox(), d ? null : progress(), ...sections);
+  const page = h("div", { class: "page" }, topBar(iconButton("back", t("back"), () => open(ctx, { kind: "list" })), h("h1", {}, t("securityReport"))), errorBox(), d || st.error ? null : progress(), ...sections);
   bindRowEvents(page, ctx);
   return page;
 }
