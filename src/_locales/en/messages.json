@@ -114,7 +114,7 @@
     "message": "Manual fill preset"
   },
   "manualFillHint": {
-    "message": "Turn off inline menus, page-load fill, automatic submission and code copying. Use exact URL matching by default unless set to Never. Item rules stay unchanged."
+    "message": "Turn off the autofill menu, page-load fill, automatic submission and code copying. Use exact URL matching by default unless set to Never. Item rules stay unchanged."
   },
   "applyManualFill": {
     "message": "Apply"
@@ -1424,7 +1424,7 @@
     "message": "Pure black"
   },
   "timeoutAction": {
-    "message": "Timeout action"
+    "message": "When the time is up"
   },
   "lock": {
     "message": "Lock"
@@ -1741,7 +1741,7 @@
     }
   },
   "matchDetection": {
-    "message": "Match detection"
+    "message": "Website matching"
   },
   "addWebsite": {
     "message": "Add website"
@@ -1788,7 +1788,7 @@
     "message": "Include identities"
   },
   "inlineMenuTrigger": {
-    "message": "Open inline menu"
+    "message": "Open the autofill menu"
   },
   "inlineMenuTriggerFocus": {
     "message": "On field focus"
@@ -1845,7 +1845,7 @@
     "message": "5 minutes"
   },
   "defaultUriMatchDetection": {
-    "message": "Default URI match detection"
+    "message": "Website matching"
   },
   "syncComplete": {
     "message": "Syncing complete"
@@ -1886,7 +1886,7 @@
     "message": "Blocked websites"
   },
   "blockedSitesHint": {
-    "message": "No inline menu, autofill on page load or passkey prompts on these sites and their subdomains. The list is stored in the encrypted vault, so it applies while the vault is unlocked."
+    "message": "No autofill menu, autofill on page load or passkey prompts on these sites and their subdomains. The list is stored in the encrypted vault, so it applies while the vault is unlocked."
   },
   "hideOnSite": {
     "message": "Don't show on this site (undo in Settings → Blocked websites)"
@@ -2581,7 +2581,7 @@
     "message": "Weak and reused passwords in notifications"
   },
   "attentionBannerHint": {
-    "message": "Shows under the bell when more logins need attention. The security report stays under its chip."
+    "message": "Shows under the bell when more logins need attention."
   },
   "reportCheckEmails": {
     "message": "Check e-mail addresses through your server"
@@ -3014,7 +3014,7 @@
     "message": "Log in with passkey"
   },
   "loginPasskeysHint": {
-    "message": "A passkey logs in and opens the vault without the master password. Up to 5; the server's admin must allow Warren (PASSKEY_LOGIN_EXTRA_ORIGINS)."
+    "message": "A passkey logs in and opens the vault without the master password. Up to 5; your server's admin must allow Warren first."
   },
   "loginPasskeyUnlocks": {
     "message": "Logs in and opens the vault"
@@ -3224,7 +3224,7 @@
     "message": "Approve"
   },
   "headsUpRequest": {
-    "message": "$P1$ wants to sign in",
+    "message": "$P1$ wants to log in",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -3286,13 +3286,16 @@
     "message": "Excellent"
   },
   "reportScoreHint": {
-    "message": "Check for exposed passwords below for the full score."
+    "message": "Check for breached passwords below for the full score."
   },
   "reportBreachedSites": {
     "message": "Sites breached after the password was set"
   },
   "reportSitesNote": {
-    "message": "The list of breaches comes from Have I Been Pwned and is checked on this device; nothing about your vault is sent. Change these passwords. Source:"
+    "message": "The list of breaches comes from Have I Been Pwned and is checked on this device; nothing about your vault is sent. Source:"
+  },
+  "reportSitesChange": {
+    "message": "Change these passwords."
   },
   "reportSitesFailed": {
     "message": "The list of breached sites could not be downloaded."
@@ -3432,6 +3435,9 @@
   },
   "wordlistSourceNote": {
     "message": "Downloaded from GitHub when you pick it and checked against a fixed fingerprint. Passphrases are still made on this device."
+  },
+  "wordlistImportHint": {
+    "message": "Or import a list of your own: a text file with 100 words or more, one per line."
   },
   "wordlistDownloading": {
     "message": "Downloading the list…"

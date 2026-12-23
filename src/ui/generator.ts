@@ -144,7 +144,7 @@ function passphraseOptions(ctx: Ctx, set: SetOpt): HTMLElement {
 function wordlistRows(ctx: Ctx, custom: boolean): HTMLElement[] {
   const source = custom ? str(gst.gen.wordlistSource) || "file" : "";
   const suggested = SUGGESTED_LISTS.some((l) => l.id === source);
-  let note = t(suggested ? "wordlistSourceNote" : "wordlistTooShort");
+  let note = t(suggested ? "wordlistSourceNote" : "wordlistImportHint");
   if (gst.wordlistBusy) note = t("wordlistDownloading");
   const picker = h(
     "select",

@@ -32,6 +32,9 @@ All notable changes to Warren. Versions match the `v*` release tags.
   for, replacing a passkey, taking an account over. Approving a login request is no longer green, and both places call
   it "Approve".
 - "Open in a new tab" centers Warren in the tab instead of keeping the popup's narrow column at the left edge.
+- Plainer words: "Timeout action" is "When the time is up", "URI match detection" is "Website matching", and the
+  inline menu is called the autofill menu everywhere. The Turkish texts use one word for a passkey and one way of
+  addressing you.
 
 ### Fixed
 
@@ -86,6 +89,8 @@ All notable changes to Warren. Versions match the `v*` release tags.
   line, whole in the tooltip.
 - Generated passphrases break between words, and the line under a password no longer splits "2 symbols".
 - The phishing page shows Warren's logo and sits in the middle of the tab.
+- The security report says "Change these passwords" only when it lists some, and the note under the word list no
+  longer reads like an error.
 
 ## 0.1.7 — 2026-12-20
 

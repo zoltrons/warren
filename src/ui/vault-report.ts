@@ -183,7 +183,7 @@ function sitesNote(rep: ReportState): Child[] {
   const hits = breached(rep).filter((x) => live.has(x.id));
   const named = [...new Map(hits.map((x) => [x.title, `${x.title} (${x.date})`])).values()].join(", ");
   const source = h("a", { href: HIBP, target: "_blank", rel: "noopener noreferrer", onclick: (e: Event) => (e.preventDefault(), void chrome.tabs.create({ url: HIBP })) }, "Have I Been Pwned");
-  return [h("p", { class: "caption" }, named ? `${named}. ` : "", t("reportSitesNote"), " ", source)];
+  return [h("p", { class: "caption" }, named ? `${named}. ${t("reportSitesChange")} ` : "", t("reportSitesNote"), " ", source)];
 }
 
 // ---------- score ----------

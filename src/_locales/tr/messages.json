@@ -114,7 +114,7 @@
     "message": "Elle doldurma ayarları"
   },
   "manualFillHint": {
-    "message": "Sayfa içi menüyü, sayfa açıldığında doldurmayı, otomatik göndermeyi ve kod kopyalamayı kapatır. Varsayılan eşleşmeyi Asla seçili değilse tam URL yapar. Kayıt kuralları değişmez."
+    "message": "Otomatik doldurma menüsünü, sayfa açıldığında doldurmayı, otomatik göndermeyi ve kod kopyalamayı kapatır. Varsayılan eşleşmeyi Asla seçili değilse tam URL yapar. Kayıt kuralları değişmez."
   },
   "applyManualFill": {
     "message": "Uygula"
@@ -126,7 +126,7 @@
     "message": "Bu tarayıcıdaki tüm hesapların hatırlanan iki adımlı girişlerini siler ve yeniden başlatınca PIN ile açmayı engeller. Kapatmak silinen girişleri geri getirmez."
   },
   "removePersistentPin": {
-    "message": "Önce PIN ile açmayı kapatın. Ardından oturum için PIN belirleyebilirsiniz."
+    "message": "Önce PIN ile açmayı kapat. Ardından oturum için PIN belirleyebilirsin."
   },
   "rememberDevice": {
     "message": "Bu cihazı hatırla"
@@ -540,10 +540,10 @@
     "message": "Bu girişin değiştirilecek bir parolası ve web sitesi yok"
   },
   "addPasskeyOnSite": {
-    "message": "Bu sitede passkey ekle"
+    "message": "Bu sitede geçiş anahtarı ekle"
   },
   "errNoPasskeyPage": {
-    "message": "Bu site passkey eklemek için bir sayfa bildirmiyor (/.well-known/passkey-endpoints)."
+    "message": "Bu site geçiş anahtarı eklemek için bir sayfa bildirmiyor (/.well-known/passkey-endpoints)."
   },
   "changeOnSite": {
     "message": "Bu parolayı sitede değiştir"
@@ -580,7 +580,7 @@
     "message": "Warren'a kaydedilemedi"
   },
   "selectionTooLong": {
-    "message": "Daha az seçin: bir seferde en fazla $P1$ karakter",
+    "message": "Daha az seç: bir seferde en fazla $P1$ karakter",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -1424,7 +1424,7 @@
     "message": "Tam siyah"
   },
   "timeoutAction": {
-    "message": "Zaman aşımı eylemi"
+    "message": "Süre dolunca"
   },
   "lock": {
     "message": "Kilitle"
@@ -1596,7 +1596,7 @@
     }
   },
   "importAttachmentsLeft": {
-    "message": "Ekli dosyalar içe aktarılmaz; şu öğelere yeniden ekleyin: $P1$.",
+    "message": "Ekli dosyalar içe aktarılmaz; şu öğelere yeniden ekle: $P1$.",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -1741,7 +1741,7 @@
     }
   },
   "matchDetection": {
-    "message": "Eşleşme algılama"
+    "message": "Web sitesi eşleştirme"
   },
   "addWebsite": {
     "message": "Web sitesi ekle"
@@ -1788,7 +1788,7 @@
     "message": "Kimlikleri ekle"
   },
   "inlineMenuTrigger": {
-    "message": "Satır içi menüyü aç"
+    "message": "Otomatik doldurma menüsünü aç"
   },
   "inlineMenuTriggerFocus": {
     "message": "Alana odaklanınca"
@@ -1801,14 +1801,14 @@
     "placeholders": { "P1": { "content": "$1" } }
   },
   "warnPunycodeSite": {
-    "message": "Bu adres uluslararası punycode karakterleri içeriyor — alan adını dikkatle doğrulayın"
+    "message": "Bu adres uluslararası punycode karakterleri içeriyor — alan adını dikkatle doğrula"
   },
   "warnLookalikeSite": {
-    "message": "Bu adres $P1$ alan adına çok benziyor — doğru sitede olduğunuzu doğrulayın",
+    "message": "Bu adres $P1$ alan adına çok benziyor — doğru sitede olduğunu doğrula",
     "placeholders": { "P1": { "content": "$1" } }
   },
   "ssoSignedInWith": {
-    "message": "Bu siteye daha önce $P1$ ile giriş yaptınız",
+    "message": "Bu siteye daha önce $P1$ ile giriş yaptın",
     "placeholders": { "P1": { "content": "$1" } }
   },
   "showCardsOnTab": {
@@ -1845,7 +1845,7 @@
     "message": "5 dakika"
   },
   "defaultUriMatchDetection": {
-    "message": "Varsayılan URI eşleşme algılama"
+    "message": "Web sitesi eşleştirme"
   },
   "syncComplete": {
     "message": "Eşitleme tamamlandı"
@@ -1886,7 +1886,7 @@
     "message": "Engellenen web siteleri"
   },
   "blockedSitesHint": {
-    "message": "Bu sitelerde ve alt alan adlarında satır içi menü, sayfa açılınca doldurma ya da geçiş anahtarı istemi yok. Liste şifreli kasada saklanır, bu yüzden kasa açıkken geçerlidir."
+    "message": "Bu sitelerde ve alt alan adlarında otomatik doldurma menüsü, sayfa açılınca doldurma ya da geçiş anahtarı istemi yok. Liste şifreli kasada saklanır, bu yüzden kasa açıkken geçerlidir."
   },
   "hideOnSite": {
     "message": "Bu sitede gösterme (Ayarlar → Engellenen web siteleri'nden geri al)"
@@ -2581,7 +2581,7 @@
     "message": "Bildirimlerde zayıf ve yeniden kullanılan parolalar"
   },
   "attentionBannerHint": {
-    "message": "Daha fazla giriş ilgi gerektirdiğinde zilin altında görünür. Güvenlik raporu kendi düğmesinin altında kalır."
+    "message": "Daha fazla giriş ilgi gerektirdiğinde zilin altında görünür."
   },
   "reportCheckEmails": {
     "message": "E-posta adreslerini sunucun üzerinden ara"
@@ -2996,10 +2996,10 @@
     "message": "Yalnızca formdaki değerler önerilir"
   },
   "logInWithPasskey": {
-    "message": "Passkey ile giriş yap"
+    "message": "Geçiş anahtarıyla giriş yap"
   },
   "passkeyLoginUnavailable": {
-    "message": "Tarayıcı bu sunucu için passkey'i reddetti ($p1$). Sunucu adresinin IP değil, alan adı olması gerekir.",
+    "message": "Tarayıcı bu sunucu için geçiş anahtarını reddetti ($p1$). Sunucu adresinin IP değil, alan adı olması gerekir.",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -3007,13 +3007,13 @@
     }
   },
   "passkeyNoPrf": {
-    "message": "Bu passkey kasayı açamaz: kimlik doğrulayıcısında PRF desteği yok. Destekleyen birini kullanın (Touch ID, Windows Hello, telefon, çoğu yeni güvenlik anahtarı)."
+    "message": "Bu geçiş anahtarı kasayı açamaz: kimlik doğrulayıcısında PRF desteği yok. Destekleyen birini kullan (Touch ID, Windows Hello, telefon, çoğu yeni güvenlik anahtarı)."
   },
   "loginPasskeys": {
-    "message": "Passkey ile giriş"
+    "message": "Geçiş anahtarıyla giriş"
   },
   "loginPasskeysHint": {
-    "message": "Passkey, ana parola olmadan giriş yapar ve kasayı açar. En fazla 5 tane; sunucu yöneticisinin Warren'a izin vermesi gerekir (PASSKEY_LOGIN_EXTRA_ORIGINS)."
+    "message": "Geçiş anahtarı, ana parola olmadan giriş yapar ve kasayı açar. En fazla 5 tane; önce sunucunun yöneticisi Warren'a izin vermeli."
   },
   "loginPasskeyUnlocks": {
     "message": "Giriş yapar ve kasayı açar"
@@ -3030,10 +3030,10 @@
     }
   },
   "addLoginPasskey": {
-    "message": "Passkey ekle"
+    "message": "Geçiş anahtarı ekle"
   },
   "errPasskeyOrigin": {
-    "message": "Sunucu her passkey'i reddediyorsa yöneticisi $p1$ adresini PASSKEY_LOGIN_EXTRA_ORIGINS'e eklemelidir.",
+    "message": "Sunucu her geçiş anahtarını reddediyorsa yöneticisi $p1$ adresini PASSKEY_LOGIN_EXTRA_ORIGINS'e eklemelidir.",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -3041,13 +3041,13 @@
     }
   },
   "errPasskeyCannotUnlock": {
-    "message": "Bu passkey şifrelemesiz eklenmiş, kasayı açamaz. Ana parolayla giriş yapın, sonra passkey'i Ayarlar'dan yeniden ekleyin."
+    "message": "Bu geçiş anahtarı şifrelemesiz eklenmiş, kasayı açamaz. Ana parolayla giriş yap, sonra geçiş anahtarını Ayarlar'dan yeniden ekle."
   },
   "errPasskeyLoginMissing": {
-    "message": "Bu sunucuda henüz passkey ile giriş yok: Vaultwarden 1.37.5 sonrasında ekliyor."
+    "message": "Bu sunucuda henüz geçiş anahtarıyla giriş yok: Vaultwarden 1.37.5 sonrasında ekliyor."
   },
   "errPasskeyOtherSite": {
-    "message": "Sunucu başka bir sitenin passkey'ini istedi ($p1$): Warren yalnızca sunucunun kendisininkini kullanır.",
+    "message": "Sunucu başka bir sitenin geçiş anahtarını istedi ($p1$): Warren yalnızca sunucunun kendisininkini kullanır.",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -3055,10 +3055,10 @@
     }
   },
   "errPasskeyServerChanged": {
-    "message": "Passkey sorulurken sunucu değişti: yeniden deneyin."
+    "message": "Geçiş anahtarı sorulurken sunucu değişti: yeniden dene."
   },
   "collectionUnavailable": {
-    "message": "Koleksiyonlar kaydedildi. Artık bu kayda erişiminiz yok."
+    "message": "Koleksiyonlar kaydedildi. Artık bu kayda erişimin yok."
   },
   "sendEmailProtected": {
     "message": "E-posta doğrulaması"
@@ -3070,16 +3070,16 @@
     "message": "Alıcı e-posta adresleri"
   },
   "sendRecipientHint": {
-    "message": "Adresleri virgülle ayırın. Yalnızca bu alıcılar doğrulama kodu alabilir. Sunucunuz e-posta kodlarını desteklemelidir."
+    "message": "Adresleri virgülle ayır. Yalnızca bu alıcılar doğrulama kodu alabilir. Sunucun e-posta kodlarını desteklemeli."
   },
   "sendReplaceEmail": {
-    "message": "E-posta doğrulaması yerine bir parola girin. Bağlantıya ve parolaya sahip herkes erişebilir."
+    "message": "E-posta doğrulaması yerine bir parola gir. Bağlantıya ve parolaya sahip herkes erişebilir."
   },
   "sendPasswordRequired": {
-    "message": "Bu Send’i korumak için bir parola girin."
+    "message": "Bu Send’i korumak için bir parola gir."
   },
   "sendReplacePassword": {
-    "message": "Kaydettiğinizde mevcut parola yerine e-posta doğrulaması kullanılacak. Adresleri virgülle ayırın."
+    "message": "Kaydettiğinde mevcut parola yerine e-posta doğrulaması kullanılacak. Adresleri virgülle ayır."
   },
   "sendAllowedDomains": {
     "message": "İzin verilen alan adları: $P1$",
@@ -3093,22 +3093,22 @@
     "message": "Her alıcının alan adına tüm kuruluşlar izin vermelidir."
   },
   "sendInvalidRecipients": {
-    "message": "Geçerli e-posta adreslerini virgülle ayırarak girin."
+    "message": "Geçerli e-posta adreslerini virgülle ayırarak gir."
   },
   "sendRequireRecipients": {
-    "message": "Kuruluşunuz belirli alıcılar için e-posta doğrulaması istiyor."
+    "message": "Kuruluşun belirli alıcılar için e-posta doğrulaması istiyor."
   },
   "sendRequirePassword": {
-    "message": "Kuruluşunuz Send için parola istiyor."
+    "message": "Kuruluşun Send için parola istiyor."
   },
   "sendDisabledPolicy": {
-    "message": "Kuruluşunuz yalnızca Send silmenize izin veriyor."
+    "message": "Kuruluşun yalnızca Send silmene izin veriyor."
   },
   "sendShowEmail": {
-    "message": "Kuruluşunuz e-posta adresinizi göstermenizi istiyor."
+    "message": "Kuruluşun e-posta adresini göstermeni istiyor."
   },
   "errSendAccessChanged": {
-    "message": "Bu Send'in erişimi başka bir uygulamada değişti: yeniden açıp tekrar deneyin."
+    "message": "Bu Send'in erişimi başka bir uygulamada değişti: yeniden açıp tekrar dene."
   },
   "notices": {
     "message": "Bildirimler"
@@ -3285,22 +3285,25 @@
     "message": "Mükemmel"
   },
   "reportScoreHint": {
-    "message": "Tam puan için aşağıdan açığa çıkmış parolaları kontrol edin."
+    "message": "Tam puan için aşağıdan sızmış parolaları ara."
   },
   "reportBreachedSites": {
     "message": "Parola belirlendikten sonra ihlal edilen siteler"
   },
   "reportSitesNote": {
-    "message": "İhlal listesi Have I Been Pwned'den gelir ve bu cihazda kontrol edilir; kasanızla ilgili hiçbir şey gönderilmez. Bu parolaları değiştirin. Kaynak:"
+    "message": "İhlal listesi Have I Been Pwned'den gelir ve bu cihazda kontrol edilir; kasanla ilgili hiçbir şey gönderilmez. Kaynak:"
+  },
+  "reportSitesChange": {
+    "message": "Bu parolaları değiştir."
   },
   "reportSitesFailed": {
     "message": "İhlal edilen siteler listesi indirilemedi."
   },
   "dragToReorder": {
-    "message": "Sıralamak için sürükleyin"
+    "message": "Sıralamak için sürükle"
   },
   "removePasskey": {
-    "message": "Passkey'i kaldır"
+    "message": "Geçiş anahtarını kaldır"
   },
   "passkeyCreatedOn": {
     "message": "$P1$ tarihinde oluşturuldu",
@@ -3311,7 +3314,7 @@
     }
   },
   "noticePasskeyStale": {
-    "message": "$P1$ artık bu passkey'i kabul etmiyor",
+    "message": "$P1$ artık bu geçiş anahtarını kabul etmiyor",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -3319,7 +3322,7 @@
     }
   },
   "noticePasskeyStaleSub": {
-    "message": "Site bunu bildirdi; kaldırmak için öğeyi açın."
+    "message": "Site bunu bildirdi; kaldırmak için öğeyi aç."
   },
   "savedOffline": {
     "message": "Bu cihaza kaydedildi. Sunucuya ulaşılınca oraya da gider."
@@ -3328,16 +3331,16 @@
     "message": "Çevrimdışı bir değişiklik kopya olarak saklandı"
   },
   "noticeOfflineCopySub": {
-    "message": "Öğe bu arada başka yerde değişti; ikisini karşılaştırıp birini silin."
+    "message": "Öğe bu arada başka yerde değişti; ikisini karşılaştırıp birini sil."
   },
   "errItemWaitsForSync": {
-    "message": "Bu öğenin sunucuya henüz gitmemiş çevrimdışı bir değişikliği var. Sunucuya ulaşılınca yeniden deneyin."
+    "message": "Bu öğenin sunucuya henüz gitmemiş çevrimdışı bir değişikliği var. Sunucuya ulaşılınca yeniden dene."
   },
   "noticeOfflineRefused": {
     "message": "Sunucu çevrimdışı bir değişikliği reddetti"
   },
   "noticeOfflineRefusedSub": {
-    "message": "Öğe sunucudaki hâliyle kalıyor; değişikliği yeniden yapın."
+    "message": "Öğe sunucudaki hâliyle kalıyor; değişikliği yeniden yap."
   },
   "errNoDeviceKey": {
     "message": "Tarayıcı Warren'ın cihaz anahtarını saklamıyor (tüm siteler için çerezler mi engelli?). Yalnız PIN ile açma bunu gerektirir; \"Tarayıcı yeniden başlayınca ana parolayı sor\" açık kalsın."
@@ -3346,7 +3349,7 @@
     "message": "Oltalama sitelerine karşı uyar"
   },
   "phishingWarningsHint": {
-    "message": "Herkese açık Phishing.Database listesini günde bir kez GitHub'dan indirir ve açtığınız her siteyi bu cihazda onunla karşılaştırır. Ziyaret ettiğiniz siteler hiçbir yere gönderilmez."
+    "message": "Herkese açık Phishing.Database listesini günde bir kez GitHub'dan indirir ve açtığın her siteyi bu cihazda onunla karşılaştırır. Ziyaret ettiğin siteler hiçbir yere gönderilmez."
   },
   "phishTitle": {
     "message": "Warren bir oltalama sitesini engelledi"
@@ -3361,7 +3364,7 @@
     "message": "Yine de devam et"
   },
   "phishBody": {
-    "message": "$P1$ bilinen oltalama siteleri listesinde. Parolanızı veya kartınızı almak için güvendiğiniz bir siteyi taklit ediyor olabilir.",
+    "message": "$P1$ bilinen oltalama siteleri listesinde. Parolanı veya kartını almak için güvendiğin bir siteyi taklit ediyor olabilir.",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -3377,7 +3380,7 @@
     }
   },
   "barReusedPassword": {
-    "message": "Bu, $P2$ için \"$P1$\" öğesinin parolası. Bu sayfa $P2$ değilse biri onu çalmaya çalışıyor olabilir: hemen $P2$ üzerinde değiştirin.",
+    "message": "Bu, $P2$ için \"$P1$\" öğesinin parolası. Bu sayfa $P2$ değilse biri onu çalmaya çalışıyor olabilir: hemen $P2$ üzerinde değiştir.",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -3388,16 +3391,16 @@
     }
   },
   "lookalikeWarnings": {
-    "message": "Sitelerinizi taklit eden sitelere karşı uyar"
+    "message": "Sitelerini taklit eden sitelere karşı uyar"
   },
   "lookalikeWarningsHint": {
-    "message": "Warren açıkken, adı kayıtlı sitelerinizden birine benzeyen bir site (microsoft.com yerine rnicrosoft.com) önce bir uyarı gösterir. Bu cihazda denetlenir."
+    "message": "Warren açıkken, adı kayıtlı sitelerinden birine benzeyen bir site (microsoft.com yerine rnicrosoft.com) önce bir uyarı gösterir. Bu cihazda denetlenir."
   },
   "lookalikeTitle": {
-    "message": "Bu site sizin sitelerinizden birini taklit ediyor"
+    "message": "Bu site senin sitelerinden birini taklit ediyor"
   },
   "lookalikeBody": {
-    "message": "$P1$, adı benzese de $P2$ değil. Bu tür siteler parolanızı almak için gerçek bir siteyi kopyalar.",
+    "message": "$P1$, adı benzese de $P2$ değil. Bu tür siteler parolanı almak için gerçek bir siteyi kopyalar.",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -3431,6 +3434,9 @@
   },
   "wordlistSourceNote": {
     "message": "Seçtiğinde GitHub'dan indirilir ve sabit bir parmak iziyle doğrulanır. Parola öbekleri yine bu cihazda üretilir."
+  },
+  "wordlistImportHint": {
+    "message": "Ya da kendi listeni içe aktar: her satırda bir sözcük olan, en az 100 sözcüklük bir metin dosyası."
   },
   "wordlistDownloading": {
     "message": "Liste indiriliyor…"

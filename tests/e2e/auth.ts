@@ -131,7 +131,7 @@ await step("auto-lock alarm locks the vault", async () => {
 
 await step("timeout action 'log out' forgets the account; login Argon2id 3/64MiB/4", async () => {
   await openSettings("Security");
-  await page.getByLabel("Timeout action").selectOption("logout");
+  await page.getByLabel("When the time is up").selectOption("logout");
   // Requests run in order: once this no-op answers, the select's setSettings has been stored.
   await page.evaluate(() => chrome.runtime.sendMessage({ type: "setSettings" }));
   assert.equal(await sw.evaluate(async () => (await chrome.storage.local.get("settings")).settings?.timeoutAction), "logout");
