@@ -4,7 +4,7 @@ import type { LoginRequest, Notice, VaultItem } from "../shared/messages.ts";
 import { ago, type Child, h, plural, send, setUiPref, t, uiPref } from "./dom.ts";
 import { openEmergency } from "./emergency.ts";
 import { icon, type IconName } from "./icons.ts";
-import { type Ctx, errorBox, iconButton, open, st, topBar } from "./vault-shared.ts";
+import { type Ctx, errorBox, goBack, iconButton, open, st, topBar } from "./vault-shared.ts";
 
 let notices: Notice[] | undefined;
 
@@ -75,7 +75,7 @@ function describe(ctx: Ctx, n: Notice): { ic: IconName; title: string; sub: stri
       return { ic: "error", title: plural("noticeExposed", n.itemIds.length), sub: names.join(", "), go: () => open(ctx, { kind: "report", check: true }) };
     }
     case "emergency":
-      return { ic: "user", title: t("noticeEmergency", n.who), sub: plural("noticeEmergencyDays", n.waitDays), go: () => (open(ctx, { kind: "list" }), ctx.goto("settings"), openEmergency(ctx)) };
+      return { ic: "user", title: t("noticeEmergency", n.who), sub: plural("noticeEmergencyDays", n.waitDays), go: () => (open(ctx, { kind: "list" }), ctx.goto("settings", undefined, "account"), openEmergency(ctx)) };
   }
 }
 
@@ -108,7 +108,7 @@ export function noticesView(ctx: Ctx): HTMLElement {
     "div",
     { class: "page" },
     topBar(
-      iconButton("back", t("back"), () => open(ctx, { kind: "list" })),
+      iconButton("back", t("back"), () => goBack(ctx)),
       h("h1", {}, t("notices")),
       list.length ? h("button", { type: "button", class: "btn text small", onclick: () => void load(ctx, { type: "dismissNotice" }) }, t("noticeClearAll")) : null,
     ),
@@ -219,6 +219,8 @@ function noticeBanner(ctx: Ctx, n: Notice): HTMLElement {
 let requestList: LoginRequest[] | undefined;
 let requestsFor = 0;
 let answering = false;
+/** Requests whose banner was closed: they wait under the bell, unanswered. */
+const closed = new Set<string>();
 
 async function loadRequests(ctx: Ctx): Promise<void> {
   const r = await send<LoginRequest[]>({ type: "loginRequests" });
@@ -244,17 +246,22 @@ async function approve(ctx: Ctx, r: LoginRequest): Promise<void> {
   ctx.rerender(); // the session change brings the new count
 }
 
-/** No "Not now": it stays until answered. Review shows where the request came from, and denies it. */
-function requestBanner(ctx: Ctx, requests: number): HTMLElement {
+/**
+ * Never goes by itself: it stays until answered or closed, and a closed one waits under the bell. Review shows where the
+ * request came from, and denies it.
+ */
+function requestBanner(ctx: Ctx, requests: number): Child {
   clearTimeout(hideTimer); // a notice's timer would slide this card away
   if (requests !== requestsFor) {
     requestsFor = requests;
     void loadRequests(ctx);
   }
-  const r = requestList?.[0];
+  const r = requestList?.find((x) => !closed.has(x.id));
+  if (!r && requestList?.length) return null; // all closed
   if (!r) return banner(ctx, "requests", { ic: "phone", title: plural("noticeLoginRequests", requests), sub: "" }, { go: () => ctx.reviewRequests() });
   const meta = [r.ip, ago(r.createdAt), requests > 1 ? t("headsUpOneOf", String(requests)) : ""].filter(Boolean).join(" · ");
   return banner(ctx, `request:${r.id}`, { ic: "phone", title: t("headsUpRequest", r.device), sub: meta }, {
+    close: () => (closed.add(r.id), ctx.rerender()),
     say: `${t("headsUpLoginSub")}: ${r.fingerprint}`,
     body: [
       h("span", { class: "heads-hint" }, t("headsUpLoginSub")),

@@ -406,6 +406,9 @@ label.btn:has(> input[type="file"]:focus-visible) { box-shadow: 0 0 0 2px var(--
 .top h1 { font-size: var(--fs-title-medium); font-weight: 500; line-height: 1.25; margin: 0; flex: 1; min-width: 0; }
 .top h1.ellipsis { font-size: var(--fs-title-small); }
 .top > svg.i { color: var(--primary); }
+/* The item's name joins the bar as the big one above the fields scrolls under it (read from the h1, not twice). */
+.bar-title { font-size: var(--fs-title-small); font-weight: 500; opacity: 0; animation: title-in linear both; animation-timeline: scroll(root); animation-range: 40px 72px; }
+@keyframes title-in { from { opacity: 0; } to { opacity: 1; } }
 /* Optical alignment: the 18 px glyph inside a leading 32 px back button sits flush with the 16 px content edge. */
 .top > .icon-btn:first-child { margin-inline-start: -7px; }
 /* Narrow side panels (≤ 300 px): keep the search box full-width on its own line instead of squishing it beside 5 icons. */
@@ -455,6 +458,8 @@ button.heads-main { cursor: pointer; }
 /* Centred: the icon leads the title on its line, the meta under them, all over the centred phrase and buttons. */
 .heads-up.centered .heads-main { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 8px; margin-right: -16px; padding-right: 16px; text-align: center; }
 .heads-up.centered .heads-main > svg.i { margin-top: 0; }
+.heads-up.centered { position: relative; }
+.heads-up.centered > .icon-btn { position: absolute; top: 6px; right: 8px; margin: 0; }
 .heads-up.centered .heads-main .meta { flex-basis: 100%; }
 .heads-body { grid-column: 1 / -1; display: flex; flex-direction: column; margin-top: 12px; }
 .heads-hint { align-self: center; text-align: center; font-size: var(--fs-body-small); line-height: 16px; color: var(--on-surface-variant); }
@@ -1578,12 +1583,12 @@ html[data-nav="fade"]::view-transition-old(root), html[data-nav="fade"]::view-tr
 @media (prefers-reduced-motion: reduce) {
   .progress::after { animation: none !important; width: 100%; opacity: 0.5; }
   .spin svg.i { animation-duration: var(--tick) !important; animation-iteration-count: infinite !important; }
-  .chips.scroll { animation-duration: auto !important; }
+  .chips.scroll, .bar-title { animation-duration: auto !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
 [data-motion="off"] .progress::after { animation: none !important; width: 100%; opacity: 0.5; }
 [data-motion="off"] .spin svg.i { animation-duration: var(--tick) !important; animation-iteration-count: infinite !important; }
-[data-motion="off"] .chips.scroll { animation-duration: auto !important; }
+[data-motion="off"] :is(.chips.scroll, .bar-title) { animation-duration: auto !important; }
 [data-motion="off"]::view-transition-group(*), [data-motion="off"]::view-transition-old(*), [data-motion="off"]::view-transition-new(*) { animation: none !important; }
 
 /* ---------- width and density (Settings → Appearance) ---------- */

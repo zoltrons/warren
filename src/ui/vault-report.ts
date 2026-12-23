@@ -8,14 +8,16 @@ import { scoreLevel, securityScore } from "../shared/security-score.ts";
 import { bounded, num, obj, parse, str } from "../shared/validate.ts";
 import { type Child, h, send, t } from "./dom.ts";
 import { icon } from "./icons.ts";
-import { type Ctx, errorBox, iconButton, open, progress, sectionTitle, st, topBar } from "./vault-shared.ts";
+import { type Ctx, errorBox, goBack, iconButton, progress, sectionTitle, st, topBar } from "./vault-shared.ts";
 import { bindRowEvents, itemRow, sortItems } from "./vault-list.ts";
 
 export const REPORT_PARALLEL = 6;
 
 /** `check`: also look the passwords up in HIBP at once (a "found in a data breach" notice opened the report). */
 export async function loadReport(ctx: Ctx, check?: true) {
-  st.report = { done: 0, running: false, failed: false };
+  // What it last showed stays up until the new answer is here (Back from an item).
+  const { data, sites } = st.report ?? {};
+  st.report = { done: 0, running: false, failed: false, ...(data ? { data } : {}), ...(sites?.state === "done" ? { sites } : {}) };
   const r = await send<SecurityReport>({ type: "securityReport" });
   if (st.route.kind !== "report") return;
   if (!r.ok) return ((st.error = r.error), ctx.rerender());
@@ -130,7 +132,7 @@ export function reportView(ctx: Ctx): HTMLElement {
       ...block(t("reportNoTotp"), d.noTotp), ...sitesNote(rep), ...reportChecks(ctx, rep, d, block),
     );
   }
-  const page = h("div", { class: "page" }, topBar(iconButton("back", t("back"), () => open(ctx, { kind: "list" })), h("h1", {}, t("securityReport"))), errorBox(), d || st.error ? null : progress(), ...sections);
+  const page = h("div", { class: "page" }, topBar(iconButton("back", t("back"), () => goBack(ctx)), h("h1", {}, t("securityReport"))), errorBox(), d || st.error ? null : progress(), ...sections);
   bindRowEvents(page, ctx);
   return page;
 }
@@ -159,7 +161,7 @@ async function breachCatalog(): Promise<SiteBreach[]> {
 export async function checkSites(ctx: Ctx) {
   const rep = st.report;
   if (!rep || rep.sites?.state === "running") return;
-  rep.sites = { state: "running" };
+  if (rep.sites?.state !== "done") rep.sites = { state: "running" }; // a list shown again stays up meanwhile
   try {
     const r = await send<BreachedSite[]>({ type: "breachedSites", breaches: await breachCatalog() });
     if (!r.ok) throw new Error(r.error);

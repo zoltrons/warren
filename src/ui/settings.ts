@@ -8,7 +8,7 @@ import { act, bound, busyBar, disableBiometric, draft, errorBox, render, setupBi
 import { boolRow, filterSettings, loginPasskeySection, row, settingsSearch, settingsSection, toggle } from "./settings-data.ts";
 import { aboutSection, accountSection, appearanceSection, vaultSection } from "./settings-general.ts";
 import { uriMatchLabel } from "./vault-edit.ts";
-import { type Ctx, iconButton, open, topBar } from "./vault-shared.ts";
+import { type Ctx, iconButton, open, st, topBar } from "./vault-shared.ts";
 
 export { retryLoginPasskeys, row } from "./settings-data.ts";
 
@@ -120,7 +120,7 @@ function savingSection(cfg: Settings): HTMLElement {
 
 /** The vault's security report, and the checks that feed it or warn on a page. */
 function watchdogSection(cfg: Settings, ctx: Ctx): HTMLElement {
-  const openReport = () => (open(ctx, { kind: "report" }), ctx.goto("vault"));
+  const openReport = () => (open(ctx, { kind: "report" }), (st.trail = ["settings"]), ctx.goto("vault"));
   return settingsSection(
     t("settingsWatchdog"),
     h("div", { class: "group" }, row(t("securityReport"), t("settingsReportHint"), icon("chevron"), { type: "button", onclick: openReport }, "button")),

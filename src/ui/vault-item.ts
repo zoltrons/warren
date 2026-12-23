@@ -36,6 +36,7 @@ import {
   copyOnClick,
   type Ctx,
   errorBox,
+  goBack,
   iconButton,
   type Json,
   jsonList,
@@ -47,7 +48,6 @@ import {
   REPROMPT_CHECK_MS,
   section,
   sectionTitle,
-  spacer,
   st,
   str,
   tile,
@@ -333,7 +333,7 @@ function loadingItemView(ctx: Ctx, id: string): HTMLElement {
       ctx.rerender();
     });
   }
-  return h("div", { class: "page" }, topBar(iconButton("back", t("back"), () => open(ctx, { kind: "list" }))), errorBox(), st.error ? null : progress());
+  return h("div", { class: "page" }, topBar(iconButton("back", t("back"), () => goBack(ctx))), errorBox(), st.error ? null : progress());
 }
 
 function watchReprompt(ctx: Ctx, id: string, item: Json) {
@@ -366,7 +366,7 @@ function itemHeader(ctx: Ctx, item: Json, editable: boolean): HTMLElement {
         "aria-pressed": String(item.favorite === true),
       })
     : null;
-  return topBar(iconButton("back", t("back"), () => open(ctx, { kind: "list" })), spacer(), favBtn, editable ? iconButton("edit", t("edit"), () => startEdit(ctx, item)) : null);
+  return topBar(iconButton("back", t("back"), () => goBack(ctx)), h("span", { class: "grow ellipsis bar-title", "aria-hidden": "true" }, str(item.name)), favBtn, editable ? iconButton("edit", t("edit"), () => startEdit(ctx, item)) : null);
 }
 
 function loginMetaNodes(ctx: Ctx, item: Json, login: Json | undefined, summary: VaultItem | undefined, editable: boolean): Child[] {

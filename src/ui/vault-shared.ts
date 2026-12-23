@@ -4,6 +4,7 @@ import { inPanel, isRecord, send } from "./dom.ts";
 import { type FilterView, MAX_VIEWS } from "../shared/filter-memory.ts";
 import { emptyView, scopeKey } from "./vault-scope.ts";
 import { type GeneratorPick, resetGenerator } from "./generator.ts";
+import type { Ui } from "./popup-state.ts";
 import { returnFromPicker, sitePrefill, startEdit } from "./vault-edit.ts";
 import { orgDraft } from "./vault-tools.ts";
 import { loadReport } from "./vault-report.ts";
@@ -49,8 +50,8 @@ export interface Ctx {
   email(): string | undefined;
   /** Current settings (per-item options depend on the account-level ones). */
   settings(): Settings | undefined;
-  /** Switch the popup's tab (e.g. from the generator to a new vault item); settings can open on a search. */
-  goto(tab: "vault" | "send" | "settings", settingsQuery?: string): void;
+  /** Switch the popup's tab (e.g. from the generator to a new vault item); settings can open on a search or a page. */
+  goto(tab: "vault" | "send" | "settings", settingsQuery?: string, settingsPage?: Ui["settingsPage"]): void;
   /** Open the Send tab with a new text send holding `text`. */
   shareAsSend(text: string): void;
   /** Runs `fn` once the screen asked for last is in the DOM: a screen change lands a frame later (view transition). */
@@ -171,6 +172,8 @@ interface VaultState {
   busy: boolean;
   error: string | undefined;
   route: Route;
+  /** The screens an item or the report was opened from, for Back; the list needs no entry. */
+  trail: (Route | "settings")[];
   filters: FilterView;
   views: Map<string, FilterView>;
   sort: Sort;
@@ -226,6 +229,7 @@ const freshState = (sort: Sort): VaultState => ({
   syncing: false,
   busy: false,
   route: { kind: "list" },
+  trail: [],
   filters: emptyView(),
   views: new Map(),
   sort,
@@ -373,11 +377,29 @@ export function syncButton() {
   b.disabled = st.syncing;
 }
 
+/** The report as Back opens it again: with the breached passwords it had looked up. */
+const reopened = (from: Route): Route => (from.kind === "report" && st.report?.exposed ? { kind: "report", check: true } : from);
+
+function trailTo(from: Route, to: Route): VaultState["trail"] {
+  if (to.kind === "list") return [];
+  const deeper = (to.kind === "item" || to.kind === "report") && (from.kind === "report" || from.kind === "notices");
+  return deeper && from.kind !== to.kind ? [...st.trail, reopened(from)] : st.trail;
+}
+
+/** Back from an item, the report or the notices: to the screen it was opened from, else the list. */
+export function goBack(ctx: Ctx): void {
+  const to = st.trail.at(-1) ?? { kind: "list" };
+  st.trail = st.trail.slice(0, -1);
+  if (to !== "settings") return open(ctx, to);
+  open(ctx, { kind: "list" });
+  ctx.goto("settings", undefined, "watchdog");
+}
+
 export function open(ctx: Ctx, route: Route) {
   clearInterval(timers.totp);
   stopRepromptWatch();
   const from = st.route;
-  Object.assign(st, { ...routeReset(), route });
+  Object.assign(st, { ...routeReset(), trail: trailTo(from, route), route });
   if (route.kind !== "edit") {
     // Saved or discarded: a draft the popup stashed must not come back (stashEdits).
     if (from.kind === "edit" && !inPanel) void send({ type: "stashDraft", draft: "" });
@@ -385,11 +407,12 @@ export function open(ctx: Ctx, route: Route) {
   } else if (from.kind !== "edit") st.draftAtOpen = JSON.stringify(st.draft);
   if (route.kind === "org") orgDraft.id = ""; // read from the item on the first render
   if (route.kind === "report") void loadReport(ctx, route.check);
-  else st.report = undefined;
+  // Kept while an item opened from it shows: Back finds the same rows, at the same place.
+  else if (!st.trail.some((r) => r !== "settings" && r.kind === "report")) st.report = undefined;
   if (route.kind === "item") noteOpened(route.id);
   ctx.rerender();
-  // Back on the list, focus returns to the row the item was opened from (the copy in view, when it is listed twice).
-  if (route.kind === "list" && from.kind === "item") {
+  // Back on the list or the report, focus returns to the row the item was opened from (the copy in view, when it is listed twice).
+  if ((route.kind === "list" || route.kind === "report") && from.kind === "item") {
     const id = from.id;
     ctx.afterRender(() => {
       const rows = [...document.querySelectorAll<HTMLElement>(`[data-item="${CSS.escape(id)}"]`)];

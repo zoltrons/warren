@@ -17,6 +17,9 @@ All notable changes to Warren. Versions match the `v*` release tags.
   change.
 - Exporting as plain JSON says that the file is unencrypted, as CSV already did.
 - Filters that match nothing offer "Clear filters".
+- The card of a login request from another device can be closed; the request then waits under the bell. It used to
+  cover the search box on every tab until answered.
+- An item's name shows in the top bar once you scroll past it.
 
 ### Fixed
 
@@ -58,6 +61,8 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - A breach check that could not be made is no longer shown in green, like a clean result.
 - The warning about a site that imitates a saved one is red, and "Save login from this page" is not offered under it.
 - The security report stops its loading bar when it fails.
+- Back returns to where you were: from an item to the security report or the notifications it was opened from, at the
+  same row, and from the report to Settings. It always went to the vault list.
 
 ## 0.1.7 — 2026-12-20
 

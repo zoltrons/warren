@@ -124,10 +124,10 @@ const vaultCtx: Ctx = {
   lock: () => void act({ type: "lock" }),
   email: () => stateEmail(getState()),
   settings: () => getState()?.settings,
-  goto: (tab, settingsQuery) => {
+  goto: (tab, settingsQuery, settingsPage) => {
     ui.tab = tab;
     ui.settingsQuery = settingsQuery;
-    ui.settingsPage = undefined;
+    ui.settingsPage = settingsPage;
     render();
   },
   afterRender: (fn) => (swapPending ? afterSwap.push(fn) : fn()),

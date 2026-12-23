@@ -13,6 +13,7 @@ import {
   copyOnClick,
   type Ctx,
   errorBox,
+  goBack,
   iconButton,
   type Json,
   menu,
@@ -57,7 +58,7 @@ export function repromptView(ctx: Ctx, id: string): HTMLElement {
     { class: "page", onsubmit },
     topBar(
       iconButton("back", t("back"), () =>
-        st.route.kind === "edit" ? ((st.overlay = undefined), (st.error = undefined), ctx.rerender()) : open(ctx, { kind: "list" }),
+        st.route.kind === "edit" ? ((st.overlay = undefined), (st.error = undefined), ctx.rerender()) : goBack(ctx),
       ),
     ),
     h("div", { class: "brand" }, h("div", { class: "logo" }, icon("lock")), h("h1", {}, t("repromptTitle")), h("p", {}, t("repromptHint"))),
@@ -320,7 +321,7 @@ export async function vaultAction(ctx: Ctx, req: Parameters<typeof send>[0], don
     toast(ctx, t("collectionUnavailable"), { info: true });
     return true;
   }
-  if (back) open(ctx, { kind: "list" });
+  if (back) goBack(ctx);
   else {
     // Refetch before rendering, so the item page shows the saved item instead of flashing its loading bar.
     if (st.route.kind === "item") {
