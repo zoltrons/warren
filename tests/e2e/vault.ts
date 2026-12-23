@@ -48,13 +48,13 @@ await step("vault: sync, list, search, folder filter", async () => {
   await page.getByRole("button", { name: "Work", exact: true }).click();
   await page.getByRole("searchbox", { name: "Search folders" }).waitFor();
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Clear filters", exact: true }).click();
+  await page.locator(".filter-bar").getByRole("button", { name: "Clear filters" }).click();
   assert.equal(await rows().count(), 3);
   const vaultSearch = page.getByRole("searchbox", { name: "Search vault" });
   await vaultSearch.fill("github");
   await page.getByRole("button", { name: "Favorites", exact: true }).click();
   assert.equal(await rows().count(), 0);
-  await page.getByRole("button", { name: "Clear filters", exact: true }).click();
+  await page.locator(".filter-bar").getByRole("button", { name: "Clear filters" }).click();
   assert.equal(await vaultSearch.inputValue(), "github");
   assert.equal(await rows().count(), 1);
   await vaultSearch.fill("");
@@ -63,7 +63,7 @@ await step("vault: sync, list, search, folder filter", async () => {
   await page.getByRole("checkbox", { name: "No folder", exact: true }).click();
   await click("Apply");
   assert.equal(await rows().count(), 3);
-  await click("Clear filters");
+  await page.locator(".filter-bar").getByRole("button", { name: "Clear filters" }).click();
   // Back from an item: the row is where it was on screen and has focus (popup.ts scroll memory).
   const github = rows().filter({ hasText: "GitHub" }).first();
   const top = await github.evaluate((e) => e.getBoundingClientRect().top);
@@ -380,7 +380,10 @@ await step("security report: breach check finds only the login whose hash HIBP l
   assert.ok(asked.includes(hex.slice(0, 5)), "the prefix was not asked for");
   assert.ok(asked.every((p) => /^[0-9A-F]{5}$/.test(p)), "more than a 5-digit prefix left the device");
   await ctx.unroute("https://api.pwnedpasswords.com/range/*");
+  // Back to where the report was opened from, not to the list.
   await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("heading", { name: "Security watchdog" }).waitFor();
+  await page.getByRole("button", { name: "Vault", exact: true }).click();
   await call(BASE, "DELETE", `/api/ciphers/${dropbox.id}`, { token: s0.token });
   s0.done();
   await page.evaluate(() => chrome.runtime.sendMessage({ type: "sync", force: true }));
@@ -417,7 +420,7 @@ await step("trash: restore, then delete forever", async () => {
   await page.getByRole("button", { name: "Filters", exact: true }).click();
   await page.getByRole("button", { name: "Trash (1)" }).click();
   await rows().filter({ hasText: "Wifi note" }).click();
-  await page.getByRole("button", { name: "Delete forever" }).click();
+  await page.getByRole("button", { name: "Delete forever" }).dblclick(); // one gesture: it asks, it does not delete
   await page.getByRole("button", { name: "Click again to delete forever" }).click();
   await page.getByRole("status").filter({ hasText: "Deleted" }).waitFor();
   const s = await apiSession(vaultUser);
@@ -474,9 +477,9 @@ await step("default-manager banner is dismissed for good; breach warning on save
   await page.getByRole("button", { name: /notification/ }).click();
   await page.getByRole("button", { name: /Logins need attention/ }).click();
   await page.getByRole("heading", { name: /Weak passwords/ }).waitFor();
-  await back();
+  await back(); // to the notifications it was opened from
+  await page.getByRole("heading", { name: "Notifications" }).waitFor();
   // Dismissed, it stays away (a reopened popup too) until more logins need attention.
-  await page.getByRole("button", { name: /notification/ }).click();
   await page.getByRole("button", { name: "Dismiss" }).click();
   await page.getByText(/Logins need attention/).waitFor({ state: "hidden" });
   await page.reload();

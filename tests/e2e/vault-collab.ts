@@ -270,7 +270,7 @@ await step("a read-only collection member cannot trash the organization's note",
   await rows().filter({ hasText: "Team wiki v2" }).first().waitFor();
   await rows().filter({ hasText: "Reference note" }).first().waitFor();
   assert.equal(await rows().filter({ hasText: "GitHub" }).count(), 0);
-  await page.getByRole("button", { name: "Clear filters" }).click();
+  await page.locator(".filter-bar").getByRole("button", { name: "Clear filters" }).click();
 });
 
 await step("a collection manager can trash and restore a read-only note when the server grants it", async () => {
