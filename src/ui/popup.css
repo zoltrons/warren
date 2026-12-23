@@ -563,6 +563,11 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; stroke-width: 1.75; }
 /* Long content (notes, a key, a phrase) starts level with its label; too narrow for two columns, the label goes on top. */
 .field:has(textarea, output) label { align-items: flex-start; padding-block: 8px; }
 @container (max-width: 20rem) { .field label { flex-direction: column; align-items: stretch; gap: 0; } .field label > span:first-child { flex: none; } }
+/* Sign-in, unlock, a code, the re-prompt: a box or two, no form to line up in columns. Beside "PIN" the text would start
+   mid-box; the label goes on top, and the text starts at the edge. */
+.field.stacked { padding-block: 7px; }
+.field.stacked label { flex-direction: column; align-items: stretch; gap: 1px; }
+.field.stacked label > span:first-child { flex: none; font-size: var(--fs-body-small); }
 /* A file picker drawn as an icon button (the QR reader) is no field label. */
 .field label.icon-btn { flex: none; display: grid; }
 .field label span { font-size: var(--fs-body-medium); color: var(--on-surface-variant); }

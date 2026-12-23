@@ -75,6 +75,9 @@ await step("PIN: set in settings, unlocks the locked vault, wrong PIN refused, n
   await page.getByRole("button", { name: "Lock now" }).click();
   await page.getByRole("heading", { name: "Vault locked" }).waitFor();
   assert.equal(await sw.evaluate(() => chrome.offscreen.hasDocument()), false);
+  // What is typed starts at the edge of the box, not mid-box after a label column.
+  const inset = await page.getByLabel("PIN", { exact: true }).evaluate((i) => i.getBoundingClientRect().left - (i.closest(".field")?.getBoundingClientRect().left ?? 0));
+  assert.ok(inset < 20, `PIN text starts ${inset}px into its box`);
   await fill("PIN", "0000");
   await click("Unlock");
   await page.getByRole("alert").filter({ hasText: "Wrong PIN" }).waitFor();

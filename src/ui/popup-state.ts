@@ -200,7 +200,7 @@ export async function unlockBiometric(bio: { credentialId: string; prfSalt: stri
 // ---------- form primitives ----------
 
 export function field(opts: { label: string; input: HTMLInputElement | HTMLSelectElement; trailing?: Child; extraClass?: string }) {
-  return labelled(`f-${opts.label.replace(/\W+/g, "-").toLowerCase()}`, opts.label, opts.input, opts.trailing, opts.extraClass);
+  return labelled(`f-${opts.label.replace(/\W+/g, "-").toLowerCase()}`, opts.label, opts.input, opts.trailing, `stacked ${opts.extraClass ?? ""}`);
 }
 
 export function bound(key: "server" | "email" | "password" | "code" | "pin" | "addBlocked" | "addNeverSave", props: Props) {
