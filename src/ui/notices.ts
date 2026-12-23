@@ -251,13 +251,13 @@ async function approve(ctx: Ctx, r: LoginRequest): Promise<void> {
  * request came from, and denies it.
  */
 function requestBanner(ctx: Ctx, requests: number): Child {
-  clearTimeout(hideTimer); // a notice's timer would slide this card away
   if (requests !== requestsFor) {
     requestsFor = requests;
     void loadRequests(ctx);
   }
   const r = requestList?.find((x) => !closed.has(x.id));
   if (!r && requestList?.length) return null; // all closed
+  clearTimeout(hideTimer); // a notice's timer would slide this card away
   if (!r) return banner(ctx, "requests", { ic: "phone", title: plural("noticeLoginRequests", requests), sub: "" }, { go: () => ctx.reviewRequests() });
   const meta = [r.ip, ago(r.createdAt), requests > 1 ? t("headsUpOneOf", String(requests)) : ""].filter(Boolean).join(" · ");
   return banner(ctx, `request:${r.id}`, { ic: "phone", title: t("headsUpRequest", r.device), sub: meta }, {
@@ -284,7 +284,8 @@ export function headsUp(ctx: Ctx): Child {
     if (count) void load(ctx, { type: "notices" });
     else notices = [];
   }
-  if (requests) return requestBanner(ctx, requests);
+  const asked = requests ? requestBanner(ctx, requests) : null;
+  if (asked) return asked;
   const next = notices?.find((n) => n.at > seenAt());
   if (!next) clearTimeout(hideTimer);
   return next ? noticeBanner(ctx, next) : null;

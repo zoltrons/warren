@@ -265,13 +265,19 @@ await step("login request from another device: notification, heads-up, phrase, a
   const accessCode = randomBytes(16).toString("hex");
   const req = await createAuthRequest(BASE, { email: vaultUser.email, publicKey, deviceId: other, accessCode });
   // It slides in at the top of the open popup instead of taking the screen over.
-  const review = page.getByRole("region", { name: "Notifications" }).getByRole("button", { name: "Review" });
-  await review.waitFor({ timeout: 10_000 });
-  await review.click();
+  const card = page.getByRole("region", { name: "Notifications" });
+  await card.getByRole("button", { name: "Review" }).waitFor({ timeout: 10_000 });
+  // Closed, it is not answered: it waits under the bell.
+  await card.getByRole("button", { name: "Dismiss" }).click();
+  await card.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: /notification/ }).click();
+  await page.getByRole("button", { name: "A login request from another device" }).click();
   await page.getByRole("heading", { name: "Login request" }).waitFor();
   assert.ok((await sw.evaluate(() => chrome.notifications.getAll()))["loginRequest"], "no notification");
   assert.equal(await page.locator(".phrase").textContent(), wasm.authRequestFingerprint(vaultUser.email, publicKey));
   await click("Approve");
+  await page.getByRole("heading", { name: "Notifications" }).waitFor(); // where it was opened from
+  await page.getByRole("button", { name: "Back" }).click();
   await expectUnlocked();
   assert.ok(!(await sw.evaluate(() => chrome.notifications.getAll()))["loginRequest"], "notification left behind");
   // The requester logs in with the access code and opens the vault with the key we sent.
