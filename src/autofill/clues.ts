@@ -52,6 +52,7 @@ export const RE = {
   confirm: /confirm|repeat|retype|again|verify|tekrar|wiederhol|confirmer|confirmar|повтор|确认|確認/,
   signupText: /sign.?up|register|create.?account|new.?account|join now|kay[iı]t|üye ol|hesap olu[sş]tur|registr|konto.?erstellen|inscri|cr[eé]er.?un.?compte|crear.?cuenta|criar.?conta|crea.?account|регистрац|зарегистр|za[lł][oó][zż].?konto|account.?aanmaken/,
   signupAttrs: /sign.?up|regist|create.?(an.?|your.?)?account|new.?account|join|kay[iı]t|kaydol|üye ol|hesap olu[sş]tur|s'inscrire|cr[eé]er.?un.?compte|crear.?cuenta|cadastrar|зарегистр|注册|新規登録/,
+  currentPass: /current|existing|old.?pass|mevcut|eski|[sş]u.?anki|aktuell|bisherig|altes|actuel|ancien|actual|antigua|atual|attuale|vecchia|текущ|стар/,
   newsletter: /newsletter|subscribe|bülten|abonn|suscrib|iscriviti|nieuwsbrief|рассылк/,
   loginStep: /log.?in|log.?on|sign.?in|continue|next|giri[sş]|devam|ileri|anmeld|einlogg|weiter|connexion|suivant|iniciar|siguiente|entrar|войти|далее|se.?connecter|accedi|avanti|continua|pr[oó]ximo|zaloguj|dalej|inloggen|volgende|doorgaan|登录|ログイン/,
   // A button that only signs in: unlike loginStep, no "Continue" or "Next", which sign-ups use too.

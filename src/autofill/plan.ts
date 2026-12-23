@@ -7,7 +7,8 @@ import { analyzePage, resolvePage, sameScope as sameLoginScope, type ScoredField
 import { compileSafeRegex, type RegexBudget, type SafeRegex } from "./safe-regex.ts";
 
 export type FillIntent =
-  | { kind: "login"; onlyEmpty?: boolean; passwordOnly?: boolean; hasTotp?: boolean; autosubmit?: boolean; customFields?: readonly string[] }
+  /** `generated`: a password just made, for the new-password boxes where the form has them. */
+  | { kind: "login"; onlyEmpty?: boolean; passwordOnly?: boolean; generated?: boolean; hasTotp?: boolean; autosubmit?: boolean; customFields?: readonly string[] }
   | { kind: "form"; keys: readonly string[]; customFields?: readonly string[] };
 
 export interface FillOp {
@@ -178,7 +179,7 @@ function planLogin(
   newPasswords: Set<number>,
 ): FillPlan | undefined {
   const onlyEmpty = Boolean(intent.onlyEmpty);
-  const state = resolvePage(page, { onlyEmpty, passwordOnly: Boolean(intent.passwordOnly) });
+  const state = resolvePage(page, { onlyEmpty, passwordOnly: Boolean(intent.passwordOnly), generated: Boolean(intent.generated) });
   if (!onlyEmpty) {
     const otp = state.fields.find((f) => f.details.isActive && isFillable(f.details) && isStandaloneOtp(state, f));
     if (otp) return planCode(otp, intent.hasTotp);

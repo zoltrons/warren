@@ -297,8 +297,8 @@ async function handleInlineGenerate(tabId: number, ctx: InlineContext, epoch: nu
   await addGeneratorHistory(password);
   await closeMenu(tabId, ctx);
   const origin = new URL(ctx.url).origin;
-  // The new and confirm fields of this frame's form; no username, no submit.
-  const [res] = await fillInFrames(tabId, { frameIds: [ctx.frameId] }, { mode: "login", inline: ctx, origin, username: "", password, passwordOnly: true, epoch });
+  // The new and confirm fields of this frame's form, a login form's only one otherwise; no username, no submit.
+  const [res] = await fillInFrames(tabId, { frameIds: [ctx.frameId] }, { mode: "login", inline: ctx, origin, username: "", password, passwordOnly: true, generated: true, epoch });
   await setTabState("inline", tabId, undefined);
   // Asked now, not only on submit: a sign-up that submits in a way the page hides (or never navigates) would
   // otherwise leave the account with a password no one saved. The submit later refreshes the username.

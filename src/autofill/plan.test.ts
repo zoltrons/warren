@@ -526,3 +526,29 @@ test("a guided password change fills boxes by their autocomplete token: new and 
   assert.deepEqual(planFill(p, { kind: "form", keys: ["new-password"] }).ops, [{ fieldId: 3, source: "new-password" }, { fieldId: 4, source: "new-password" }]);
   assert.deepEqual(planFill(p, { kind: "form", keys: ["current-password"] }).ops, [{ fieldId: 2, source: "current-password" }]);
 });
+
+test("a generated password goes to the new boxes of a change form, wherever the user is; never to the one in use", () => {
+  const pw = (id: number, name: string, ac?: string) => field(id, "password", name, ac ? { autocompleteType: ac } : {});
+  const filled = (fields: FieldDetails[], active: number) =>
+    planFill(page(fields.map((f) => ({ ...f, isActive: f.fieldId === active })), [button(9, "Save", true)]), { kind: "login", passwordOnly: true, generated: true }).ops.map((o) => o.fieldId);
+  const forms: [FieldDetails[], number[]][] = [
+    [[pw(1, "a", "current-password"), pw(2, "b", "new-password"), pw(3, "c", "new-password")], [2, 3]],
+    [[pw(1, "current_password"), pw(2, "new_password"), pw(3, "confirm_password")], [2, 3]],
+    [[pw(1, "password"), pw(2, "new_password"), pw(3, "confirm_password")], [2, 3]],
+    [[pw(1, "confirm_current_password"), pw(2, "new_password"), pw(3, "repeat_password")], [2, 3]],
+    [[pw(1, "eski_sifre"), pw(2, "yeni_sifre")], [2]],
+    [[pw(1, "cur", "current-password"), pw(2, "new", "new-password"), pw(3, "rep")], [2, 3]],
+    [[pw(1, "a", "current-password"), pw(2, "password"), pw(3, "password2")], [2, 3]],
+    [[pw(1, "old_password"), pw(2, "password"), pw(3, "confirm_password")], [2, 3]],
+    [[pw(1, "a", "new-password"), pw(2, "b", "new-password"), pw(3, "current_password")], [1, 2]],
+    // Sign-ups, whose first box does not say "new", and a login form: as before.
+    [[pw(1, "password"), pw(2, "confirm_password")], [1, 2]],
+    [[pw(1, "a", "new-password"), pw(2, "b", "new-password")], [1, 2]],
+    [[pw(1, "password", "current-password")], [1]],
+  ];
+  for (const [fields, want] of forms) for (const f of fields) assert.deepEqual(filled(fields, f.fieldId), want, `${fields.map((x) => x.htmlName).join()} at ${f.htmlName}`);
+  // Two boxes and no word for the first: the box the user is in says which form it is.
+  assert.deepEqual(filled([pw(1, "password"), pw(2, "new_password")], 2), [2]);
+  // A saved login still goes to the one in use.
+  assert.deepEqual(planFill(page([pw(1, "current_password"), pw(2, "new_password"), pw(3, "confirm_password")]), { kind: "login", passwordOnly: true }).ops.map((o) => o.fieldId), [1]);
+});

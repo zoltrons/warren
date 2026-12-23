@@ -8,7 +8,8 @@ All notable changes to Warren. Versions match the `v*` release tags.
 
 - The inline menu has the password generator: the wand at the bottom of the menu, on any password box, opens a panel with
   a password, passphrase or PIN to your length and characters, to copy or fill. "Use as default" keeps the settings
-  for later. It takes the place of the "Use a strong password" row on sign-up forms.
+  for later. It takes the place of the "Use a strong password" row on sign-up forms. On a change-password form it fills
+  the new boxes, never the current one.
 - The plus next to it adds a login for the site, also where you already have one.
 - Settings, Security watchdog, "Duplicate logins": logins saved more than once for the same site and username, each
   group merged into one. You pick the password to keep. The websites, notes, custom fields, code and passkey of all
@@ -61,7 +62,7 @@ All notable changes to Warren. Versions match the `v*` release tags.
   you log out yourself, the button says how many such changes would be lost.
 - A site's own address in another country (google.com.tr with a google.com login saved) no longer gets the "This site
   imitates one of yours" page, and neither does a real name one letter away from a saved one (paypay, paypal); the popup
-  still points the latter out.
+  still points the latter out, and a saved site's name on a free host (paypal.pages.dev).
 - Filling no longer waits up to 30 seconds behind a sync when the server does not answer (away from home, VPN off).
 - A password you correct within seconds of a typo is the one the save bar offers; before, it kept the typo.
 - An address or card form no longer replaces the save prompt of a login still waiting in that tab, such as a password

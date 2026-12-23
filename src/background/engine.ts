@@ -110,7 +110,7 @@ function lengthLimits(fields: readonly PageField[]): { minLength?: number; maxLe
 }
 
 export type FillRequest = (
-  | { mode: "login"; origin: string; username: string; password: string; totp?: string; onlyEmpty?: boolean; passwordOnly?: boolean; autosubmit?: boolean }
+  | { mode: "login"; origin: string; username: string; password: string; totp?: string; onlyEmpty?: boolean; passwordOnly?: boolean; generated?: boolean; autosubmit?: boolean }
   | { mode: "otp"; origin: string; totp: string }
   | { mode: "form"; origin: string; topOrigin?: string; values: Record<string, string>; crossOriginCard?: boolean }
 ) & {
@@ -194,8 +194,8 @@ function intentOf(req: FillRequest, crossOrigin = false): FillIntent {
     return { kind: "form", keys, customFields };
   }
   const customFields = (req.customFields ?? []).map((f) => (f.value ? f.name : ""));
-  const { onlyEmpty = false, passwordOnly = false, autosubmit = false } = req;
-  return { kind: "login", onlyEmpty, passwordOnly, hasTotp: !!req.totp, autosubmit, customFields };
+  const { onlyEmpty = false, passwordOnly = false, generated = false, autosubmit = false } = req;
+  return { kind: "login", onlyEmpty, passwordOnly, generated, hasTotp: !!req.totp, autosubmit, customFields };
 }
 
 /**

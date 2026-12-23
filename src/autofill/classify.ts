@@ -127,6 +127,22 @@ export const sameScope = (f: FieldDetails, a: FieldDetails) => f === a || (f.for
 const isPassKind = (k: LoginKind): boolean => k === "pass" || k === "new";
 const isUserCandidate = (k: LoginKind): boolean => k === "user" || k === "text";
 
+/**
+ * Where a generated password goes on a change-password form: the new box and its repeat, in page order, never the box of
+ * the password in use. Undefined on any other form: "Password" beside "Confirm password" is a sign-up's first box.
+ */
+function newBoxes(fields: readonly ScoredField[]): number[] | undefined {
+  const boxes = fields.flatMap((f, at) => (isPassKind(f.kind) ? [{ f, at, hint: fieldHint(f.details) }] : []));
+  const inUse = boxes.filter(({ f, hint }) => hasAutocomplete(f.details, "current-password") || (!hasAutocomplete(f.details, "new-password") && RE.currentPass.test(hint)));
+  const rest = boxes.filter((b) => !inUse.includes(b));
+  const fresh = rest.filter(({ f }) => f.kind === "new");
+  // No word on the first box: two new ones after it, or the user in a new one, say it is the password in use.
+  const asksNew = fresh.length > 1 || fresh.some(({ f, hint }) => f.details.isActive && !RE.confirm.test(hint));
+  const first = asksNew ? rest.findIndex(({ f }) => f.kind === "new") : 0;
+  if (!first && !(inUse.length && (fresh.length || rest.length > 1))) return undefined;
+  return rest.slice(first, first + 2).map((b) => b.at);
+}
+
 function pickPassword(fields: readonly ScoredField[], page: CollectedPageDetails): number | undefined {
   let bestIdx: number | undefined;
   let bestScore = -Infinity;
@@ -296,8 +312,11 @@ function normalizeChosenUser(fields: ScoredField[], username: number | undefined
   if (userField.ty === "None") userField.ty = "Username";
 }
 
-function chooseLogin(fields: ScoredField[], page: CollectedPageDetails, intent: { onlyEmpty: boolean; passwordOnly: boolean }): ResolvedPage["choice"] {
-  const password = pickPassword(fields, page);
+interface LoginIntent { onlyEmpty: boolean; passwordOnly: boolean; generated?: boolean }
+
+function chooseLogin(fields: ScoredField[], page: CollectedPageDetails, intent: LoginIntent): ResolvedPage["choice"] {
+  const made = intent.generated ? newBoxes(fields) : undefined;
+  const password = made ? made[0] : pickPassword(fields, page);
   const passField = password !== undefined ? fields[password] : undefined;
   let username: number | undefined;
   if (passField) {
@@ -305,12 +324,12 @@ function chooseLogin(fields: ScoredField[], page: CollectedPageDetails, intent: 
   } else if (!intent.onlyEmpty && !intent.passwordOnly) {
     username = pickUsername(fields, undefined, (u) => u.kind === "user");
   }
-  const confirm = pickConfirm(fields, password, passField);
+  const confirm = made ? made[1] : pickConfirm(fields, password, passField);
   normalizeChosenUser(fields, username);
   return { password, username, confirm };
 }
 
-export function resolvePage(page: CollectedPageDetails, intent: { onlyEmpty: boolean; passwordOnly: boolean }): ResolvedPage {
+export function resolvePage(page: CollectedPageDetails, intent: LoginIntent): ResolvedPage {
   const forms = new Map<number | undefined, FormDesignation>([[undefined, designateForm(page, undefined, [])]]);
   for (const form of page.forms) forms.set(form.formId, designateForm(page, form.formId, []));
   const active = intent.onlyEmpty ? undefined : page.fields.find((f) => f.isActive);

@@ -796,6 +796,26 @@ await step("save bar: change-password form offers the new password, not the curr
   assert.equal(c?.login.password, "bar-pass-3");
 });
 
+await step("inline generator on a change-password form: the new boxes get it, the current one keeps what was typed", async () => {
+  await loginPage.goto(`${SITE}/change`);
+  await loginPage.fill("#u", "bar-user");
+  await loginPage.fill("#cur", "bar-pass-3");
+  await loginPage.click("#new");
+  const menu = await frameOf(loginPage, "menu.html");
+  await menu.getByRole("button", { name: "Generator" }).click();
+  await poll("the panel's password", async () => ((await menu.locator("output").textContent()) ?? "").length >= 12);
+  const shown = (await menu.locator("output").textContent()) ?? "";
+  await menu.getByRole("button", { name: "Fill" }).click();
+  await loginPage.waitForFunction(() => (document.getElementById("rep") as HTMLInputElement).value !== "");
+  assert.deepEqual([await loginPage.inputValue("#cur"), await loginPage.inputValue("#new"), await loginPage.inputValue("#rep")], ["bar-pass-3", shown, shown]);
+  // The submit offers it as the login's new password; closed, so the login stays as later steps know it.
+  await loginPage.click("button");
+  const bar = await frameOf(loginPage, "bar.html");
+  await bar.getByRole("button", { name: "Update" }).waitFor();
+  await bar.getByRole("button", { name: "Close" }).click();
+  await loginPage.waitForFunction(() => !document.querySelector("warren-bar"));
+});
+
 await step("lock does not wait behind a slow server call", async () => {
   if (page.isClosed()) await reopenPopup();
   await sw.evaluate((server) => {
