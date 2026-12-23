@@ -19,11 +19,11 @@ function mergedNotes(items: Json[]): string | null {
   return all || null;
 }
 
-/** The replaced passwords first, then the newest of every copy's history: five, as an edit keeps (vault.ts). */
+/** Every replaced password, then the newest of every copy's history up to the five an edit keeps (vault.ts). */
 function mergedHistory(items: Json[], password: string, now: string): Json[] {
-  const replaced = items.map((c) => s(loginOf(c).password)).filter((p) => p && p !== password);
+  const replaced = [...new Set(items.map((c) => s(loginOf(c).password)))].filter((p) => p && p !== password);
   const older = items.flatMap((c) => jsonList(c.passwordHistory)).toSorted((a, b) => s(b.lastUsedDate).localeCompare(s(a.lastUsedDate)));
-  return uniqueBy([...replaced.map((p) => ({ password: p, lastUsedDate: now })), ...older], (h) => s(h.password)).slice(0, 5);
+  return uniqueBy([...replaced.map((p) => ({ password: p, lastUsedDate: now })), ...older], (h) => s(h.password)).slice(0, Math.max(5, replaced.length));
 }
 
 /** The copies' passkeys when one copy has them all. Other clients use an item's first passkey only, so two different ones never go into one login. */

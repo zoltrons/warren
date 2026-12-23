@@ -46,3 +46,13 @@ test("copies with different passkeys, or attachments on two of them, are not mer
   const file = (id: string) => login(id, {}, { attachments: [{ id: "f" }] });
   assert.equal(mergeLogins([file("a"), file("b")]), undefined);
 });
+
+test("every replaced password is kept, however many copies there are; older history only fills up to five", () => {
+  const history = (id: string) => ({ passwordHistory: [{ password: `old-${id}`, lastUsedDate: "2025-01-01" }] });
+  const passwords = (ids: string[]) => {
+    const m = mergeLogins(ids.map((id) => login(id, { password: id }, history(id))), NOW) as any;
+    return m.passwordHistory.map((h: Json) => h.password);
+  };
+  assert.deepEqual(passwords(["a", "b", "c", "d", "e", "f", "g"]), ["b", "c", "d", "e", "f", "g"]);
+  assert.deepEqual(passwords(["a", "b"]), ["b", "old-a", "old-b"]);
+});

@@ -72,6 +72,9 @@ test("only duplicates of one owner that the user may change and delete are offer
     l("f", org), l("g", org), l("h", { ...org, collectionIds: ["c2"] }),
   ]);
   assert.deepEqual(groups.map((g) => g.map((i) => i.id)), [["a", "b"], ["f", "g"]]);
+  // Merging keeps one username: only its case may differ, and a missing one says nothing about the account.
+  const merged = (one: string, two: string) => duplicateGroups([l("a", { sub: one }), l("b", { sub: two })]).length === 1;
+  assert.deepEqual([merged("Ada", "ada"), merged("ayşe", "ayse"), merged("", "")], [true, false, false]);
 });
 
 test("a pasted address matches the site, not the whole text", () => {

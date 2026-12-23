@@ -118,11 +118,14 @@ function grouped<T extends Listed>(items: readonly T[], owner: (i: T) => string)
 /** Ids of logins that share a site (host and port of the first website) and a username with another login: import leftovers. */
 export const duplicateIds = (items: readonly Listed[]): Set<string> => new Set(grouped(items, () => "").flatMap((g) => g.map((i) => i.id)));
 
-/** The duplicates that can become one item: the user may change and delete them all, and the same people see each. */
+/**
+ * The duplicates that can become one item: the user may change and delete them all, and the same people see each. Their
+ * username is one but for its case: "ayşe" and "ayse" are two accounts, and two logins without a username may be too.
+ */
 export const duplicateGroups = (items: readonly VaultItem[]): VaultItem[][] =>
   grouped(
-    items.filter((i) => !i.readOnly && i.canDelete !== false && !i.hidesPassword),
-    (i) => [i.organizationId ?? "", ...(i.collectionIds ?? []).toSorted()].join(),
+    items.filter((i) => i.sub.trim() && !i.readOnly && i.canDelete !== false && !i.hidesPassword),
+    (i) => [i.sub.trim().toLowerCase(), i.organizationId ?? "", ...(i.collectionIds ?? []).toSorted()].join(),
   );
 
 const YEAR_MS = 365 * 24 * 3600 * 1000;
