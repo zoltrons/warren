@@ -257,10 +257,6 @@ export function chipRow(props: Props, ...children: Child[]): HTMLDivElement {
   return row;
 }
 
-/**
- * A <select> with the app's own label and chevron. Native select text cannot be aligned
- * reliably, so the real control is transparent on top of a plain text label.
- */
 /** A slider whose filled part (popup.css, --fill) follows the thumb: `live` while it moves, `done` on release. */
 export function rangeInput(label: string, [min, max]: readonly [number, number], value: number, live: (v: number) => void, done: (v: number) => void): HTMLInputElement {
   const input = h("input", { type: "range", min, max, value: String(value), "aria-label": label });
@@ -277,6 +273,10 @@ export function rangeInput(label: string, [min, max]: readonly [number, number],
   return input;
 }
 
+/**
+ * A <select> with the app's own label and chevron. Native select text cannot be aligned
+ * reliably, so the real control is transparent on top of a plain text label.
+ */
 export function withChevron(control: HTMLSelectElement): HTMLElement {
   const text = h("span", { class: "select-value", "aria-hidden": "true" });
   const sync = () => (text.textContent = control.selectedOptions[0]?.textContent ?? "");
