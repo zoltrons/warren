@@ -40,8 +40,7 @@ All notable changes to Warren. Versions match the `v*` release tags.
   a light wash of it on the other buttons. The rabbit leads the search box and peeks over the password box when Warren
   is locked. The tab bar is a floating capsule, item icons have solid colors, an item reads as a table of names and
   values, and text and icons are drawn sharper.
-- Input fields are one quiet line, the name on the left and the value beside it, with a colored edge on the one in
-  use. With the system's "increase contrast" setting they get a full outline.
+- Input fields are one quiet line, the name on the left and the value beside it, with a darker edge on the one in use. With the system's "increase contrast" setting they get a full outline.
 - Lock screen: the PIN or password box comes first, and "Unlock with biometrics" sits under the Unlock button.
 - Sizes follow Chrome's own pages: medium text weight, 36 px main buttons, 20 px icons, its smaller switch, a 2 px
   focus edge.

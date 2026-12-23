@@ -3,7 +3,7 @@
 
    Visual language: one calm window in the brand's snow and night cherry. Three soft levels: the page, white (or cherry)
    cards lying on it, and the bar that closes over it once it scrolls. The page is one flat color. Shadows are wide, faint and never the accent's color. Raspberry (light) or a softened ear pink (dark) is spent on the screen's one main
-   action, the focused field and switches; other buttons are a wash of it. What floats (the tab
+   action, the caret and switches; other buttons are a wash of it. What floats (the tab
    capsule, menus, notices) has a grey shadow. Item tiles carry the six inks, flat. The rabbit of the logo leads the search
    and peeks over the lock.
    Token names are Material 3's (m3.material.io): color roles, state-layer opacities, the motion system's web curves, at
@@ -85,6 +85,9 @@
 
   /* a field: a wash with a hairline; its label inside says what it is. More contrast asked for: the 3:1 outline. */
   --edge-field: inset 0 0 0 1px rgba(120 20 55 / 0.15);
+  /* the box being typed in: its hairline darkens (3:1), and the caret does the rest. A colored ring is for what the
+     keyboard lands on; browsers match :focus-visible on every focused text box, so there it would shout at each click. */
+  --edge-typing: inset 0 0 0 1px var(--outline);
   --well: #fdf4f6; /* a field inside a card */
   /* what floats: the tab capsule and menus */
   --shadow-float: 0 0 0 1px rgb(0 0 0 / 0.07), 0 6px 20px -6px rgb(0 0 0 / 0.2);
@@ -282,7 +285,7 @@
 }
 
 /* Asked for more contrast (the system setting): fields get the full outline. */
-@media (prefers-contrast: more) { :root, :root[data-theme] { --edge-field: inset 0 0 0 1px var(--outline); } }
+@media (prefers-contrast: more) { :root, :root[data-theme] { --edge-field: inset 0 0 0 1px var(--outline); --edge-typing: inset 0 0 0 2px var(--focus-ring); } }
 
 /* ---------- base ---------- */
 
@@ -317,7 +320,7 @@ body.panel .page { max-width: 760px; margin-inline: auto; width: 100%; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button, label, a { -webkit-user-select: none; user-select: none; }
 button { -webkit-tap-highlight-color: transparent; }
-input, textarea { -webkit-user-select: text; user-select: text; }
+input, textarea { -webkit-user-select: text; user-select: text; caret-color: var(--primary); }
 input[type="search"]::-webkit-search-cancel-button { display: none; }
 /* Sliders: 4 px track filled in the primary color up to a 16 px primary thumb. */
 input[type="range"] {
@@ -378,8 +381,8 @@ svg.i.solid { fill: currentColor; }
 .field-card select:focus-visible,
 .select > select:focus-visible,
 .switch input:focus-visible { box-shadow: none; }
-/* Standalone inputs and unwrapped selects inside rows paint a 2 px inset border on focus. */
-.row input:not([type="checkbox"], [type="range"], [type="file"]):focus-visible,
+/* Standalone inputs inside rows; a bare select there keeps the ring. */
+.row input:not([type="checkbox"], [type="range"], [type="file"]):focus-visible { box-shadow: var(--edge-typing); }
 .row > select:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 /* Hidden file pickers inside label controls paint the ring on their visible label. */
 label.row:has(> input[type="file"]:focus-visible) { box-shadow: inset 0 0 0 2px var(--focus-ring); }
@@ -539,7 +542,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 /* Account lines (email, then server) read as one block under the title. */
 .brand p + p { margin-top: -6px; }
 
-/* ---------- fields (one line: what it is, then what it holds; a primary edge on focus) ---------- */
+/* ---------- fields (one line: what it is, then what it holds; the hairline darkens while typing) ---------- */
 
 .field {
   display: flex; align-items: center; gap: 8px;
@@ -552,7 +555,8 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 .group .field { background: var(--well); }
 .field:hover:not(:focus-within) { box-shadow: var(--edge-field), inset 0 0 0 1px rgb(from var(--on-surface) r g b / 0.12); }
 .field:has(:user-invalid) { box-shadow: inset 0 0 0 1px var(--error); }
-.field:focus-within { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+.field:focus-within { box-shadow: var(--edge-typing); }
+.field:has(select:focus-visible) { box-shadow: inset 0 0 0 2px var(--focus-ring); } /* no caret in a menu */
 @media (forced-colors: active) { .field { border: 1px solid; } }
 .field input::placeholder, .field textarea::placeholder { color: var(--on-surface-variant); opacity: 0.75; }
 .field label { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -565,7 +569,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 .field label span { font-size: var(--fs-body-medium); color: var(--on-surface-variant); }
 .field input, .field select, .field textarea {
   border: 0; outline: 0; background: transparent;
-  padding: 0; width: 100%; font-size: var(--fs-body-medium); font-weight: 500; caret-color: var(--primary);
+  padding: 0; width: 100%; font-size: var(--fs-body-medium); font-weight: 500;
 }
 .field select { cursor: pointer; }
 /* Grows with its text up to 40 % of the popup, then scrolls: no resize handle in a 380 px popup. */
@@ -593,16 +597,16 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 .select > select option:checked { color: var(--link); font-weight: 500; }
 .select > select option::checkmark { order: 1; margin-inline-start: auto; color: var(--primary); }
 .select:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
-.select:focus-within { box-shadow: 0 0 0 2px var(--focus-ring); }
+.select:has(:focus-visible) { box-shadow: 0 0 0 2px var(--focus-ring); }
 /* Inside a field the select shrinks to its value so the chevron sits right next to it. */
 .field .select:hover { background-image: none; }
-.field .select:focus-within { box-shadow: none; }
+.field .select:has(:focus-visible) { box-shadow: none; }
 .field .select { flex: 1; align-self: stretch; justify-content: space-between; width: auto; max-width: 100%; padding: 0; }
 .field .select-value { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-body-medium); font-weight: 500; color: var(--on-surface); }
 .field .select > svg.i { margin-inline-end: 8px; }
 .row .select, .top .select { flex: none; max-width: 60%; min-height: 32px; padding: 4px 8px 4px 12px; border-radius: var(--corner-field); background-color: var(--primary-container); }
 .field-card .select { flex: none; padding: 4px 8px; border-radius: var(--corner-field); background-color: var(--primary-container); }
-:is(.row, .top, .field-card) .select:focus-within { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+:is(.row, .top, .field-card) .select:has(:focus-visible) { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 .field-card .select-value { font-size: var(--fs-body-small); font-weight: 400; color: var(--on-surface-variant); }
 .field-card .select > svg.i { color: var(--on-surface-variant); }
 .field .trailing { display: flex; align-items: center; gap: 2px; }
@@ -930,7 +934,7 @@ a.row { text-decoration: none; color: var(--on-surface); }
   background: var(--well); box-shadow: var(--edge-field); padding-inline-end: 2px;
   transition: border-color var(--effects-fast) var(--effects), box-shadow var(--effects-fast) var(--effects);
 }
-.input-wrap:focus-within { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+.input-wrap:focus-within { box-shadow: var(--edge-typing); }
 .input-wrap > input[type],
 .row .input-wrap > input,
 .field-card .input-wrap > input { flex: 1; min-width: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: 6px 4px 6px 8px; font-size: var(--fs-body-medium); }
@@ -1033,7 +1037,7 @@ a.row { text-decoration: none; color: var(--on-surface); }
 .check { display: flex; align-items: center; gap: 12px; padding: 4px 4px 4px 12px; }
 .check .body { flex: 1; }
 
-/* ---------- search (Chrome's filled pill; a 2 px primary border on focus) ---------- */
+/* ---------- search (a field with a leading glyph) ---------- */
 
 .search {
   display: flex; align-items: center; gap: 8px;
@@ -1043,13 +1047,13 @@ a.row { text-decoration: none; color: var(--on-surface); }
   flex: 1; min-width: 0;
   transition: border-color var(--effects-fast) var(--effects), box-shadow var(--effects-fast) var(--effects);
 }
-.search:focus-within { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+.search:focus-within { box-shadow: var(--edge-typing); }
 .page > .search { flex: none; }
 /* The vault's search is led by the rabbit. */
 .search:has(> .lead) { padding-inline-start: 7px; }
 .search .lead { width: 1.375rem; height: 1.375rem; border-radius: 5px; flex: none; }
 .search svg.i { width: 1.125rem; height: 1.125rem; color: var(--on-surface-variant); }
-.search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: var(--fs-body-medium); caret-color: var(--primary); }
+.search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: var(--fs-body-medium); }
 .search input::placeholder { color: var(--on-surface-variant); }
 
 /* ---------- messages ---------- */
@@ -1353,7 +1357,10 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .field-card-col .select-value { font-size: var(--fs-body-small); color: var(--on-surface); }
 .field-card-col.grow .select { display: flex; justify-content: space-between; }
 .field-card input::placeholder { color: var(--on-surface-variant); }
-.field-card input:focus { outline: 0; box-shadow: inset 0 0 0 2px var(--focus-ring); }
+.field-card input:focus { outline: 0; box-shadow: var(--edge-typing); }
+/* A website box is the field itself: its own edge darkens, not a second one inside it. */
+.field-card-top > input:focus { box-shadow: none; }
+.field-card:has(> .field-card-top > input:focus) { box-shadow: var(--edge-typing); }
 .field-card select {
   border: 1px solid var(--outline); background: var(--surface-container);
   border-radius: var(--corner-small); padding: 4px 6px; font-size: var(--fs-body-small); color: var(--on-surface-variant);
@@ -1454,7 +1461,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .group > form.stack { padding: 12px; }
 .row.stack { align-items: stretch; gap: 8px; }
 .row.stack > input:is([type], :not([type])) { flex: none; height: 36px; padding: 0 12px; border-radius: var(--corner-field); }
-.row.stack > input:is([type], :not([type])):focus { outline: 0; box-shadow: inset 0 0 0 2px var(--focus-ring); }
+.row.stack > input:is([type], :not([type])):focus { outline: 0; box-shadow: var(--edge-typing); }
 .value-badge {
   min-width: 20px; text-align: end;
   font-size: var(--fs-body-small); font-variant-numeric: tabular-nums; color: var(--on-surface-variant);
@@ -1470,7 +1477,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .stepper { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-inline-end: -7px; }
 .stepper .value-badge { min-width: 28px; text-align: center; color: var(--on-surface); }
 .stepper input.value-badge { width: 40px; height: 28px; padding: 0; border: 0; border-radius: var(--corner-small); background: var(--well); box-shadow: var(--edge-field); }
-.stepper input.value-badge:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+.stepper input.value-badge:focus-visible { box-shadow: var(--edge-typing); }
 .stepper .icon-btn { width: 2rem; height: 2rem; }
 .row .chips { flex: 0 1 auto; min-width: 0; justify-content: flex-end; }
 /* The label keeps its width; chips that do not fit beside it wrap under it. */
