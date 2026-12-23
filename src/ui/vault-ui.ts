@@ -120,9 +120,9 @@ export function colorize(value: string, cells = false): (Node | string)[] {
 export let toastId = 0;
 export let toastShown = 0;
 /** A short note above the tab bar. An error says so in its icon; an action (undo) keeps it up longer. */
-export function toast(ctx: Ctx, text: string, opts: { error?: boolean; action?: { label: string; run: () => void; shortcut?: boolean } } = {}) {
+export function toast(ctx: Ctx, text: string, opts: { error?: boolean; info?: boolean; action?: { label: string; run: () => void; shortcut?: boolean } } = {}) {
   const id = ++toastId;
-  Object.assign(st, { toast: text, toastError: !!opts.error, toastAction: opts.action, toastLeaving: false });
+  Object.assign(st, { toast: text, toastError: !!opts.error, toastInfo: !!opts.info, toastAction: opts.action, toastLeaving: false });
   ctx.rerender();
   const hide = () => {
     if (toastId !== id) return; // a newer toast owns the slot
@@ -136,7 +136,9 @@ export function toast(ctx: Ctx, text: string, opts: { error?: boolean; action?: 
       document.querySelector(".toast")?.remove();
     }, 160);
   };
-  setTimeout(hide, opts.action ? 5000 : 1800);
+  // An error or a warning is read, not only noticed.
+  if (opts.error) setTimeout(hide, 6000);
+  else setTimeout(hide, opts.action ? 5000 : 1800);
 }
 
 export async function copy(ctx: Ctx, value: string, key?: string) {
@@ -183,6 +185,11 @@ document.addEventListener("keydown", (e) => {
   action.run();
 });
 
+function toastIcon(): IconName {
+  if (st.toastError) return "error";
+  return st.toastInfo ? "info" : "check";
+}
+
 export function toastEl(): Child {
   if (!st.toast) return null;
   // Only a new toast slides in; a re-render while it is up keeps it still.
@@ -192,7 +199,7 @@ export function toastEl(): Child {
   return h(
     "div",
     { class: `toast${st.toastError ? " error-toast" : ""}${fresh ? "" : " still"}${st.toastLeaving ? " out" : ""}`, role: st.toastError ? "alert" : "status" },
-    icon(st.toastError ? "error" : "check"),
+    icon(toastIcon()),
     h("span", {}, st.toast),
     action
       ? h("button", { type: "button", class: "btn text small toast-action", ...(action.shortcut === false ? {} : { "aria-keyshortcuts": "Control+Z Meta+Z" }), onclick: () => (Object.assign(st, { toast: "", toastAction: undefined }), toastId++, action.run()) }, action.label)

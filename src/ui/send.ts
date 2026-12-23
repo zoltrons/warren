@@ -370,7 +370,7 @@ function createView(ctx: Ctx, d: Draft): HTMLElement {
   const exit = () => ((sd.draft = undefined), (sd.error = undefined), ctx.rerender());
   const back = () => {
     if (draftSnapshot(d) === sd.draftAtOpen) return exit();
-    if (!(st.confirmDelete && st.armed === "send-discard")) toast(ctx, t("unsavedChanges"), { action: { label: t("discard"), run: exit, shortcut: false } });
+    if (!(st.confirmDelete && st.armed === "send-discard")) toast(ctx, t("unsavedChanges"), { info: true, action: { label: t("discard"), run: exit, shortcut: false } });
     twoTap(ctx, exit, "send-discard");
   };
   return h(

@@ -45,6 +45,8 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - "Save login from page" updates the saved login when only the case of the user name differs, as the save bar does.
 - The passkey menu under a sign-in field no longer closes and reopens while you pick, when a sync lists the same
   passkeys in another order.
+- The "Unsaved changes" notice no longer covers the Save button. Its Discard sat right on it, so a click meant for
+  Save threw the edit away. Error notices also stay for 6 seconds instead of 2.
 
 ## 0.1.7 — 2026-12-20
 

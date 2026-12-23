@@ -317,7 +317,7 @@ export async function vaultAction(ctx: Ctx, req: Parameters<typeof send>[0], don
   await refreshPageMatches(); // e.g. a restored login of this site is back under "On this site"
   if (r.data.collectionUnavailable) {
     open(ctx, { kind: "list" });
-    toast(ctx, t("collectionUnavailable"));
+    toast(ctx, t("collectionUnavailable"), { info: true });
     return true;
   }
   if (back) open(ctx, { kind: "list" });

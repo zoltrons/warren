@@ -187,6 +187,8 @@ interface VaultState {
   draftAtOpen: string;
   toast: string;
   toastError: boolean;
+  /** Neither done nor failed (unsaved changes, nothing to copy): an info mark, not a check. */
+  toastInfo: boolean;
   toastAction: { label: string; run: () => void; shortcut?: boolean } | undefined;
   toastLeaving: boolean;
   notesPreview: boolean;
@@ -232,6 +234,7 @@ const freshState = (sort: Sort): VaultState => ({
   draftAtOpen: "",
   toast: "",
   toastError: false,
+  toastInfo: false,
   toastAction: undefined,
   toastLeaving: false,
   sawList: false,

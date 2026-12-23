@@ -55,7 +55,7 @@ function appendPickedField(draft: EditDraft, f: { name: string; fieldType: strin
 export async function returnFromPicker(ctx: Ctx) {
   const r = await send<{ draft: string; field?: { name: string; fieldType: string; label?: string; autofillType?: string } } | { dropped: true } | null>({ type: "takeFieldPick" });
   if (!r.ok || !r.data) return;
-  if ("dropped" in r.data) return toast(ctx, t("draftDropped"));
+  if ("dropped" in r.data) return toast(ctx, t("draftDropped"), { info: true });
   const unpacked = parseStashedDraft(r.data.draft);
   if (!unpacked) return;
   const { draft, isNew, atOpen } = unpacked;

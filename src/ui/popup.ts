@@ -311,6 +311,9 @@ export function render(): void {
     // Classes instead of :has() on html/#app, which made every DOM change re-check the whole list (popup.css).
     document.documentElement.classList.toggle("centered", !!app.querySelector(".page.center"));
     app.classList.toggle("has-nav", !!app.querySelector(":scope > .nav"));
+    const foot = app.querySelector<HTMLElement>(".editor-footer");
+    app.classList.toggle("has-foot", !!foot);
+    if (foot) app.style.setProperty("--foot", `${foot.offsetHeight}px`);
     const chips = app.querySelector(".chips.scroll");
     if (chips && chipsLeft) chips.scrollLeft = chipsLeft;
     restoreFocus(focused, path, key);

@@ -1426,6 +1426,8 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
   animation: toast-in var(--fast) var(--enter);
 }
 #app.has-nav .toast { bottom: 76px; }
+/* Above a form's sticky footer (--foot: popup.ts render), never on its Save. */
+#app.has-foot .toast { bottom: calc(var(--foot) + 12px); }
 .toast.error-toast { background: var(--error); color: var(--on-primary); }
 .toast svg.i { width: 1.125rem; height: 1.125rem; color: currentColor; }
 .btn.text.toast-action { margin: -4px -8px -4px 4px; color: var(--inverse-primary); }

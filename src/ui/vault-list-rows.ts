@@ -115,7 +115,7 @@ export async function copyOf(ctx: Ctx, id: string, pick: (item: Json) => string)
   if (!item) return;
   const value = pick(item);
   if (value) await copy(ctx, value);
-  else toast(ctx, t("nothingToCopy"));
+  else toast(ctx, t("nothingToCopy"), { info: true });
 }
 
 export async function copyTotp(ctx: Ctx, id: string) {
@@ -241,15 +241,15 @@ function handleCopyKey(ctx: Ctx, i: VaultItem, e: KeyboardEvent): void {
   e.preventDefault();
   if (e.altKey) {
     if (i.hasTotp) void copyTotp(ctx, i.id);
-    else toast(ctx, t("nothingToCopy"));
+    else toast(ctx, t("nothingToCopy"), { info: true });
     return;
   }
   if (e.shiftKey) {
     if (i.sub) void copy(ctx, i.sub);
-    else toast(ctx, t("nothingToCopy"));
+    else toast(ctx, t("nothingToCopy"), { info: true });
     return;
   }
-  if (i.hidesPassword) return toast(ctx, t("passwordHiddenByOrg"));
+  if (i.hidesPassword) return toast(ctx, t("passwordHiddenByOrg"), { info: true });
   void copyOf(ctx, i.id, (item) => str(obj(item.login)?.password));
 }
 

@@ -349,7 +349,7 @@ export function editView(ctx: Ctx, isNew: boolean): HTMLElement {
   // Edits are not dropped on one click: the first says so and offers Discard; a second click within 4 s leaves.
   const back = () => {
     if (JSON.stringify(st.draft) === st.draftAtOpen) return exit();
-    if (!(st.confirmDelete && st.armed === "discard")) toast(ctx, t("unsavedChanges"), { action: { label: t("discard"), run: exit, shortcut: false } });
+    if (!(st.confirmDelete && st.armed === "discard")) toast(ctx, t("unsavedChanges"), { info: true, action: { label: t("discard"), run: exit, shortcut: false } });
     twoTap(ctx, exit, "discard");
   };
   const visibleSpecs = (SCHEMA[d.type]?.fields ?? []).filter((f) => !(d.base.viewPassword === false && f.key === "password"));
