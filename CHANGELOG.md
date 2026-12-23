@@ -41,6 +41,7 @@ All notable changes to Warren. Versions match the `v*` release tags.
   and icons are drawn sharper.
 - Input fields are one quiet line, the name on the left and the value beside it, with a colored edge on the one in
   use. With the system's "increase contrast" setting they get a full outline.
+- Lock screen: the PIN or password box comes first, and "Unlock with biometrics" sits under the Unlock button.
 
 ### Fixed
 

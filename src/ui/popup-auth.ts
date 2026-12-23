@@ -358,14 +358,6 @@ export function lockedView(s: Extract<State, { phase: "locked" }>): HTMLElement 
     "form",
     { class: "page center", onsubmit },
     h("div", { class: "brand" }, h("h1", {}, t("lockedTitle")), h("p", {}, s.email), h("p", { class: "host" }, host(s.serverUrl))),
-    bio
-      ? h(
-          "div",
-          { class: "actions" },
-          h("button", { type: "button", class: "btn tonal wide", disabled: ui.busy, onclick: () => void unlockBiometric(bio) }, icon("fingerprint"), t("unlockWithBiometrics")),
-          !inPanel && !inTab ? h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => void chrome.tabs.create({ url: location.href }) }, t("openInTab")) : null,
-        )
-      : null,
     peeking(withPin ? field({ label: t("pin"), input: bound("pin", { type: "password", autocomplete: "off", required: true, spellcheck: false, "data-autofocus": "1" }) }) : passwordField("current-password")),
     errorBox(),
     busyBar(),
@@ -373,7 +365,10 @@ export function lockedView(s: Extract<State, { phase: "locked" }>): HTMLElement 
       "div",
       { class: "actions" },
       submitButton(t("unlock")),
+      // Under the field, not over it: the rabbit and what is typed lead, and the other way in follows.
+      bio ? h("button", { type: "button", class: "btn tonal wide", disabled: ui.busy, onclick: () => void unlockBiometric(bio) }, icon("fingerprint"), t("unlockWithBiometrics")) : null,
       s.pinUnlock ? h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => ((ui.usePassword = !ui.usePassword), (ui.error = undefined), render()) }, t(withPin ? "useMasterPassword" : "usePin")) : null,
+      bio && !inPanel && !inTab ? h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => void chrome.tabs.create({ url: location.href }) }, t("openInTab")) : null,
     ),
     // Leaving the account is not an unlock method: set apart and quieter.
     h("div", { class: "actions apart" }, h("button", { type: "button", class: `btn text small ${ui.armLogout ? "danger" : "quiet"}`, disabled: ui.busy, onclick: armedLogout }, logoutLabel())),
