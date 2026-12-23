@@ -43,6 +43,8 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - Input fields are one quiet line, the name on the left and the value beside it, with a colored edge on the one in
   use. With the system's "increase contrast" setting they get a full outline.
 - Lock screen: the PIN or password box comes first, and "Unlock with biometrics" sits under the Unlock button.
+- Sizes follow Chrome's own pages: medium text weight, 36 px main buttons, 20 px icons, its smaller switch, a 2 px
+  focus edge.
 
 ### Fixed
 

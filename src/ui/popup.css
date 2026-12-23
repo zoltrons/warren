@@ -36,10 +36,10 @@
   --surface-container-high: #ffffff;
   --surface-dim: #fae6ea;
 
-  /* interaction: Material state layers in the on-surface color (hover 8 %, focus and press 10 %); the selection
+  /* interaction: Material state layers in the on-surface color (hover 8 %, press 12 %, as chrome://settings); the selection
      keeps the brand tint */
   --state-hover: rgba(42 10 26 / 0.08);
-  --state-pressed: rgba(42 10 26 / 0.1);
+  --state-pressed: rgba(42 10 26 / 0.12);
   --selected: rgba(194 17 63 / 0.1);
 
   /* text; on-surface-variant is secondary text, placeholders and icons alike */
@@ -93,8 +93,8 @@
   --shadow-hero: 0 0 0 0.5px rgba(42 10 26 / 0.07), 0 1px 3px rgba(42 10 26 / 0.06), 0 12px 28px -10px rgba(42 10 26 / 0.2);
   --shadow-bar: 0 0.5px 0 rgba(42 10 26 / 0.06), 0 6px 18px -8px rgba(42 10 26 / 0.18);
   --shadow-foot: 0 -0.5px 0 rgba(42 10 26 / 0.08), 0 -8px 20px -10px rgba(42 10 26 / 0.14);
-  /* filled buttons and tiles: rounded by light from above and shade below, both blurred */
-  --shadow-button: inset 0 1px 2px rgba(255 255 255 / 0.22), inset 0 -1px 2px rgba(42 10 26 / 0.12), 0 1px 2px rgba(42 10 26 / 0.1), 0 4px 10px -4px rgba(42 10 26 / 0.28);
+  /* filled buttons and tiles: lifted off the page a little */
+  --shadow-button: 0 1px 2px rgba(42 10 26 / 0.1), 0 4px 10px -4px rgba(42 10 26 / 0.28);
   /* elevation (Material levels 1-3): card / menu / dialog */
   --shadow-low: 0 1px 2px rgba(0 0 0 / 0.3), 0 1px 3px 1px rgba(0 0 0 / 0.15);
   --shadow-med: 0 1px 2px rgba(0 0 0 / 0.3), 0 2px 6px 2px rgba(0 0 0 / 0.15);
@@ -104,9 +104,9 @@
      card/menu/dialog/frame, full pill buttons */
   --corner-extra-small: 4px;
   --corner-small: 8px;
-  --corner-field: 10px; /* fields and buttons */
+  --corner-field: 8px; /* fields and buttons, as Chrome's */
   --corner-medium: 12px;
-  --corner-card: 14px;
+  --corner-card: 12px;
   --corner-full: 999px;
   /* disabled controls: Material's 38 % */
   --disabled: 0.38;
@@ -167,7 +167,7 @@
   --surface-container-high: #351a28;
   --surface-dim: #10060b;
   --state-hover: rgba(255 247 248 / 0.08);
-  --state-pressed: rgba(255 247 248 / 0.1);
+  --state-pressed: rgba(255 247 248 / 0.12);
   --selected: rgba(255 79 123 / 0.2);
   --on-surface: #fff7f8;
   --on-surface-variant: rgba(255 228 234 / 0.7);
@@ -202,7 +202,7 @@
   --shadow-hero: inset 0 0 0 0.5px rgba(255 211 220 / 0.14), inset 0 1px 0 rgba(255 247 248 / 0.08), 0 12px 28px -8px rgba(0 0 0 / 0.65);
   --shadow-bar: 0 0.5px 0 rgba(255 211 220 / 0.12), 0 8px 20px -6px rgba(0 0 0 / 0.6);
   --shadow-foot: 0 -0.5px 0 rgba(255 211 220 / 0.12), 0 -8px 20px -8px rgba(0 0 0 / 0.55);
-  --shadow-button: inset 0 1px 2px rgba(255 255 255 / 0.25), inset 0 -1px 2px rgba(0 0 0 / 0.12), 0 4px 12px -4px rgba(0 0 0 / 0.6);
+  --shadow-button: 0 4px 12px -4px rgba(0 0 0 / 0.6);
   --shadow-low: 0 1px 2px rgba(0 0 0 / 0.5), 0 1px 3px 1px rgba(0 0 0 / 0.3);
   --shadow-med: 0 0 0 1px rgba(255 211 220 / 0.1), 0 1px 2px rgba(0 0 0 / 0.5), 0 2px 6px 2px rgba(0 0 0 / 0.3);
   --shadow-high: 0 0 0 1px rgba(255 211 220 / 0.1), 0 1px 3px rgba(0 0 0 / 0.5), 0 4px 8px 3px rgba(0 0 0 / 0.3);
@@ -222,7 +222,7 @@
     --surface-container-high: #351a28;
     --surface-dim: #10060b;
     --state-hover: rgba(255 247 248 / 0.08);
-    --state-pressed: rgba(255 247 248 / 0.1);
+    --state-pressed: rgba(255 247 248 / 0.12);
     --selected: rgba(255 79 123 / 0.2);
     --on-surface: #fff7f8;
     --on-surface-variant: rgba(255 228 234 / 0.7);
@@ -257,7 +257,7 @@
     --shadow-hero: inset 0 0 0 0.5px rgba(255 211 220 / 0.14), inset 0 1px 0 rgba(255 247 248 / 0.08), 0 12px 28px -8px rgba(0 0 0 / 0.65);
     --shadow-bar: 0 0.5px 0 rgba(255 211 220 / 0.12), 0 8px 20px -6px rgba(0 0 0 / 0.6);
     --shadow-foot: 0 -0.5px 0 rgba(255 211 220 / 0.12), 0 -8px 20px -8px rgba(0 0 0 / 0.55);
-    --shadow-button: inset 0 1px 2px rgba(255 255 255 / 0.25), inset 0 -1px 2px rgba(0 0 0 / 0.12), 0 4px 12px -4px rgba(0 0 0 / 0.6);
+    --shadow-button: 0 4px 12px -4px rgba(0 0 0 / 0.6);
     --shadow-low: 0 1px 2px rgba(0 0 0 / 0.5), 0 1px 3px 1px rgba(0 0 0 / 0.3);
     --shadow-med: 0 0 0 1px rgba(255 211 220 / 0.1), 0 1px 2px rgba(0 0 0 / 0.5), 0 2px 6px 2px rgba(0 0 0 / 0.3);
     --shadow-high: 0 0 0 1px rgba(255 211 220 / 0.1), 0 1px 3px rgba(0 0 0 / 0.5), 0 4px 8px 3px rgba(0 0 0 / 0.3);
@@ -380,7 +380,7 @@ svg.i.solid { fill: currentColor; }
 .switch input:focus-visible { box-shadow: none; }
 /* Standalone inputs and unwrapped selects inside rows paint a 2 px inset border on focus. */
 .row input:not([type="checkbox"], [type="range"], [type="file"]):focus-visible,
-.row > select:focus-visible { box-shadow: inset 0 0 0 1.5px var(--focus-ring); }
+.row > select:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 /* Hidden file pickers inside label controls paint the ring on their visible label. */
 label.row:has(> input[type="file"]:focus-visible) { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 label.icon-btn:has(> input[type="file"]:focus-visible),
@@ -428,11 +428,11 @@ label.btn:has(> input[type="file"]:focus-visible) { box-shadow: 0 0 0 2px var(--
   border-image: linear-gradient(var(--surface), var(--surface)) fill 0 / / 0 100vmax; box-shadow: var(--shadow-bar);
   opacity: 0; animation: title-in linear both; animation-timeline: scroll(root); animation-range: 0 16px;
 }
-.top h1 { font-size: var(--fs-title-medium); font-weight: 600; line-height: 1.25; margin: 0; flex: 1; min-width: 0; }
+.top h1 { font-size: var(--fs-title-medium); font-weight: 500; line-height: 1.25; margin: 0; flex: 1; min-width: 0; }
 .top h1.ellipsis { font-size: var(--fs-title-small); }
 .top > svg.i { color: var(--primary); }
 /* The item's name joins the bar as the big one above the fields scrolls under it (read from the h1, not twice). */
-.bar-title { font-size: var(--fs-title-medium); font-weight: 600; opacity: 0; animation: title-in linear both; animation-timeline: scroll(root); animation-range: 40px 72px; }
+.bar-title { font-size: var(--fs-title-medium); font-weight: 500; opacity: 0; animation: title-in linear both; animation-timeline: scroll(root); animation-range: 40px 72px; }
 @keyframes title-in { from { opacity: 0; } to { opacity: 1; } }
 /* Optical alignment: the 18 px glyph inside a leading 32 px back button sits flush with the 16 px content edge. */
 .top > .icon-btn:first-child { margin-inline-start: -7px; }
@@ -450,7 +450,7 @@ label.btn:has(> input[type="file"]:focus-visible) { box-shadow: 0 0 0 2px var(--
   display: grid; place-items: center; cursor: pointer; flex: none;
   transition: background-color var(--effects-fast) var(--effects), color var(--effects-fast) var(--effects);
 }
-.icon-btn svg.i { width: 1.125rem; height: 1.125rem; }
+.icon-btn svg.i { width: 1.25rem; height: 1.25rem; }
 /* 32 px to see, 40 px to hit. */
 .icon-btn { position: relative; }
 /* The heads-up (notices.ts): the app's banner, lifted over the top of the screen. It slides down when it first shows
@@ -534,7 +534,7 @@ img.logo { border-radius: 16px; }
 /* A screen inside the unlocked vault (reprompt) shows its glyph plain; the lock and passkey screens show the logo. */
 div.logo { display: grid; place-items: center; color: var(--on-surface-variant); }
 div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
-.brand h1 { font-size: 1.375rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; margin: 0; }
+.brand h1 { font-size: 1.375rem; font-weight: 500; letter-spacing: -0.01em; line-height: 1.2; margin: 0; }
 .brand p { margin: 0; color: var(--on-surface-variant); font-size: var(--fs-body-small); }
 /* Account lines (email, then server) read as one block under the title. */
 .brand p + p { margin-top: -6px; }
@@ -543,7 +543,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 
 .field {
   display: flex; align-items: center; gap: 8px;
-  min-height: 44px; padding: 4px 6px 4px 12px;
+  min-height: 40px; padding: 2px 4px 2px 12px;
   background: var(--surface-container);
   border: 0; border-radius: var(--corner-field);
   box-shadow: var(--edge-field);
@@ -552,7 +552,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 .group .field { background: var(--well); }
 .field:hover:not(:focus-within) { box-shadow: var(--edge-field), inset 0 0 0 1px rgb(from var(--on-surface) r g b / 0.12); }
 .field:has(:user-invalid) { box-shadow: inset 0 0 0 1px var(--error); }
-.field:focus-within { box-shadow: inset 0 0 0 1.5px var(--focus-ring); }
+.field:focus-within { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 @media (forced-colors: active) { .field { border: 1px solid; } }
 .field input::placeholder, .field textarea::placeholder { color: var(--on-surface-variant); opacity: 0.75; }
 .field label { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -602,7 +602,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 .field .select > svg.i { margin-inline-end: 8px; }
 .row .select, .top .select { flex: none; max-width: 60%; min-height: 32px; padding: 4px 8px 4px 12px; border-radius: var(--corner-field); background-color: var(--primary-container); }
 .field-card .select { flex: none; padding: 4px 8px; border-radius: var(--corner-field); background-color: var(--primary-container); }
-:is(.row, .top, .field-card) .select:focus-within { box-shadow: inset 0 0 0 1.5px var(--focus-ring); }
+:is(.row, .top, .field-card) .select:focus-within { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 .field-card .select-value { font-size: var(--fs-body-small); font-weight: 400; color: var(--on-surface-variant); }
 .field-card .select > svg.i { color: var(--on-surface-variant); }
 .field .trailing { display: flex; align-items: center; gap: 2px; }
@@ -616,7 +616,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
   border: 1px solid transparent; border-radius: var(--corner-field);
   background: transparent; color: var(--on-surface);
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  font-size: var(--fs-body-medium); font-weight: 600;
+  font-size: var(--fs-body-medium); font-weight: 500;
   cursor: pointer; white-space: nowrap; text-decoration: none;
   transition: background-color var(--effects-fast) var(--effects), border-color var(--effects-fast) var(--effects), color var(--effects-fast) var(--effects);
 }
@@ -633,7 +633,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 .btn.text { padding: 0 12px; }
 .btn.text.quiet { color: var(--on-surface-variant); }
 .btn.text:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
-.btn.wide { width: 100%; height: 40px; }
+.btn.wide { width: 100%; height: 36px; }
 .server-link { align-self: center; margin-top: -8px; }
 .login-links { display: flex; flex-direction: column; gap: 4px; padding-top: 4px; border-top: 1px solid; border-image: linear-gradient(to right, transparent, var(--outline-variant) 30% 70%, transparent) 1; }
 .login-links .btn.text { justify-content: center; }
@@ -803,7 +803,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 
 .section-title {
   margin: 0;
-  font-size: var(--fs-body-small); font-weight: 600; line-height: 1.3;
+  font-size: var(--fs-body-small); font-weight: 500; line-height: 1.3;
   color: var(--on-surface-variant);
 }
 .group {
@@ -885,7 +885,7 @@ a.row { text-decoration: none; color: var(--on-surface); }
 .row .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .row .title { font-size: var(--fs-body-medium); line-height: 1.3; }
 /* Item names in lists carry a little more weight than the details under them. */
-.row-main .title, button.row > .body > .title, [role="listitem"] > .body > .title { font-weight: 600; }
+.row-main .title, button.row > .body > .title, [role="listitem"] > .body > .title { font-weight: 500; }
 /* One line in a list, whole in the tooltip and the item: the actions a hover brings would wrap it anew and push the
    rows below down under the pointer. */
 [data-item] .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -898,7 +898,7 @@ a.row { text-decoration: none; color: var(--on-surface); }
 .row .value { font-size: var(--fs-body-medium); font-weight: 500; line-height: 1.35; word-break: break-word; }
 .row.danger, .row.danger > svg.i { color: var(--error); }
 /* A row that does something at once (Lock now) reads as an action, not a setting. */
-.row.action-row > .body > .title { font-weight: 600; }
+.row.action-row > .body > .title { font-weight: 500; }
 .row .sub.warn-text { color: var(--error); }
 /* A switch or file row in a form (Send, 2FA, editor) is a list row on a card surface, as Material sets switches: no
    field edge, so it is not mistaken for a box to type in. */
@@ -930,7 +930,7 @@ a.row { text-decoration: none; color: var(--on-surface); }
   background: var(--well); box-shadow: var(--edge-field); padding-inline-end: 2px;
   transition: border-color var(--effects-fast) var(--effects), box-shadow var(--effects-fast) var(--effects);
 }
-.input-wrap:focus-within { box-shadow: inset 0 0 0 1.5px var(--focus-ring); }
+.input-wrap:focus-within { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 .input-wrap > input[type],
 .row .input-wrap > input,
 .field-card .input-wrap > input { flex: 1; min-width: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: 6px 4px 6px 8px; font-size: var(--fs-body-medium); }
@@ -979,7 +979,7 @@ a.row { text-decoration: none; color: var(--on-surface); }
 /* A letter index reads as a heading like Favorites and Cards above it: same size and weight. */
 .letter {
   margin: 8px 0 0;
-  font-size: var(--fs-body-small); font-weight: 600; line-height: 1.3;
+  font-size: var(--fs-body-small); font-weight: 500; line-height: 1.3;
   color: var(--on-surface-variant);
 }
 .list-body { display: flex; flex-direction: column; gap: 8px; }
@@ -1010,25 +1010,24 @@ a.row { text-decoration: none; color: var(--on-surface); }
 
 /* ---------- switches (Chrome's toggle: outlined track and small knob off, filled track and larger knob on) ---------- */
 
-.switch { position: relative; width: 32px; height: 20px; flex: none; }
-.switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
+.switch { position: relative; width: 26px; height: 16px; flex: none; }
+.switch input { position: absolute; inset: -4px; width: 34px; height: 24px; opacity: 0; margin: 0; cursor: pointer; z-index: 1; } /* 24 px to hit */
 .switch span {
   position: absolute; inset: 0; pointer-events: none;
-  border-radius: var(--corner-full); background: transparent; box-shadow: inset 0 0 0 2px var(--switch-off);
+  border-radius: var(--corner-full); background: transparent; box-shadow: inset 0 0 0 1px var(--switch-off);
   transition: background-color var(--effects-fast) var(--effects), box-shadow var(--effects-fast) var(--effects);
 }
 .switch span::after {
-  /* The knob is always 14 px and scaled to 10 px when off, so it moves and grows by transform alone (no layout). */
-  content: ""; position: absolute; top: 3px; left: 3px;
-  width: 14px; height: 14px; border-radius: 50%;
+  /* The knob is always 12 px and scaled to 8 px when off, so it moves and grows by transform alone (no layout). */
+  content: ""; position: absolute; top: 2px; left: 2px;
+  width: 12px; height: 12px; border-radius: 50%;
   background: var(--switch-off);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
-  transform: scale(calc(10 / 14));
+  transform: scale(calc(8 / 12));
   transition: transform var(--spatial-fast) var(--spatial), background-color var(--effects-fast) var(--effects);
 }
 .switch input:checked + span { background: var(--switch-on); box-shadow: none; }
-.switch input:checked + span::after { background: var(--switch-thumb); transform: translateX(12px); }
-.switch input:focus-visible + span { box-shadow: inset 0 0 0 2px var(--switch-off), 0 0 0 2px var(--surface-container), 0 0 0 4px var(--focus-ring); }
+.switch input:checked + span::after { background: var(--switch-thumb); transform: translateX(10px); }
+.switch input:focus-visible + span { box-shadow: inset 0 0 0 1px var(--switch-off), 0 0 0 2px var(--surface-container), 0 0 0 4px var(--focus-ring); }
 .switch input:disabled { cursor: default; }
 .switch input:disabled + span { opacity: var(--disabled); }
 .check { display: flex; align-items: center; gap: 12px; padding: 4px 4px 4px 12px; }
@@ -1044,7 +1043,7 @@ a.row { text-decoration: none; color: var(--on-surface); }
   flex: 1; min-width: 0;
   transition: border-color var(--effects-fast) var(--effects), box-shadow var(--effects-fast) var(--effects);
 }
-.search:focus-within { box-shadow: inset 0 0 0 1.5px var(--focus-ring); }
+.search:focus-within { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 .page > .search { flex: none; }
 /* The vault's search is the window's title line: the rabbit, and type on the window itself. */
 .list-page > .top > .search { padding: 0; gap: 10px; background: none; box-shadow: none; }
@@ -1086,7 +1085,7 @@ a.row { text-decoration: none; color: var(--on-surface); }
   border: 0; border-radius: var(--corner-card);
   background: var(--surface-container); color: var(--on-surface-variant);
 }
-.notice.banner strong { color: var(--on-surface); font-weight: 600; }
+.notice.banner strong { color: var(--on-surface); font-weight: 500; }
 .notice.banner > svg.i { margin-top: 0; margin-inline: 7px; }
 .notice.banner > div { flex: 1; min-width: 0; }
 .notice.banner .caption { margin: 2px 0 8px; }
@@ -1098,7 +1097,7 @@ a.row { text-decoration: none; color: var(--on-surface); }
   display: flex; flex-direction: column; align-items: center; gap: 8px;
   text-align: center; padding: 24px 16px; color: var(--on-surface-variant);
 }
-.empty strong { color: var(--on-surface); font-weight: 600; font-size: var(--fs-title-medium); }
+.empty strong { color: var(--on-surface); font-weight: 500; font-size: var(--fs-title-medium); }
 .empty p { margin: 0; max-width: 280px; font-size: var(--fs-body-small); }
 .empty .row-actions { margin-top: 4px; flex-direction: column; align-items: center; }
 .empty .row-actions .btn.filled { order: -1; }
@@ -1133,10 +1132,10 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
   min-width: 2.75rem; height: 2.125rem; padding: 0 12px;
   border: 0; border-radius: var(--corner-full);
   background: transparent; color: var(--on-surface-variant);
-  font-size: var(--fs-body-small); font-weight: 600; white-space: nowrap; cursor: pointer;
+  font-size: var(--fs-body-small); font-weight: 500; white-space: nowrap; cursor: pointer;
   transition: background-color var(--effects-fast) var(--effects), color var(--effects-fast) var(--effects);
 }
-.nav button svg.i { width: 1.125rem; height: 1.125rem; }
+.nav button svg.i { width: 1.25rem; height: 1.25rem; }
 /* The other tabs' names are in their tooltips, and for screen readers. */
 .nav button:not([aria-current="page"]) .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .nav button:hover { color: var(--on-surface); background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
@@ -1213,7 +1212,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 
 .hero { display: flex; align-items: center; gap: 12px; }
 .hero .body { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
-.hero h1 { margin: 0; font-size: var(--fs-title-large); font-weight: 600; line-height: 1.25; word-break: break-word; }
+.hero h1 { margin: 0; font-size: var(--fs-title-large); font-weight: 500; line-height: 1.25; word-break: break-word; }
 .hero .sub { color: var(--on-surface-variant); font-size: var(--fs-body-small); }
 /* An item is a table: names in one column, values in the next, tools at the end. */
 @container (min-width: 20.01rem) {
@@ -1223,8 +1222,10 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
   .item-page .field-row .label { font-size: var(--fs-body-medium); overflow-wrap: anywhere; }
   .item-page .field-row > .body > .badge { grid-column: 2; margin-top: 0; }
   .item-page .totp-row > .body > .totp-next { margin: 2px 0 0 calc(5.75rem + 10px); }
-  .item-page .field-row > .field-actions, .item-page .field-row:has(.value.mono) > .field-actions { margin-top: 0; gap: 0; }
-  .item-page .field-row .icon-btn { width: 1.75rem; height: 1.75rem; }
+  /* Every row's tools, websites and files too, in the same columns. */
+  .item-page .row > .field-actions, .item-page .field-row:has(.value.mono) > .field-actions { margin-top: 0; gap: 0; }
+  .item-page .row > .field-actions .icon-btn { width: 1.75rem; height: 1.75rem; }
+  .item-page .row > .field-actions .icon-btn svg.i { width: 1.125rem; height: 1.125rem; }
 }
 .quick { display: flex; flex-wrap: wrap; gap: 8px; }
 .quick .btn { border-color: transparent; background: var(--primary-container); color: var(--on-primary-container); }
@@ -1353,7 +1354,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .field-card-col .select-value { font-size: var(--fs-body-small); color: var(--on-surface); }
 .field-card-col.grow .select { display: flex; justify-content: space-between; }
 .field-card input::placeholder { color: var(--on-surface-variant); }
-.field-card input:focus { outline: 0; box-shadow: inset 0 0 0 1.5px var(--focus-ring); }
+.field-card input:focus { outline: 0; box-shadow: inset 0 0 0 2px var(--focus-ring); }
 .field-card select {
   border: 1px solid var(--outline); background: var(--surface-container);
   border-radius: var(--corner-small); padding: 4px 6px; font-size: var(--fs-body-small); color: var(--on-surface-variant);
@@ -1454,7 +1455,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .group > form.stack { padding: 12px; }
 .row.stack { align-items: stretch; gap: 8px; }
 .row.stack > input:is([type], :not([type])) { flex: none; height: 36px; padding: 0 12px; border-radius: var(--corner-field); }
-.row.stack > input:is([type], :not([type])):focus { outline: 0; box-shadow: inset 0 0 0 1.5px var(--focus-ring); }
+.row.stack > input:is([type], :not([type])):focus { outline: 0; box-shadow: inset 0 0 0 2px var(--focus-ring); }
 .value-badge {
   min-width: 20px; text-align: end;
   font-size: var(--fs-body-small); font-variant-numeric: tabular-nums; color: var(--on-surface-variant);
@@ -1470,7 +1471,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .stepper { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-inline-end: -7px; }
 .stepper .value-badge { min-width: 28px; text-align: center; color: var(--on-surface); }
 .stepper input.value-badge { width: 40px; height: 28px; padding: 0; border: 0; border-radius: var(--corner-small); background: var(--well); box-shadow: var(--edge-field); }
-.stepper input.value-badge:focus-visible { box-shadow: inset 0 0 0 1.5px var(--focus-ring); }
+.stepper input.value-badge:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 .stepper .icon-btn { width: 2rem; height: 2rem; }
 .row .chips { flex: 0 1 auto; min-width: 0; justify-content: flex-end; }
 /* The label keeps its width; chips that do not fit beside it wrap under it. */
