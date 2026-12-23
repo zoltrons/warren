@@ -143,7 +143,7 @@ await step("inline menu: a card form split over one frame per field is filled by
 await step("inline menu: identity fields list identities and fill name, e-mail, phone and address", async () => {
   await reopenPopup();
   await page.getByRole("button", { name: "New item" }).click();
-  await page.getByRole("button", { name: "Identity", exact: true }).click();
+  await page.getByLabel("Item type").selectOption({ label: "Identity" });
   await fill("Name", "My identity");
   await fill("First name", "Ada");
   await fill("Last name", "Lovelace");
@@ -166,7 +166,7 @@ await step("new item: the form starts on the active tab's site, other types star
   await page.getByRole("button", { name: "New item" }).click();
   assert.equal(await page.getByLabel("Name", { exact: true }).inputValue(), "localhost");
   assert.equal(await page.getByLabel("Website 1").inputValue(), SITE);
-  await page.getByRole("button", { name: "Card", exact: true }).click();
+  await page.getByLabel("Item type").selectOption({ label: "Card" });
   assert.equal(await page.getByLabel("Name", { exact: true }).inputValue(), "");
   await page.getByRole("button", { name: "Cancel" }).click(); // the type changed: warns first
   await page.getByRole("button", { name: "Cancel" }).click();

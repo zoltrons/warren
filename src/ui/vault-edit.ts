@@ -3,10 +3,10 @@ import { cardBrand, luhnValid, storableBrand } from "../shared/card.ts";
 import { LINKED, linkedKey } from "../shared/linked-fields.ts";
 import { hasMarkup } from "../shared/markdown.ts";
 import type { VaultList } from "../shared/messages.ts";
-import { checkedOf, type Child, chipRow, enter, firstFile, h, inputVal, leave, type Props, rowOf, send, switchOf, t, UI_LOCALE, uiPref, withChevron, withReveal } from "./dom.ts";
+import { checkedOf, type Child, chipRow, enter, fieldError, firstFile, h, inputVal, leave, type Props, rowOf, send, switchOf, t, UI_LOCALE, uiPref, withChevron, withReveal } from "./dom.ts";
 import { afterConflict } from "./edit-conflict.ts";
 import { type GeneratorPick, startGeneratorPick } from "./generator.ts";
-import { icon, type IconName } from "./icons.ts";
+import { icon } from "./icons.ts";
 import { renderMarkdown } from "./markdown.ts";
 import { pwnedCount } from "./pwned.ts";
 import {
@@ -23,7 +23,7 @@ import {
   usernameSuggestions,
 } from "./vault-edit-parts.ts";
 import { twoTap } from "./vault-item-parts.ts";
-import { label, SCHEMA, type Spec, TYPE_LABEL } from "./vault-schema.ts";
+import { label, SCHEMA, type Spec, TYPE_LABEL, TYPE_ORDER } from "./vault-schema.ts";
 import { type Ctx, type EditDraft, errorBox, iconButton, type Json, obj, open, progress, refreshPageMatches, sectionTitle, settingsOf, st, str, toast, topBar } from "./vault-shared.ts";
 import { collectionPicker, writableOrgs } from "./vault-tools.ts";
 
@@ -244,7 +244,7 @@ function maybeCheckBreachOnSave(ctx: Ctx, d: EditDraft) {
 }
 
 async function saveEdit(ctx: Ctx, d: EditDraft, isNew: boolean) {
-  if (!d.name.trim()) return ((st.error = t("nameRequired")), ctx.rerender());
+  if (!d.name.trim()) return fieldError("edit-name", t("nameRequired"));
   const org = isNew ? str(d.base.organizationId) : "";
   if (org && !d.collectionIds.length) return ((st.error = t("pickCollection")), ctx.rerender());
   st.busy = true;
@@ -261,10 +261,6 @@ async function saveEdit(ctx: Ctx, d: EditDraft, isNew: boolean) {
   maybeCheckBreachOnSave(ctx, d);
 }
 
-const ITEM_TYPES: readonly [number, IconName][] = [
-  [1, "key"], [3, "card"], [4, "user"], [2, "note"], [5, "terminal"], [6, "landmark"], [7, "idCard"], [8, "passport"],
-];
-
 function ownerSection(ctx: Ctx, d: EditDraft, isNew: boolean): Child[] {
   if (!isNew) return [];
   const orgId = str(d.base.organizationId);
@@ -280,25 +276,15 @@ function ownerSection(ctx: Ctx, d: EditDraft, isNew: boolean): Child[] {
   ];
 }
 
-function typePickerRow(ctx: Ctx, d: EditDraft): HTMLElement {
-  const chip = ([type, ic]: readonly [number, IconName]) =>
-    h(
-      "button",
-      {
-        type: "button",
-        class: "chip",
-        "aria-pressed": String(d.type === type),
-        onclick: () => {
-          // The site's name only fits a login: a card or a note started from a site tab starts unnamed.
-          if (type !== 1 && d.name === URL.parse(d.uris[0]?.uri ?? "")?.hostname) d.name = "";
-          d.type = type;
-          ctx.rerender();
-        },
-      },
-      icon(ic),
-      t(TYPE_LABEL[type] ?? "untitled"),
-    );
-  return h("div", { class: "chips", role: "group", "aria-label": t("itemType") }, ...ITEM_TYPES.map(chip));
+/** In the header, where the generator has its type too: eight chips took a quarter of the popup. */
+function typeSelect(ctx: Ctx, d: EditDraft): HTMLElement {
+  const pick = (type: number) => {
+    // The site's name only fits a login: a card or a note started from a site tab starts unnamed.
+    if (type !== 1 && d.name === URL.parse(d.uris[0]?.uri ?? "")?.hostname) d.name = "";
+    d.type = type;
+    ctx.rerender();
+  };
+  return withChevron(h("select", { id: "item-type", "aria-label": t("itemType"), onchange: (e: Event) => pick(Number(inputVal(e))) }, ...TYPE_ORDER.map((v) => h("option", { value: String(v), selected: v === d.type }, t(TYPE_LABEL[v] ?? "untitled")))));
 }
 
 function autoPageLoadField(d: EditDraft): Child {
@@ -357,8 +343,7 @@ export function editView(ctx: Ctx, isNew: boolean): HTMLElement {
   return h(
     "form",
     { class: "page editor", onsubmit: (e: Event) => (e.preventDefault(), void saveEdit(ctx, d, isNew)) },
-    topBar(iconButton("back", t("cancel"), back), h("h1", {}, t(isNew ? "newItem" : "editItem"))),
-    isNew ? typePickerRow(ctx, d) : null,
+    topBar(iconButton("back", t("cancel"), back), h("h1", {}, t(isNew ? "newItem" : "editItem")), isNew ? typeSelect(ctx, d) : null),
     editField("edit-name", t("name"), editText(() => d.name, (v) => (d.name = v), { required: true, "data-autofocus": "1" })),
     // The worker keeps a hidden password and puts it back on save: there is nothing here to edit.
     ...visibleSpecs.map((f) => specField(ctx, d, f)),
@@ -379,6 +364,6 @@ export function editView(ctx: Ctx, isNew: boolean): HTMLElement {
     h("label", { class: "row check-card" }, h("div", { class: "body" }, h("span", { class: "title" }, t("favorite"))), switchOf(fav)),
     h("label", { class: "row check-card" }, h("div", { class: "body" }, h("span", { class: "title" }, t("repromptToggle")), h("span", { class: "sub wrap" }, t("repromptToggleHint"))), switchOf(h("input", { type: "checkbox", checked: d.reprompt, onchange: (e: Event) => (d.reprompt = checkedOf(e)) }))),
     st.busy ? progress() : null,
-    h("div", { class: "editor-footer" }, errorBox(), h("button", { type: "submit", class: "btn filled wide", disabled: st.busy }, icon("check"), t("save"))),
+    h("div", { class: "editor-footer" }, errorBox(), h("button", { type: "submit", class: "btn filled wide", disabled: st.busy }, t("save"))),
   );
 }

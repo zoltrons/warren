@@ -328,7 +328,7 @@ function generatorFooter(ctx: Ctx, pick: GeneratorPick | undefined, keep: (v: st
     return h(
       "div",
       { class: `editor-footer${pick.addField ? " stack" : ""}` },
-      h("button", { type: "button", class: "btn filled wide", onclick: () => (keep(gst.generated), pick.use(gst.generated)) }, icon("check"), t(pick.field === "password" ? "usePassword" : "useUsername")),
+      h("button", { type: "button", class: "btn filled wide", onclick: () => (keep(gst.generated), pick.use(gst.generated)) }, t(pick.field === "password" ? "usePassword" : "useUsername")),
       // Named for what it is: custom fields fill page fields by id, name or label, so "Email" lands in an email box.
       pick.addField ? h("button", { type: "button", class: "btn tonal wide", onclick: () => (keep(gst.generated), pick.addField?.(customFieldName(gst.generated), gst.generated)) }, icon("plus"), t("addAsCustomField", customFieldName(gst.generated))) : null,
     );

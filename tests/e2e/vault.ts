@@ -427,7 +427,7 @@ await step("trash: restore, then delete forever", async () => {
 
 await step("editor: bank account and passport are created, shown and stored encrypted", async () => {
   await page.getByRole("button", { name: "New item" }).click();
-  await page.getByRole("button", { name: "Bank account", exact: true }).click();
+  await page.getByLabel("Item type").selectOption({ label: "Bank account" });
   await fill("Name", "Main bank");
   await fill("Bank name", "Acme Bank");
   await fill("Account number", "12345678");
@@ -435,7 +435,7 @@ await step("editor: bank account and passport are created, shown and stored encr
   await page.getByRole("button", { name: "Save" }).click();
   await rows().filter({ hasText: "Main bank" }).waitFor();
   await page.getByRole("button", { name: "New item" }).click();
-  await page.getByRole("button", { name: "Passport", exact: true }).click();
+  await page.getByLabel("Item type").selectOption({ label: "Passport" });
   await fill("Name", "My passport");
   await fill("Given name", "Ada");
   await fill("Surname", "Lovelace");
@@ -494,7 +494,7 @@ await step("default-manager banner is dismissed for good; breach warning on save
 
 await step("editor: new card with a hidden custom field; clone; favorite", async () => {
   await page.getByRole("button", { name: "New item" }).click();
-  await page.getByRole("button", { name: "Card", exact: true }).click();
+  await page.getByLabel("Item type").selectOption({ label: "Card" });
   await fill("Name", "Work Amex");
   await fill("Cardholder name", "Ada Lovelace");
   await page.getByLabel("Brand").selectOption("Amex");
@@ -555,7 +555,7 @@ await step("folders: create, rename, delete (names checked on the server)", asyn
   assert.ok((await serverFolders()).includes("Banking"));
   const i = await index("Banking");
   await names().nth(i).fill("Bank");
-  await page.getByRole("button", { name: "Rename" }).nth(i).click();
+  await page.getByRole("button", { name: "Rename" }).click(); // only on the row whose name changed
   await poll("folder renamed on server", async () => (await serverFolders()).includes("Bank"));
   await page.getByRole("button", { name: "Delete folder" }).nth(await index("Bank")).click();
   await page.getByRole("button", { name: "Click again to delete" }).click(); // a folder delete takes two clicks
@@ -571,7 +571,7 @@ await step("folders: create, rename, delete (names checked on the server)", asyn
   try {
     await names().nth(await index("Work")).fill("Work renamed");
     await page.getByLabel("New folder").fill("Unsaved");
-    await page.getByRole("button", { name: "Rename" }).nth(await index("Work renamed")).click();
+    await page.getByRole("button", { name: "Rename" }).click();
     await page.getByRole("alert").waitFor();
     assert.ok((await index("Work renamed")) >= 0, "the typed name was replaced after the failed rename");
     assert.equal(await page.getByLabel("New folder").inputValue(), "Unsaved");

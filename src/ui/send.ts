@@ -3,7 +3,7 @@ import { MAX_UPLOAD_BYTES } from "../shared/constants.ts";
 import type { Response, SendItem } from "../shared/messages.ts";
 import { ci } from "../shared/validate.ts";
 import { allowedRecipients, recipients, type SendControls, type SendList, validRecipients } from "../shared/send-access.ts";
-import { checkedOf, type Child, day, fileBase64, firstFile, h, inputVal, isDoubleClick, plural, type Props, revealToggle, send, sessionNow, switchOf, t, withChevron } from "./dom.ts";
+import { checkedOf, type Child, day, fieldError, fileBase64, firstFile, h, inputVal, isDoubleClick, plural, type Props, revealToggle, send, sessionNow, switchOf, t, withChevron } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
 import { twoTap } from "./vault-item-parts.ts";
 import { copy, type Ctx, iconButton, progress, retryButton, st, str, toast } from "./vault-shared.ts";
@@ -265,7 +265,6 @@ function recipientError(d: Draft, policy?: SendControls): string | undefined {
 }
 
 function validateDraft(d: Draft): string | undefined {
-  if (!d.name.trim()) return t("nameRequired");
   if (!d.id && d.kind === "file" && !d.file) return t("chooseFile");
   if (d.file && d.kind === "file" && d.file.size > MAX_UPLOAD_BYTES) return t("fileTooLarge");
   return undefined;
@@ -279,6 +278,7 @@ async function chosenFile(d: Draft): Promise<{ file?: { name: string; data: stri
 }
 
 async function create(ctx: Ctx, d: Draft) {
+  if (!d.name.trim()) return fieldError("send-name", t("nameRequired"));
   const err = validateDraft(d) ?? validateAccess(d);
   if (err) {
     sd.error = err;
@@ -394,9 +394,8 @@ function createView(ctx: Ctx, d: Draft): HTMLElement {
     removePasswordRow(ctx, d),
     toggleRow("eyeOff", t("hideEmail"), d.hideEmail, (on) => (d.hideEmail = on)),
     !isNew && toggleRow("disable", t("disableSend"), d.disabled, (on) => (d.disabled = on)),
-    errorBox(),
     sd.busy ? progress() : null,
-    h("button", { type: "submit", class: "btn filled wide", disabled: sd.busy }, t(isNew ? "createSendCopyLink" : "save")),
+    h("div", { class: "editor-footer" }, errorBox(), h("button", { type: "submit", class: "btn filled wide", disabled: sd.busy }, t(isNew ? "createSendCopyLink" : "save"))),
   );
 }
 

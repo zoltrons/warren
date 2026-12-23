@@ -101,21 +101,24 @@ export function orgView(ctx: Ctx, id: string): HTMLElement {
     "div",
     { class: "page" },
     topBar(iconButton("back", t("back"), back), h("h1", {}, t(moving ? "moveToOrg" : "editCollections"))),
-    errorBox(),
     ...body,
     st.busy ? progress() : null,
-    h("button", { type: "button", class: "btn filled wide", disabled: st.busy || !item, onclick: () => submitOrg(ctx, id, moving, back) }, icon("check"), t(moving ? "moveToOrg" : "save")),
+    h("div", { class: "editor-footer" }, errorBox(), h("button", { type: "button", class: "btn filled wide", disabled: st.busy || !item, onclick: () => submitOrg(ctx, id, moving, back) }, t(moving ? "moveToOrg" : "save"))),
   );
 }
 
+const savedName = (id: string) => st.list?.folders.find((f) => f.id === id)?.name ?? "";
+
 export function foldersView(ctx: Ctx): HTMLElement {
   const typed = st.folderNames;
-  const nameOf = (id: string) => typed.get(id) ?? st.list?.folders.find((f) => f.id === id)?.name ?? "";
+  const nameOf = (id: string) => typed.get(id) ?? savedName(id);
   // Saved: what the list now shows replaces what was typed. A failed save keeps it, with the error.
   const save = (id: string, req: Parameters<typeof vaultAction>[1]) => void vaultAction(ctx, req, "saved", false).then((ok) => ok && typed.delete(id) && ctx.rerender());
   // One compact row per folder: the name edits in place, the actions sit next to it.
-  const folderRow = (id: string) =>
-    h(
+  const folderRow = (id: string) => {
+    // Only on a name that differs: a check on every row read as "chosen".
+    const rename = h("button", { type: "submit", class: "icon-btn sm", "aria-label": t("rename"), title: t("rename"), disabled: st.busy, hidden: nameOf(id) === savedName(id) }, icon("check"));
+    return h(
       "form",
       {
         class: "row",
@@ -126,17 +129,18 @@ export function foldersView(ctx: Ctx): HTMLElement {
         },
       },
       icon("folder"),
-      h("input", { class: "row-input", value: nameOf(id), "aria-label": t("folderName"), spellcheck: false, oninput: (e: Event) => typed.set(id, inputVal(e)) }),
+      h("input", { class: "row-input", value: nameOf(id), "aria-label": t("folderName"), spellcheck: false, oninput: (e: Event) => (typed.set(id, inputVal(e)), (rename.hidden = nameOf(id) === savedName(id))) }),
       h(
         "span",
         { class: "field-actions" },
-        h("button", { type: "submit", class: "icon-btn sm", "aria-label": t("rename"), title: t("rename"), disabled: st.busy }, icon("check")),
+        rename,
         // Two clicks, like the other deletes that cannot be undone: the folder and every item's place in it go.
         st.confirmDelete && st.armed === `folder:${id}`
           ? iconButton("trash", t("tapAgainToDelete"), (e) => twoTap(ctx, () => leave(rowOf(e), () => void vaultAction(ctx, { type: "deleteFolder", id }, "deleted", false)), `folder:${id}`), { class: "icon-btn sm danger", disabled: st.busy })
           : iconButton("trash", t("deleteFolder"), () => twoTap(ctx, () => {}, `folder:${id}`), { class: "icon-btn sm delete", disabled: st.busy }),
       ),
     );
+  };
   return h(
     "div",
     { class: "page" },

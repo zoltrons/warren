@@ -25,6 +25,9 @@ All notable changes to Warren. Versions match the `v*` release tags.
   has the same shape as the one in Settings.
 - An item type has one icon everywhere (the filter showed other ones for SSH keys, licenses and passports), and a
   passkey is a fingerprint in the editor too.
+- New item: the type is picked in the header, as in the generator, instead of from three rows of chips.
+- Send and "Move to organization" keep their button in view at the bottom, as the editor does. A missing name is
+  pointed out on the name field.
 
 ### Fixed
 
@@ -71,6 +74,9 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - With large text, or in a narrow side panel, the search box no longer shrinks to nothing and the filters no longer
   read "F" and "F.".
 - The chosen item type stays readable in the filter bar next to a long organization name.
+- Folders: the check that saves a new name shows only while the name differs; on every row it looked like a selection.
+- A long folder name in the editor's folder menu wraps instead of running past the edge of the popup.
+- The QR button in the editor lines up with the one beside it.
 
 ## 0.1.7 — 2026-12-20
 

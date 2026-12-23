@@ -286,6 +286,15 @@ export function withChevron(control: HTMLSelectElement): HTMLElement {
   return h("span", { class: "select" }, text, control, icon("chevronDown"));
 }
 
+/** Says what is wrong on the field itself, in the browser's own bubble as for `required`; the next keystroke clears it. */
+export function fieldError(id: string, text: string): void {
+  const el = document.getElementById(id);
+  if (!(el instanceof HTMLInputElement)) return;
+  el.setCustomValidity(text);
+  el.addEventListener("input", () => el.setCustomValidity(""), { once: true });
+  el.reportValidity();
+}
+
 let doubled = false;
 if (typeof addEventListener === "function") {
   addEventListener("click", (e) => { if (e.detail) doubled = e.detail > 1; }, true); // 0: a click from the keyboard

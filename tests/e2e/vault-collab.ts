@@ -197,14 +197,14 @@ await step("export and import: CSV, and JSON protected by a file password", asyn
 
 await step("organizations: create in a collection, move a personal item in, change its collections", async () => {
   await page.getByRole("button", { name: "New item" }).click();
-  await page.getByRole("button", { name: "Note", exact: true }).click();
+  await page.getByLabel("Item type").selectOption({ label: "Note" });
   await fill("Name", "Org created");
   await page.getByLabel("Owner").selectOption({ label: "Team Alpha" });
   await page.getByRole("group", { name: "Collections" }).getByText("Engineering").click();
   await page.getByRole("button", { name: "Save" }).click();
   await rows().filter({ hasText: "Org created" }).waitFor();
   await page.getByRole("button", { name: "New item" }).click();
-  await page.getByRole("button", { name: "Note", exact: true }).click();
+  await page.getByLabel("Item type").selectOption({ label: "Note" });
   await fill("Name", "Moved note");
   await page.getByRole("button", { name: "Save" }).click();
   await rows().filter({ hasText: "Moved note" }).click();
