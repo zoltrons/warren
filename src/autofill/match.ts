@@ -4,11 +4,21 @@ import { URI_MATCH as MATCH } from "../shared/constants.ts";
 import { isLoopback } from "../shared/url.ts";
 export { MATCH };
 
-/** Public Suffix List lookup (rules as in public_suffix_list.dat, punycode). */
+/** Public Suffix List lookup (rules as in public_suffix_list.dat, punycode; the private ones after "//private"). */
 export class Psl {
   private readonly rules: Set<string>;
+  private readonly hosted: Set<string>;
   constructor(rules: Iterable<string>) {
-    this.rules = new Set(rules);
+    const all = [...rules];
+    const at = all.indexOf("//private");
+    this.rules = new Set(all);
+    this.hosted = new Set(at < 0 ? [] : all.slice(at + 1));
+  }
+
+  /** The registrable domain sits on a host where anyone can take a name (x.github.io), not under a country or a TLD. */
+  isHosted(baseDomain: string): boolean {
+    const suffix = baseDomain.split(".").slice(1).join(".");
+    return this.hosted.has(suffix) || this.hosted.has(suffix.replace(/^[^.]+/, "*"));
   }
 
   /** True for "com", "co.uk", "github.io" (and "com.": read like baseDomain reads it): nobody owns them. */

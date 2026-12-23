@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Downloads public_suffix_list.dat at the commit pinned in upstream.lock and writes
-// dist/psl.json: ICANN + private rules, IDNs converted to punycode (Chrome reports ASCII hostnames).
+// dist/psl.json: ICANN rules, "//private", then the private ones (github.io: names anyone can take), IDNs converted to
+// punycode (Chrome reports ASCII hostnames).
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { domainToASCII, fileURLToPath } from "node:url";
@@ -14,11 +15,14 @@ if (!res.ok) throw new Error(`PSL download failed: ${res.status}`);
 const rules = (await res.text())
   .split("\n")
   .map((l) => l.trim())
-  .filter((l) => l && !l.startsWith("//"))
+  .map((l) => (l.includes("===BEGIN PRIVATE DOMAINS===") ? "//private" : l))
+  .filter((l) => l === "//private" || (l && !l.startsWith("//")))
   .map((r) => {
+    if (r === "//private") return r;
     const prefix = r.match(/^[!*]\.?/)?.[0] ?? "";
     return prefix + (domainToASCII(r.slice(prefix.length)) || r.slice(prefix.length));
   });
+if (!rules.includes("//private")) throw new Error("the list has no private section any more");
 mkdirSync(join(root, "dist"), { recursive: true });
 writeFileSync(join(root, "dist/psl.json"), JSON.stringify(rules));
 console.log(`psl @ ${commit.slice(0, 12)}: ${rules.length} rules -> dist/psl.json`);

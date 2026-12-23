@@ -19,6 +19,9 @@ test("findLookalike detects punycode and visual confusables without false positi
   assert.equal(findLookalike("example.org", saved, psl), undefined);
   // A brand's own site in another country, not an imitation; and a real brand one letter away is only a hint.
   for (const own of ["www.google.com.tr", "google.co.uk", "microsoft.de"]) assert.equal(findLookalike(own, saved, psl), undefined, own);
+  // Anyone can take a brand's name on a free host; some brands did (google.github.io), so a hint too.
+  for (const free of ["paypal.pages.dev", "paypal.github.io", "www.paypal.vercel.app"]) assert.deepEqual(findLookalike(free, saved, psl), { kind: "lookalike", similarTo: "paypal.com", near: true }, free);
+  assert.equal(findLookalike("paypal.pages.dev", ["paypal.pages.dev", "paypal.com"], psl), undefined);
   assert.deepEqual(findLookalike("paypay.ne.jp", saved, psl), { kind: "lookalike", similarTo: "paypal.com", near: true });
 });
 

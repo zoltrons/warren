@@ -5,7 +5,8 @@ import { isLoopback } from "./url.ts";
 export interface LookalikeWarning {
   kind: "punycode" | "lookalike";
   similarTo?: string;
-  /** One letter off rather than drawn to look the same: real brands are too (paypay, paypal), so it is only a hint. */
+  /** One letter off, or the same name on a free host, rather than drawn to look the same: real ones are too (paypay and
+   * paypal, google.github.io), so it is only a hint. */
   near?: true;
 }
 
@@ -52,8 +53,9 @@ const isNear = (pageMain: string, pageSkel: string, saved: string): boolean => {
 /**
  * Checks whether `pageHost` is an IDN punycode host or visually confusable with any saved vault base domain.
  * Returns undefined when the page already is a saved base domain, or a saved name under another ending (google.com.tr
- * for google.com): brands own those, and nothing in the name tells a real one from a fake one. Equivalent domains never mute it: the server sends
- * them without a MAC (SECURITY.md 10a).
+ * for google.com): brands own those, and nothing in the name tells a real one from a fake one. Not on a host where anyone
+ * can take the name (paypal.pages.dev). Equivalent domains never mute it: the server sends them without a MAC
+ * (SECURITY.md 10a).
  */
 export function findLookalike(pageHost: string, savedBaseDomains: readonly string[], psl: Psl): LookalikeWarning | undefined {
   const host = pageHost.toLowerCase().replace(/\.$/, "");
@@ -66,7 +68,8 @@ export function findLookalike(pageHost: string, savedBaseDomains: readonly strin
   const pageSkel = skeleton(pageMain);
   if (pageSkel.length < 5) return undefined;
   const all = [...savedSet];
-  if (all.some((saved) => mainLabel(saved) === pageMain)) return undefined;
+  const named = all.find((saved) => mainLabel(saved) === pageMain);
+  if (named) return psl.isHosted(pageBase) ? { kind: "lookalike", similarTo: named, near: true } : undefined;
   const same = all.find((saved) => skeleton(mainLabel(saved)) === pageSkel);
   if (same) return { kind: "lookalike", similarTo: same };
   const near = all.find((saved) => isNear(pageMain, pageSkel, saved));

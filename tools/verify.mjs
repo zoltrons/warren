@@ -16,7 +16,7 @@
 // A task name (typecheck, oxlint, unit, contrast, fmt, clippy, vectors, wasm, build, size, fill, biometric,
 // lint, e2e) runs just that task. Independent tasks within a stage run in parallel; each prints its time.
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -67,7 +67,10 @@ const shBuf = (cmd, env = {}) => () =>
   });
 const have = (bin) => spawnSync("bash", ["-c", `command -v ${bin}`], { stdio: "ignore" }).status === 0;
 // Downloads are done once per checkout; delete the file or folder to fetch again.
-const ensurePsl = () => (existsSync(join(root, "dist/psl.json")) ? true : spawnSync("node", ["tools/fetch-psl.mjs"], { cwd: root, stdio: "inherit" }).status === 0);
+const changedAt = (f) => statSync(join(root, f), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+// Fetched again when the pinned commit or the file's format may have changed since.
+const pslIsFresh = () => changedAt("dist/psl.json") > Math.max(changedAt("upstream.lock"), changedAt("tools/fetch-psl.mjs"));
+const ensurePsl = () => (pslIsFresh() ? true : spawnSync("node", ["tools/fetch-psl.mjs"], { cwd: root, stdio: "inherit" }).status === 0);
 // A no-op while its sources are unchanged (build-wasm.sh keeps a stamp).
 const wasmRegister = () => "bash tools/build-wasm.sh --features register --out dist/wasm-register && ";
 
