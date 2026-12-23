@@ -183,6 +183,7 @@ test("isDoubleClick: a double-click or a held key, never two separate clicks", (
   assert.equal(fire("click", { detail: 1 }), false);
   assert.equal(fire("click", { detail: 2 }), true);
   assert.equal(fire("click", { detail: 1 }), false, "a second click of its own");
-  assert.equal((fire("keydown", { repeat: true }), fire("click", { detail: 0 })), true, "Enter held down");
-  assert.equal((fire("keydown", { repeat: false }), fire("click", { detail: 0 })), false, "Enter pressed again");
+  assert.equal((fire("keydown", { repeat: true, key: "Enter" }), fire("click", { detail: 0 })), true, "Enter held down");
+  assert.equal((fire("keydown", { repeat: false, key: "Enter" }), fire("click", { detail: 0 })), false, "Enter pressed again");
+  assert.equal((fire("keydown", { repeat: true, key: " " }), fire("click", { detail: 0 })), false, "Space held long: one click, on release");
 });

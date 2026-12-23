@@ -298,14 +298,12 @@ export function fieldError(id: string, text: string): void {
 let doubled = false;
 if (typeof addEventListener === "function") {
   addEventListener("click", (e) => { if (e.detail) doubled = e.detail > 1; }, true); // 0: a click from the keyboard
-  addEventListener("keydown", (e) => (doubled = e.repeat), true);
+  addEventListener("keydown", (e) => (doubled = e.repeat && e.key === "Enter"), true); // a held Space clicks once, on release
 }
 /** The click being handled is the second of a double-click, or a held Enter: no answer to a "Click again to delete". */
 export const isDoubleClick = (): boolean => doubled;
 
-/**
- * A field: its label and its value on one line (popup.css).
- */
+/** A field: its label and its value on one line (popup.css). */
 export function labelled(id: string, label: string, control: HTMLElement, trailing?: Child, cls = ""): HTMLElement {
   (control.querySelector("select") ?? control).id = id; // a select is wrapped for its chevron: the label points at the select itself
   return h("div", { class: `field ${cls}` }, h("label", { for: id }, h("span", {}, label), control), trailing);
