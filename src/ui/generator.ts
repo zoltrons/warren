@@ -1,7 +1,7 @@
 // Generator tab UI: password / passphrase / PIN / username / identity / forwarded email alias controls.
 import { ALIAS_INFO, ALIAS_VENDORS, type AliasField, type AliasSettings, type AliasVendor } from "../shared/alias.ts";
 import { SUGGESTED_LISTS } from "../shared/wordlists.ts";
-import { checkedOf, type Child, detailsOpen, firstFile, h, inputVal, plural, type Props, send, switchOf, t, withChevron, withReveal } from "./dom.ts";
+import { checkedOf, type Child, detailsOpen, firstFile, h, inputVal, plural, type Props, rangeInput, send, switchOf, t, withChevron, withReveal } from "./dom.ts";
 import {
   aliasFieldPatch, aliasReadyFor, currentAliasVendor, decode, ensureGeneratorLoaded, generateAliasNow,
   genErrorBox, gst, historyScreen, importWordlist, isAliasVendor, makeSetter, metaLine, openHistory, pickWordlist,
@@ -66,20 +66,10 @@ function sliderOpt(set: SetOpt, k: string, label: string, bounds: [number, numbe
     },
     onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter") badge.blur(); },
   });
-  const input = h("input", { type: "range", min, max, value: String(cur), "aria-label": label });
-  // The filled part of the track is a CSS gradient driven by --fill.
-  const paint = (v: number) => {
-    const ratio = max === min ? 0 : (v - min) / (max - min);
-    input.style.setProperty("--fill", `${Math.round(Math.min(Math.max(ratio, 0), 1) * 100)}%`);
-  };
-  paint(cur);
-  input.addEventListener("input", () => {
-    const v = Number(input.value);
+  const input = rangeInput(label, bounds, cur, (v) => {
     badge.value = String(v);
-    paint(v);
     if (k === "length") onLengthPreview?.(v);
-  });
-  input.addEventListener("change", () => set(k, Number(input.value)));
+  }, (v) => set(k, v));
   return h("div", { class: "row slider-row" }, h("div", { class: "body" }, h("span", { class: "title" }, label)), input, stepper(set, k, label, bounds, badge));
 }
 

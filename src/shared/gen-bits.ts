@@ -75,3 +75,14 @@ export function generatorBits(o: Record<string, unknown>): number | undefined {
     default: return undefined;
   }
 }
+
+/** What the generator starts from until the user changes it. */
+export const GEN_DEFAULTS: Record<string, string | number | boolean> = {
+  type: "password", length: 20, lowercase: true, uppercase: true, numbers: true, special: true, avoidAmbiguous: false,
+  minLowercase: 1, minUppercase: 1, minNumber: 2, minSpecial: 2,
+  numWords: 5, wordSeparator: "-", capitalize: true, includeNumber: true, plainLetters: false, wordlistSource: "", pinLength: 4,
+  usernameType: "word", email: "", domain: "", aliasVendor: "simplelogin", identityMinAge: 18, identityMaxAge: 65, identityCountry: "",
+};
+
+/** Digits and symbols scale with the length, about one in ten and never below one (20 → 2, 40 → 4). */
+export const scaledMin = (length: number) => Math.max(1, Math.round(length / 10));

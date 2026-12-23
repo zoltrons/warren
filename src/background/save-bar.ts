@@ -23,7 +23,7 @@ interface PendingSaveBase {
 
 export interface AddSave extends PendingSaveBase {
   kind: "add";
-  /** From "Use a strong password": prompted as soon as it is filled, and kept longer, as no one typed it anywhere. */
+  /** From the inline generator panel: prompted as soon as it is filled, and kept longer, as no one typed it anywhere. */
   generated?: true;
   /** Add: account names the bar offers for the username (BarInfo.usernames). */
   usernames?: string[];
@@ -54,7 +54,7 @@ export type PendingSave = AddSave | UpdateSave | LockedSave | CardSave | Identit
 export interface Submitted {
   /** Replayed after an unlock (resumeSaves): a lock meanwhile ends it instead of keeping the password again. */
   resumed?: boolean;
-  /** Warren generated the password into this page ("Use a strong password"). */
+  /** Warren generated the password into this page. */
   generated?: boolean;
   /**
    * Asked at the fill, before the site took the password. Only a new login is shown then: an update waits for the

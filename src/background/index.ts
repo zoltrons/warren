@@ -294,7 +294,7 @@ const submits = new Map<number, { req: PageRequest; sender: chrome.runtime.Messa
 function parseTabRun(raw: unknown, sender: chrome.runtime.MessageSender, tabId: number, frame: boolean): { run: () => Promise<unknown>; read: boolean } | "coalesced" {
   if (frame) {
     const req = parseFrameRequest(raw);
-    return { run: () => handleFrame(req, tabId), read: req.type === "inlineList" || req.type === "barInfo" };
+    return { run: () => handleFrame(req, tabId), read: req.type === "inlineList" || req.type === "inlineGenerator" || req.type === "barInfo" };
   }
   const req = parsePageRequest(raw);
   if (req.type !== "loginSubmitted") return { run: () => handlePage(req, sender), read: req.type === "inlineFocus" || req.type === "inlineRemote" };

@@ -5,21 +5,13 @@ import { downloadList, MIN_LIST_SIZE, SUGGESTED_LISTS } from "../shared/wordlist
 import { type Child, errMsg, h, isRecord, motionOff, plural, send, t, when } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { type FakeIdentity, fakeIdentity, type IdentityData } from "./identity-gen.ts";
+import { GEN_DEFAULTS, scaledMin } from "../shared/gen-bits.ts";
 import { levelForBits } from "../shared/strength.ts";
 import { strength, strengthOfLevel } from "./vault-schema.ts";
 import { charKind, colorize, copyButton, copyOnClick, type Ctx, iconButton, str, topBar } from "./vault-shared.ts";
 
 export type Json = Record<string, unknown>;
 
-export const GEN_DEFAULTS: Json = {
-  type: "password", length: 20, lowercase: true, uppercase: true, numbers: true, special: true, avoidAmbiguous: false,
-  minLowercase: 1, minUppercase: 1, minNumber: 2, minSpecial: 2,
-  numWords: 5, wordSeparator: "-", capitalize: true, includeNumber: true, plainLetters: false, wordlistSource: "", pinLength: 4,
-  usernameType: "word", email: "", domain: "", aliasVendor: "simplelogin", identityMinAge: 18, identityMaxAge: 65, identityCountry: "",
-};
-
-/** Digits and symbols scale with the length, about one in ten and never below one (20 → 2, 40 → 4). */
-export const scaledMin = (length: number) => Math.max(1, Math.round(length / 10));
 export const SEPARATORS = [["-", "sepHyphen"], [" ", "sepSpace"], [".", "sepPeriod"], [",", "sepComma"], ["_", "sepUnderscore"], ["", "sepNone"]] as const;
 
 // Clear-text keys of older builds, moved into the encrypted store once (loadPrefs).

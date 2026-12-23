@@ -107,7 +107,7 @@ interface TabState {
   /** The username a two-step sign-in's first page took (no password yet): its password page names no account. */
   ident: { origin: string; username: string; at: number };
   /** What the open menu's "Use a strong password" / "Use a private username" rows show and fill, for that document (`nonce`) only. */
-  suggest: { nonce: string; password?: string; username?: string };
+  suggest: { nonce: string; username: string };
   /** A guided password change opened in this tab (change-password.ts): which login, for which site, since when, and
    * the host the site's /.well-known/change-password redirect landed on. */
   change: { itemId: string; host: string; https: boolean; at: number; landed?: string };
@@ -121,7 +121,7 @@ export async function getTabState<K extends keyof TabState>(kind: K, tabId: numb
 export const setTabState = <K extends keyof TabState>(kind: K, tabId: number, value: TabState[K] | undefined) =>
   value === undefined ? chrome.storage.session.remove(`${kind}:${tabId}`) : chrome.storage.session.set({ [`${kind}:${tabId}`]: value });
 
-/** Submitted logins waiting in a save bar, and a menu's suggested password, are secrets: they must not outlive the lock. `alsoNames`
+/** Submitted logins waiting in a save bar, and a menu's suggested username, are secrets: they must not outlive the lock. `alsoNames`
  * (logout): the usernames two-step sign-ins took go too, which survive a lock. */
 export async function clearPendingSaves(alsoNames = false): Promise<void> {
   const keys = Object.keys(await chrome.storage.session.get(null)).filter((k) => k.startsWith("save:") || k.startsWith("suggest:") || (alsoNames && k.startsWith("ident:")));

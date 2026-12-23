@@ -173,6 +173,14 @@ for (const scheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.waitForTimeout(200);
     await page.screenshot({ path: join(shots, `${scheme}-${frame}.png`) });
+    if (frame === "menu") {
+      // The generator panel, in the height it asks content.ts for.
+      await page.getByRole("button", { name: "Generator" }).click();
+      await page.waitForTimeout(400);
+      await page.setViewportSize({ width: 320, height: await page.evaluate(() => document.querySelector(".gen-panel").offsetHeight + 8) });
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: join(shots, `${scheme}-menu-generator.png`) });
+    }
     await page.close();
   }
   // The inline menu as it appears on a page: same iframe sizing/offset/shadow as the content script.

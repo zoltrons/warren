@@ -4,6 +4,13 @@ All notable changes to Warren. Versions match the `v*` release tags.
 
 ## 0.1.8 — unreleased
 
+### Added
+
+- The inline menu has the password generator: the wand at the bottom of the menu, on any password box, opens a panel with
+  a password, passphrase or PIN to your length and characters, to copy or fill. "Use as default" keeps the settings
+  for later. It takes the place of the "Use a strong password" row on sign-up forms.
+- The plus next to it adds a login for the site, also where you already have one.
+
 ### Changed
 
 - Saving an item is quicker in a large vault: passwords already rated weak or not are no longer rated again after every
@@ -11,6 +18,9 @@ All notable changes to Warren. Versions match the `v*` release tags.
 
 ### Fixed
 
+- A login form is no longer taken for a sign-up because it asks browsers for a "new password", hides a second password
+  box or has a "Sign up" button beside "Log in": the inline menu offers your logins there, not a new password. On a login
+  form of a site you have no login for, the menu says "Add a login" instead of "Create account".
 - Changes saved while the server was out of reach are no longer lost when Warren logs out on its own ("Log out" as the
   timeout action, an expired session, five wrong PINs): they go to the server at your next login to that account. When
   you log out yourself, the button says how many such changes would be lost.

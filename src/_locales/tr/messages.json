@@ -874,12 +874,6 @@
   "createAccount": {
     "message": "Hesap oluştur"
   },
-  "inlineGenerate": {
-    "message": "Güçlü bir parola kullan"
-  },
-  "inlineGenerateSub": {
-    "message": "Yeni parola ve onay alanlarını doldurur"
-  },
   "inlineMenuOpened": {
     "message": "Warren önerileri var. Birini seçmek için aşağı oka bas."
   },
@@ -3428,5 +3422,20 @@
   },
   "plainLetters": {
     "message": "a–z dışındaki harflerden kaçın"
+  },
+  "copy": {
+    "message": "Kopyala"
+  },
+  "digits": {
+    "message": "Rakamlar"
+  },
+  "symbols": {
+    "message": "Simgeler"
+  },
+  "useAsDefault": {
+    "message": "Varsayılan olarak kullan"
+  },
+  "saveNewLogin": {
+    "message": "Giriş ekle"
   }
 }

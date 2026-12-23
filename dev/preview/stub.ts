@@ -159,7 +159,8 @@ const menuData: MenuData = {
   ],
   create: false,
   alias: false,
-  generate: true,
+  signup: false,
+  generator: true,
 };
 
 function respond(req: Request): Response<unknown> {
@@ -267,6 +268,10 @@ const chromeStub = {
     getManifest: () => ({ version: "0.1.7", manifest_version: 3, name: "Warren" }),
     sendMessage: async (req: Request) => {
       if (page.includes("menu") && req.type === "inlineList") return { ok: true, data: menuData };
+      if ((req as { type: string }).type === "inlineGenerator") {
+        const changed = (req as { options?: object }).options;
+        return { ok: true, data: { value: "ApgR@4!M4@cYFxBQK7qi", bits: 120, options: { type: "password", length: 20, numWords: 5, pinLength: 4, numbers: true, special: true, capitalize: true, includeNumber: true, ...changed } } };
+      }
       if (page.includes("bar") && req.type === "barInfo") return { ok: true, data: { kind: "add", host: "github.com", username: "octo" } };
       return respond(req);
     },

@@ -1,4 +1,4 @@
-// What "Use a strong password" generates for: the constraints analyzeFocus reads.
+// What the inline generator panel generates for: the constraints analyzeFocus reads.
 import "../shared/uint8-polyfill.ts"; // Node 24 in CI
 import assert from "node:assert/strict";
 import { test } from "node:test";

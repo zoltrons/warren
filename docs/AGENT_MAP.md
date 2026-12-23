@@ -76,7 +76,7 @@ queue on purpose: queued, a server that never answers would hold up every fill a
 | Lock, epochs, auto-lock | `src/background/lock.ts` | Lock only through `lockNow()`. |
 | Sync, save, import/export, attachments, clipboard | `src/background/vault.ts` | |
 | Fill from popup / shortcut / context menu, badge, toolbar icon | `src/background/autofill.ts` | `updateTabUi` for the icon and badge. |
-| Inline menu and save bar logic | `src/background/inline.ts`, `save-bar.ts` | Frame nonces and tokens (invariant 4). |
+| Inline menu and save bar logic | `src/background/inline.ts`, `save-bar.ts`; the generator panel: `inline-generator.ts`, `src/ui/menu-generator.ts` | Frame nonces and tokens (invariant 4). |
 | Autofill engine (no values, no keys) | `src/background/engine.ts` → `src/autofill/{clues,classify,plan,safe-regex}.ts` | Pure TS in the SW; sees names, never values. |
 | "Pick from page" | `src/background/picker.ts`, `src/autofill/picker.ts` | |
 | Passkeys | `src/background/passkey.ts`, `src/offscreen/fido2.ts`, `passkey-keys.ts` | `checkRpId` (invariant 11). |

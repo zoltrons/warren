@@ -11,6 +11,7 @@ import {
 } from "./validate.ts";
 import { MAX_BREACHES } from "./breach-catalog.ts";
 import { filterMemory } from "./filter-memory.ts";
+import { panelOptions } from "./generator-panel.ts";
 export * from "./types.ts";
 
 // ---------- shared bounded primitives ----------
@@ -422,14 +423,13 @@ const pageRequestSchema = taggedUnion(
 const frameRequestSchema = taggedUnion(
   "type",
   {
-    inlineList: { nonce: secret },
+    inlineList: { nonce: secret }, inlineOpen: { nonce: secret },
     inlineFill: { id: str, nonce: secret },
     inlinePasskey: { nonce: secret, itemId: opt(secret), credentialId: opt(capped(1024)) },
-    inlineOpen: { nonce: secret },
-    inlineAlias: { nonce: secret },
-    inlineNewLogin: { nonce: secret },
-    inlineBlock: { nonce: secret },
-    inlineGenerate: { nonce: secret },
+    inlineAlias: { nonce: secret }, inlineNewLogin: { nonce: secret }, inlineBlock: { nonce: secret },
+    inlineGenerate: { nonce: secret, value: capped(1024) },
+    inlineGenerator: { nonce: secret, options: opt(panelOptions), save: opt(bool) },
+    inlineCopy: { nonce: secret, value: capped(1024) },
     inlineUsername: { nonce: secret },
     barInfo: { token: secret },
     barAction: { action: literal("save", "never", "close", "unlock"), token: secret, username: opt(field), itemId: opt(secret) },

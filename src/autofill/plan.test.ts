@@ -316,6 +316,37 @@ test("combined sign-in accepts an account, and email inputs never fall back to a
   assert.deepEqual(planFill(signup, { kind: "form", keys: ["name", "email"] }).ops, [{ fieldId: 1, source: "email" }]);
 });
 
+test("a login form with a sign-up's marks is still a login; a sign-up with a login's marks is still a sign-up", () => {
+  const user = field(1, "email", "email");
+  const pass = (extra: Partial<FieldDetails> = {}) => field(2, "password", "password", { isActive: true, ...extra });
+  const fresh = pass({ autocompleteType: "new-password" });
+  const second = field(3, "password", "password2", { isHidden: true });
+  const isSignup = (p: CollectedPageDetails) => analyzePage(p).fields.find((f) => f.fieldId === 2)?.signup === true;
+  const logins: CollectedPageDetails[] = [
+    page([user, fresh], [button(9, "Log in", true)]),
+    page([user, fresh], [button(9, "Giriş Yap", true)]),
+    page([user, pass(), second], [button(9, "Sign in", true)]),
+    page([user, pass()], [button(9, "Log in", true), button(10, "Sign up", true)]),
+    page([user, pass()], [button(8, "Show", true), button(9, "Log in", true), button(10, "Create account", true)]),
+    { ...page([user, pass()], [button(9, "Log in", true)]), forms: [{ formId: 1, action: "/register-or-login" }] },
+    { ...page([{ ...user, formId: undefined }, { ...fresh, formId: undefined }], [button(9, "Log in", false, { formId: undefined })]), forms: [] },
+  ];
+  logins.forEach((p, i) => assert.equal(isSignup(p), false, `login ${i}`));
+  assert.deepEqual(planFill(logins[0]!, { kind: "login" }).ops, [{ fieldId: 1, source: "username" }, { fieldId: 2, source: "password" }]);
+  const signups: CollectedPageDetails[] = [
+    page([user, fresh], [button(9, "Continue", true)]),
+    page([user, fresh], [button(9, "Go", true)]),
+    page([user, fresh], [button(9, "Create account", true), button(10, "Sign in", true)]),
+    page([user, fresh], [button(8, "Sign in with Google", true), button(9, "Continue", true)]),
+    page([user, fresh], [button(9, "Reset password and sign in", true)]),
+    page([user, fresh], [button(9, "Continue", true), button(10, "Sign in", false)]),
+    page([user, fresh], [button(9, "Continue", true), button(10, "Sign in", true)]),
+    page([user, pass(), { ...second, isHidden: false }], [button(9, "Sign in", true)]),
+    page([user, pass()], [button(9, "Kayıt ol", true)]),
+  ];
+  signups.forEach((p, i) => assert.equal(isSignup(p), true, `sign-up ${i}`));
+});
+
 test("only a complete, focused code group takes a TOTP and nothing else", () => {
   const cells = Array.from({ length: 6 }, (_, i) => field(i, "text", "digit", {
     inputMode: "numeric", maxLength: 1, isActive: i === 3,

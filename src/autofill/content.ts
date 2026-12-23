@@ -348,15 +348,19 @@ addEventListener("input", (e) => {
   else if (active() === el) void open(el);
 }, true);
 
+/** The save bar (bar.ts) and the menu's generator panel (menu-generator.ts) report their content's height. */
+function fitFrame(from: MessageEventSource | null, d: Record<string, unknown>): void {
+  if (barFrame && from === barFrame.contentWindow && typeof d.barHeight === "number") barFrame.style.height = `${clamp(d.barHeight, 64, 340)}px`;
+  if (!frame || from !== frame.contentWindow || typeof d.menuHeight !== "number") return;
+  frame.style.height = `${clamp(d.menuHeight, 44, 480)}px`;
+  place();
+}
+
 // Escape (or ArrowUp past the first row) in the menu hands focus back to its field. Only our frame's own window
 // counts as the sender: a page posting the same text gets nothing.
 addEventListener("message", (e) => {
   const d: unknown = e.data;
-  // The save bar reports its content height (bar.ts) so the frame fits it, as Chrome's bubble does.
-  if (barFrame && e.source === barFrame.contentWindow && isRecord(d) && typeof d.barHeight === "number") {
-    barFrame.style.height = `${clamp(d.barHeight, 64, 340)}px`;
-    return;
-  }
+  if (isRecord(d)) return fitFrame(e.source, d);
   if (!frame || e.source !== frame.contentWindow || d !== "warren:back") return;
   const el = anchor;
   // A menu drawn for a child frame: focus goes back into that frame, which refocuses its field (inlineBack).

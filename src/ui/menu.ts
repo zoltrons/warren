@@ -3,6 +3,7 @@
 import type { FrameRequest, MenuData } from "../shared/messages.ts";
 import { guardClicks, h, send as ask, t } from "./dom.ts";
 import { icon } from "./icons.ts";
+import { openGenerator } from "./menu-generator.ts";
 import { tile } from "./vault-shared.ts";
 
 const app = document.getElementById("app") ?? document.body;
@@ -42,17 +43,26 @@ function passkeyRows(d: OpenMenu): HTMLElement[] {
 }
 
 function actionRows(d: OpenMenu): (HTMLElement | null)[] {
-  const generate = d.generate
-    ? opt(icon("generator"), t("inlineGenerate"), d.suggested ?? t("inlineGenerateSub"), fire({ type: "inlineGenerate", nonce }), t("inlineGenerate"))
-    : null;
-  // The password it fills, in the type that tells 0 from O; the row's name stays "Use a strong password".
-  if (d.suggested) generate?.querySelector(".sub")?.classList.add("mono");
   return [
-    generate,
     d.username ? opt(icon("user"), t("inlinePrivateUsername"), d.username, fire({ type: "inlineUsername", nonce }), `${t("inlinePrivateUsername")}, ${d.username}`) : null,
-    d.create ? opt(icon("plus"), t("createAccount"), t("appName"), () => void ask({ type: "inlineNewLogin", nonce })) : null,
+    d.create ? opt(icon("plus"), t(d.signup ? "createAccount" : "saveNewLogin"), t("appName"), () => void ask({ type: "inlineNewLogin", nonce })) : null,
     d.alias ? opt(icon("mail"), t("inlineAlias"), t("appName"), fire({ type: "inlineAlias", nonce })) : null,
   ];
+}
+
+/** Set while the generator panel covers the list: the way back to it. */
+let closePanel: (() => void) | undefined;
+
+function showPanel(): void {
+  const height = innerHeight;
+  const list = [...app.childNodes];
+  closePanel = () => {
+    closePanel = undefined;
+    app.replaceChildren(...list);
+    parent.postMessage({ menuHeight: height }, "*");
+    document.getElementById("open-generator")?.focus();
+  };
+  openGenerator({ app, nonce, back: closePanel, fail: showErr });
 }
 
 async function render() {
@@ -85,6 +95,8 @@ async function render() {
       "div",
       { class: "menu-foot" },
       row(icon("key"), t("managePasswords"), "", () => void ask({ type: "inlineOpen", nonce })),
+      d.kind === "login" && !d.otp ? h("button", { type: "button", class: "icon-btn sm", "aria-label": t("saveNewLogin"), title: t("saveNewLogin"), onclick: () => void ask({ type: "inlineNewLogin", nonce }) }, icon("addCircle")) : null,
+      d.generator ? h("button", { id: "open-generator", type: "button", class: "icon-btn sm", "aria-label": t("generator"), title: t("generator"), onclick: showPanel }, icon("generator")) : null,
       // Settings → Blocked websites undoes it.
       h("button", { type: "button", class: "icon-btn sm", "aria-label": t("hideOnSite"), title: t("hideOnSite"), onclick: () => void ask({ type: "inlineBlock", nonce }) }, icon("eyeOff")),
     ),
@@ -104,8 +116,9 @@ addEventListener("focusin", () => {
 addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     e.preventDefault();
-    return parent.postMessage("warren:back", "*");
+    return closePanel ? closePanel() : parent.postMessage("warren:back", "*");
   }
+  if (closePanel) return; // the arrows belong to the panel's slider and list
   const list = rows();
   const at = document.activeElement instanceof HTMLElement ? list.indexOf(document.activeElement) : -1;
   // When focus is on the footer's icon button (not a button.row), ArrowUp returns to the list instead of closing.

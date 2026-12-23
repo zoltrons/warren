@@ -44,6 +44,7 @@ let popupOpens = 0;
 const { handleFrame, handlePage, resumeSaves, showBar } = await import("./inline.ts");
 const { lockNow } = await import("./lock.ts");
 const { getSession } = await import("./store.ts");
+const { unpad } = await import("./seal.ts");
 
 const password = { fieldId: 1, formId: 1, type: "password", htmlName: "password", isActive: true, dataAttributes: {}, blockPath: [1] };
 // The page claims to be the bank; the browser says the frame is on evil.test inside a bank tab.
@@ -60,7 +61,7 @@ test("sender: the inline menu belongs to the frame the browser reports, not to t
 test("frame secret: a menu without this document's nonce cannot list", async () => {
   await assert.rejects(handleFrame(parseFrameRequest({ type: "inlineList", nonce: "guessed" }), 1), /not the one opened/);
   // The right nonce gets as far as the lock check.
-  assert.deepEqual(await handleFrame(parseFrameRequest({ type: "inlineList", nonce: "n1" }), 1), { kind: "login", locked: true, items: [], create: false, alias: false, generate: false });
+  assert.deepEqual(await handleFrame(parseFrameRequest({ type: "inlineList", nonce: "n1" }), 1), { kind: "login", locked: true, items: [], create: false, alias: false, signup: false, generator: false });
 });
 
 test("inline unlock opens the popup without scheduling or resuming a fill", async () => {
@@ -196,7 +197,7 @@ test("several logins, none with the typed password: the update bar offers them, 
   await assert.rejects(handleFrame(parseFrameRequest({ type: "barAction", action: "save", token: p.token, itemId: "not-offered" }), 1), /Pick the login/);
 });
 
-test("Use a strong password: only on a registration form, filled into the menu's own frame as a password only", async () => {
+test("the generator panel: never filled into another kind of field, filled into the menu's own frame as a password only", async () => {
   session.session = { unlocked: true };
   offscreen = true;
   const c = chrome as unknown as { runtime: { sendMessage: (m: { req: { op: string } }) => Promise<unknown> }; scripting?: unknown };
@@ -206,10 +207,10 @@ test("Use a strong password: only on a registration form, filled into the menu's
   c.scripting = { executeScript: async (i: { target: { frameIds?: number[] }; args?: unknown[] }) => (injected.push(i), []) };
   try {
     session["inline:1"] = { frameId: 3, url: "https://evil.test/login", kind: "login", nonce: "g1", signup: false };
-    await assert.rejects(handleFrame(parseFrameRequest({ type: "inlineGenerate", nonce: "g1" }), 1), /registration/);
+    await assert.rejects(handleFrame(parseFrameRequest({ type: "inlineGenerate", nonce: "g1", value: "Gen-pw" }), 1), /password field/);
     assert.equal(injected.length, 0);
     session["inline:1"] = { frameId: 3, url: "https://evil.test/signup", kind: "login", nonce: "g1", signup: true };
-    await handleFrame(parseFrameRequest({ type: "inlineGenerate", nonce: "g1" }), 1);
+    await handleFrame(parseFrameRequest({ type: "inlineGenerate", nonce: "g1", value: "Gen-pw" }), 1);
     assert.ok(injected.length > 0 && injected.every((i) => JSON.stringify(i.target.frameIds) === "[3]"), "only the menu's frame");
     assert.equal((local.genHistory as unknown[]).length, 1, "kept in the generator history");
   } finally {
@@ -218,7 +219,53 @@ test("Use a strong password: only on a registration form, filled into the menu's
   }
 });
 
-test("Use a strong password: a form's passwordrules shape the password; a rule it cannot meet falls back", async () => {
+test("the generator panel: on any password box, within the site's length, stored only when asked, filled as shown", async () => {
+  session.session = { unlocked: true };
+  offscreen = true;
+  const c = chrome as unknown as { runtime: { sendMessage: (m: { req: { op: string; options?: Record<string, unknown>; text?: string } }) => Promise<unknown> }; scripting?: unknown };
+  const worker = c.runtime.sendMessage;
+  const asked: Record<string, unknown>[] = [];
+  const copied: unknown[] = [];
+  const sealed: string[] = [];
+  c.runtime.sendMessage = async (m) => {
+    if (m.req.op === "generate") return (asked.push(m.req.options!), { ok: true, value: "Panel-pw" });
+    if (m.req.op === "encryptText") return (sealed.push(JSON.stringify(m.req)), { ok: true, value: ["2.e|e|e"] });
+    if (m.req.op === "matchUri") return { ok: true, value: [] };
+    if (m.req.op === "writeClipboard") return (copied.push(m.req.text), { ok: true, value: false });
+    return worker(m);
+  };
+  c.scripting = { executeScript: async () => [] };
+  const ask = (req: Record<string, unknown>) => handleFrame(parseFrameRequest({ nonce: "w1", ...req }), 1);
+  const stored = local.private;
+  try {
+    const ctx = { frameId: 3, url: "https://site.test/login", kind: "login", nonce: "w1", signup: false };
+    session["inline:1"] = { ...ctx, autofillType: "Email" };
+    await assert.rejects(ask({ type: "inlineGenerator" }), /password field/);
+    await assert.rejects(ask({ type: "inlineCopy", value: "x" }), /password field/);
+    session["inline:1"] = { ...ctx, autofillType: "CurrentPassword", password: { maxLength: 12 } };
+    const list = (await ask({ type: "inlineList" })) as { generator: boolean; signup: boolean };
+    assert.deepEqual([list.signup, list.generator], [false, true]);
+    assert.equal(asked.length, 0, "nothing is generated until the panel opens");
+    const panel = (await ask({ type: "inlineGenerator", options: { length: 40, special: false } })) as { value: string; options: Record<string, unknown> };
+    assert.deepEqual([panel.value, panel.options.type, panel.options.length, panel.options.special], ["Panel-pw", "password", 12, false]);
+    assert.deepEqual([asked.at(-1)?.length, asked.at(-1)?.special, asked.at(-1)?.minNumber], [12, false, 1]);
+    await ask({ type: "inlineGenerator", options: { type: "pin", pinLength: 6 } });
+    assert.deepEqual([asked.at(-1)?.type, asked.at(-1)?.length], ["pin", 6]);
+    assert.equal(local.private, stored, "nothing stored without the switch");
+    await ask({ type: "inlineGenerator", options: { special: false }, save: true });
+    assert.notEqual(local.private, stored);
+    await ask({ type: "inlineCopy", value: "Panel-pw" });
+    assert.deepEqual(copied, ["Panel-pw"]);
+    await ask({ type: "inlineGenerate", value: "Shown-pw" });
+    assert.ok(sealed.at(-1)?.includes("Shown-pw"), "the value on screen is the one used and kept in the history");
+  } finally {
+    c.runtime.sendMessage = worker;
+    delete c.scripting;
+    local.private = stored;
+  }
+});
+
+test("a generated password: a form's passwordrules shape the password; a rule it cannot meet falls back", async () => {
   session.session = { unlocked: true };
   offscreen = true;
   const c = chrome as unknown as { runtime: { sendMessage: (m: { req: { op: string; options?: Record<string, unknown> } }) => Promise<unknown> }; scripting?: unknown };
@@ -233,13 +280,13 @@ test("Use a strong password: a form's passwordrules shape the password; a rule i
   try {
     const password = { rules: "required: digit; allowed: lower; max-consecutive: 2", maxLength: 12 };
     session["inline:1"] = { frameId: 3, url: "https://site.test/signup", kind: "login", nonce: "r1", signup: true, password };
-    await handleFrame(parseFrameRequest({ type: "inlineGenerate", nonce: "r1" }), 1);
+    await handleFrame(parseFrameRequest({ type: "inlineGenerator", nonce: "r1" }), 1);
     assert.deepEqual([asked[0]?.type, asked[0]?.length, asked[0]?.maxConsecutive, (asked[0]?.sets as unknown[]).length], ["password", 12, 2, 2]);
     assert.equal(asked[0]?.minNumber, 1, "the user's minimums do not outgrow the site's maxlength");
     refuse = true;
     asked.length = 0;
     session["inline:1"] = { frameId: 3, url: "https://site.test/signup", kind: "login", nonce: "r2", signup: true, password };
-    await handleFrame(parseFrameRequest({ type: "inlineGenerate", nonce: "r2" }), 1);
+    await handleFrame(parseFrameRequest({ type: "inlineGenerator", nonce: "r2" }), 1);
     assert.deepEqual(asked.map((o) => !!o.sets), [true, false], "the user's own settings after the refusal");
   } finally {
     c.runtime.sendMessage = worker;
@@ -247,7 +294,46 @@ test("Use a strong password: a form's passwordrules shape the password; a rule i
   }
 });
 
-test("Use a strong password: the save bar asks at once, with the form's account name, and the submit keeps both", async () => {
+test("the generator panel: the site's limits hold through a changed length and a passphrase default, and never become the user's default", async () => {
+  session.session = { unlocked: true };
+  offscreen = true;
+  const c = chrome as unknown as { runtime: { sendMessage: (m: { req: { op: string; options?: Record<string, unknown>; values?: string[] } }) => Promise<unknown> } };
+  const worker = c.runtime.sendMessage;
+  const asked: Record<string, unknown>[] = [];
+  let stored = "";
+  const prefs = (options: Record<string, unknown>, tag: string) => {
+    local.private = tag; // another ciphertext: the worker's cache is not used
+    stored = JSON.stringify({ generator: { options, email: "", domain: "", wordlist: 0 } });
+  };
+  const saved = () => (JSON.parse(unpad(stored)) as { generator: { options: Record<string, unknown> } }).generator.options;
+  c.runtime.sendMessage = async (m) => {
+    if (m.req.op === "generate") return (asked.push(m.req.options!), { ok: true, value: "Gen-pw" });
+    if (m.req.op === "encryptText") return ((stored = m.req.values![0]!), { ok: true, value: [`sealed-${asked.length}`] });
+    if (m.req.op === "decryptText") return { ok: true, value: [stored] };
+    return worker(m);
+  };
+  const ask = async (req: Record<string, unknown>) =>
+    (await handleFrame(parseFrameRequest({ type: "inlineGenerator", nonce: "l1", ...req }), 1)) as { bits?: number; options: Record<string, unknown> };
+  try {
+    prefs({ type: "passphrase", length: 24 }, "sealed-a");
+    session["inline:1"] = { frameId: 3, url: "https://site.test/signup", kind: "login", nonce: "l1", signup: true, password: { rules: "maxlength: 10; required: digit; allowed: lower" } };
+    const opened = await ask({});
+    assert.deepEqual([opened.options.type, opened.options.length, opened.bits], ["password", 10, undefined], "a password that fits, and no strength counted from other characters");
+    await ask({ options: { length: 9 } });
+    assert.deepEqual([asked.at(-1)?.length, (asked.at(-1)?.sets as unknown[]).length], [9, 2], "a new length keeps the site's characters");
+    await ask({ options: { special: false } });
+    assert.deepEqual([asked.at(-1)?.length, asked.at(-1)?.sets, asked.at(-1)?.special], [10, undefined, false], "the user's own characters outrank them, within the length");
+    await ask({ options: { special: false }, save: true });
+    assert.deepEqual([saved().length, saved().special, saved().type], [24, false, "passphrase"], "the site's length is not the user's default");
+    await ask({ options: { type: "pin" }, save: true });
+    assert.equal(saved().type, "passphrase", "a PIN is no default");
+  } finally {
+    c.runtime.sendMessage = worker;
+    delete local.private;
+  }
+});
+
+test("a generated password: the save bar asks at once, with the form's account name, and the submit keeps both", async () => {
   delete session["save:1"];
   delete session["ident:1"];
   session.session = { unlocked: true };
@@ -263,7 +349,7 @@ test("Use a strong password: the save bar asks at once, with the form's account 
   c.scripting = { executeScript: async (i: { args?: unknown[] }) => [{ frameId: 3, documentId: "d", result: { value: answers[i.args?.[0] as string] } }] };
   try {
     session["inline:1"] = { frameId: 3, url: "https://evil.test/signup", kind: "login", fieldId: 1, formId: 1, nonce: "s1", signup: true };
-    const generating = handleFrame(parseFrameRequest({ type: "inlineGenerate", nonce: "s1" }), 1);
+    const generating = handleFrame(parseFrameRequest({ type: "inlineGenerate", nonce: "s1", value: "Gen-pw" }), 1);
     for (let i = 0; i < 200 && !matched; i++) await new Promise((r) => setTimeout(r, 5));
     matched!([]);
     await generating;
@@ -333,36 +419,11 @@ test("save bar: a saved login without a username and this password gets the name
   }
 });
 
-test("Use a strong password: the menu shows the password it then fills, and a lock takes it away", async () => {
-  delete session["save:1"];
+test("a lock takes the suggested username away", async () => {
   session.session = { unlocked: true };
-  offscreen = true;
-  matched = undefined;
-  let n = 0;
-  const c = chrome as unknown as { runtime: { sendMessage: (m: { req: { op: string } }) => Promise<unknown> }; scripting?: unknown };
-  const worker = c.runtime.sendMessage;
-  c.runtime.sendMessage = async (m) => (m.req.op === "generate" ? { ok: true, value: `Gen-${++n}` } : m.req.op === "encryptText" ? { ok: true, value: ["2.e|e|e"] } : worker(m));
-  const filled: unknown[] = [];
-  c.scripting = { executeScript: async (i: { args?: unknown[] }) => (filled.push(i.args?.[1]), []) };
-  try {
-    session["inline:1"] = { frameId: 3, url: "https://evil.test/signup", kind: "login", nonce: "p1", signup: true };
-    const listing = handleFrame(parseFrameRequest({ type: "inlineList", nonce: "p1" }), 1);
-    for (let i = 0; i < 200 && !matched; i++) await new Promise((r) => setTimeout(r, 5));
-    matched!([]);
-    const menu = (await listing) as { suggested?: string };
-    assert.equal(menu.suggested, "Gen-1");
-    await handleFrame(parseFrameRequest({ type: "inlineGenerate", nonce: "p1" }), 1);
-    assert.equal((local.genHistory as unknown[]).length >= 1, true);
-    assert.equal(session["suggest:1"], undefined, "used once");
-    assert.equal(n, 1, "the shown password, not a new one");
-    session["suggest:1"] = { nonce: "p1", password: "Gen-x" };
-    await lockNow();
-    assert.equal(session["suggest:1"], undefined, "a lock clears it");
-  } finally {
-    c.runtime.sendMessage = worker;
-    delete c.scripting;
-    matched = undefined;
-  }
+  session["suggest:1"] = { nonce: "p1", username: "quiet-otter" };
+  await lockNow();
+  assert.equal(session["suggest:1"], undefined);
 });
 
 test("save bar: after a sign-up's redirect to another host of the same site the bar still shows; never on another site", async () => {
@@ -441,7 +502,7 @@ test("Use a private username: a sign-up's username field gets one from the gener
   }
 });
 
-test("Use a strong password on a login that exists: the update waits for the submit, it never shows before the site took it", async () => {
+test("a generated password on a login that exists: the update waits for the submit, it never shows before the site took it", async () => {
   delete session["save:1"];
   delete session["ident:1"];
   session.session = { unlocked: true };
@@ -457,7 +518,7 @@ test("Use a strong password on a login that exists: the update waits for the sub
   try {
     session["inline:1"] = { frameId: 3, url: "https://evil.test/change", kind: "login", fieldId: 1, formId: 1, nonce: "w1", signup: true };
     tabMessages.length = 0;
-    const generating = handleFrame(parseFrameRequest({ type: "inlineGenerate", nonce: "w1" }), 1);
+    const generating = handleFrame(parseFrameRequest({ type: "inlineGenerate", nonce: "w1", value: "Gen-pw" }), 1);
     for (let i = 0; i < 200 && !matched; i++) await new Promise((r) => setTimeout(r, 5));
     matched!(saved);
     await generating;
@@ -480,7 +541,7 @@ test("Use a strong password on a login that exists: the update waits for the sub
   }
 });
 
-test("Use a strong password: a sign-up whose account box is still empty asks to add, even beside the site's saved logins", async () => {
+test("a generated password: a sign-up whose account box is still empty asks to add, even beside the site's saved logins", async () => {
   delete session["save:1"];
   delete session["ident:1"];
   session.session = { unlocked: true };
@@ -501,7 +562,7 @@ test("Use a strong password: a sign-up whose account box is still empty asks to 
     session["inline:1"] = { frameId: 3, url: "https://evil.test/signup", kind: "login", fieldId: 1, formId: 1, nonce, signup: true };
     tabMessages.length = 0;
     matched = undefined;
-    const generating = handleFrame(parseFrameRequest({ type: "inlineGenerate", nonce }), 1);
+    const generating = handleFrame(parseFrameRequest({ type: "inlineGenerate", nonce, value: "Gen-pw" }), 1);
     for (let i = 0; i < 200 && !matched; i++) await new Promise((r) => setTimeout(r, 5));
     matched!(saved);
     await generating;

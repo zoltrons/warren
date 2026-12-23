@@ -5,20 +5,21 @@ import type { FillResult } from "../autofill/types.ts";
 import { isProviderOwnHost, type SsoProvider } from "../autofill/sso-detect.ts";
 import { type FieldKind, type FrameRequest, type MenuData, type MenuItem, type PageRequest, type PasskeyCandidate, type VaultItem, type VaultList } from "../shared/messages.ts";
 import { emailAt, httpUrl } from "../shared/url.ts";
-import { type PasswordConstraints, ruleOptions } from "../shared/password-rules.ts";
+import type { PasswordConstraints } from "../shared/password-rules.ts";
 import { coreCall } from "./core.ts";
 import { analyzeFocus, customFieldsOf, fillActiveField, fillInFrames, pageDeadline } from "./engine.ts";
 import { lockEpoch, onLock, touchAutoLock } from "./lock.ts";
 import { pageLoadFill } from "./autofill.ts";
 import { finishFieldPicker } from "./picker.ts";
 import { conditionalCandidates, openConditional, rememberFill } from "./passkey.ts";
-import { applyOrgGenPolicy, getLocal, getSettings, getTabState, setTabState, updateSession } from "./store.ts";
+import { getLocal, getSettings, getTabState, setTabState, updateSession } from "./store.ts";
 import { generateAlias, readyAliasVendor } from "./alias.ts";
+import { generatorPanel } from "./inline-generator.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
 import { copyToClipboard } from "./clipboard.ts";
 import { ensureLoaded, isUnlocked, markUsed } from "./vault.ts";
 import { addGeneratorHistory } from "./seal.ts";
-import { type GeneratorPrefs, generatorPrefs, isBlocked, pageHost, readPrivate, ssoProviderFor, updatePrivate, withWordlist } from "./private.ts";
+import { generatorPrefs, isBlocked, pageHost, readPrivate, ssoProviderFor, updatePrivate } from "./private.ts";
 import { handleBarFrame, loginSubmitted, offerGeneratedSave, showBar } from "./save-bar.ts";
 import { cardSubmitted, identitySubmitted } from "./save-form.ts";
 
@@ -202,22 +203,10 @@ async function closeMenu(tabId: number, ctx: InlineContext, quiet = true): Promi
 }
 
 const offerCreate = (ctx: InlineContext, logins: number) => ctx.kind === "login" && ctx.autofillType !== "OneTimeCode" && (ctx.signup || !logins);
-const offerGenerate = (ctx: InlineContext) => ctx.kind === "login" && ctx.signup;
+/** The generator panel: on any password box, and on every field of a registration form. */
+const offerPanel = (ctx: InlineContext) =>
+  ctx.kind === "login" && (ctx.signup || ctx.autofillType === "CurrentPassword" || ctx.autofillType === "NewPassword");
 const offerAlias = async (ctx: InlineContext) => ctx.kind === "login" && ctx.signup && !!(await readyAliasVendor());
-
-/**
- * The user's own password or passphrase settings, unless the form limits what it accepts: then a password of the
- * user's length within those limits, from the site's character classes. A rule the generator cannot meet falls back
- * to the user's settings (the site may refuse it, but the user still gets a password).
- */
-async function generateFor(ctx: InlineContext, options: GeneratorPrefs["options"]): Promise<string> {
-  const base = await applyOrgGenPolicy(options, true);
-  const plain = async () => coreCall<string>({ op: "generate", options: await withWordlist(base) });
-  const ruled = ctx.password && ruleOptions(ctx.password, Number(base.length) || 14);
-  if (!ruled) return plain();
-  const merged = await applyOrgGenPolicy({ ...base, minLowercase: 1, minUppercase: 1, minNumber: 1, minSpecial: 1, ...ruled, type: "password" });
-  return coreCall<string>({ op: "generate", options: merged }).catch(plain);
-}
 
 const hasUsernamePrerequisites = (usernameType: string, email: string, domain: string): boolean => {
   if (usernameType === "word") return true;
@@ -265,7 +254,7 @@ async function onFocus(tabId: number, ctx: InlineContext): Promise<{ rows: numbe
   // Fetch all menu ingredients in parallel and cache for menu.html's immediate inlineList call.
   const data = await loadMenuIngredients(tabId, ctx);
   if (epoch === lockEpoch()) menuCache.set(tabId, { nonce: ctx.nonce, epoch, at: Date.now(), ...data });
-  const extras = [data.morePasskeys, offerCreate(ctx, data.items.length), offerGenerate(ctx), Boolean(data.naming), data.alias].filter(Boolean).length;
+  const extras = [data.morePasskeys, offerCreate(ctx, data.items.length), Boolean(data.naming), data.alias].filter(Boolean).length;
   const baseRows = data.items.length + data.passkeys.length + extras;
   // Count any banner notice only when the menu actually has rows to show (avoid opening an empty menu just for a hint).
   const notices = baseRows > 0 ? Number(Boolean(ctx.suspiciousAction)) + Number(Boolean(data.ssoHint)) : 0;
@@ -278,12 +267,6 @@ function freshSnapshot(tabId: number, ctx: InlineContext, epoch: number): MenuSn
   return snap && snap.nonce === ctx.nonce && snap.epoch === epoch && Date.now() - snap.at < MENU_CACHE_TTL_MS ? snap : undefined;
 }
 
-async function stashSuggestion(tabId: number, nonce: string, epoch: number, suggestion: { password?: string; username?: string }): Promise<void> {
-  if ((suggestion.password || suggestion.username) && epoch === lockEpoch()) {
-    await setTabState("suggest", tabId, { nonce, ...suggestion });
-  }
-}
-
 async function ssoHintFor(ctx: InlineContext): Promise<string | undefined> {
   if (ctx.kind !== "login") return undefined;
   return ssoProviderFor(await readPrivate().catch(() => undefined), ctx.url);
@@ -291,29 +274,25 @@ async function ssoHintFor(ctx: InlineContext): Promise<string | undefined> {
 
 async function handleInlineList(tabId: number, ctx: InlineContext, epoch: number): Promise<MenuData> {
   const data = freshSnapshot(tabId, ctx, epoch) ?? (await loadMenuIngredients(tabId, ctx));
-  const generate = offerGenerate(ctx);
   // Shown in the row, then filled by it: the user sees what the site gets, as in Chrome's dropdown.
-  const suggested = generate ? await generateFor(ctx, (await generatorPrefs()).options).catch(() => undefined) : undefined;
   const username = data.naming ? await coreCall<string>({ op: "generate", options: data.naming }).catch(() => undefined) : undefined;
-  await stashSuggestion(tabId, ctx.nonce, epoch, { ...(suggested ? { password: suggested } : {}), ...(username ? { username } : {}) });
+  if (username && epoch === lockEpoch()) await setTabState("suggest", tabId, { nonce: ctx.nonce, username });
   return {
     kind: ctx.kind, locked: false, items: data.items, otp: ctx.autofillType === "OneTimeCode",
-    create: offerCreate(ctx, data.items.length), alias: data.alias, generate,
+    create: offerCreate(ctx, data.items.length), alias: data.alias, signup: ctx.signup, generator: offerPanel(ctx),
     ...(data.passkeys.length ? { passkeys: data.passkeys } : {}),
     ...(data.morePasskeys ? { morePasskeys: true } : {}),
-    ...(suggested ? { suggested } : {}), ...(username ? { username } : {}),
+    ...(username ? { username } : {}),
     ...(ctx.suspiciousAction ? { suspiciousAction: ctx.suspiciousAction } : {}),
     ...(data.ssoHint ? { ssoHint: data.ssoHint } : {}),
   };
 }
 
-async function handleInlineGenerate(tabId: number, ctx: InlineContext, epoch: number): Promise<FillResult> {
-  if (!offerGenerate(ctx)) throw new Error("not a registration form");
+/** Fills the value the generator panel shows, also into a login form's password box. */
+async function handleInlineGenerate(tabId: number, ctx: InlineContext, epoch: number, password: string): Promise<FillResult> {
+  if (!offerPanel(ctx)) throw new Error("not a password field");
   await touchAutoLock();
-  // The password the menu showed, if it is this document's; a fresh one otherwise.
-  const shown = await getTabState("suggest", tabId);
   await setTabState("suggest", tabId, undefined);
-  const password = (shown?.nonce === ctx.nonce && shown.password) || (await generateFor(ctx, (await generatorPrefs()).options));
   // Kept like any generated value, so it is not lost if the page never submits.
   await addGeneratorHistory(password);
   await closeMenu(tabId, ctx);
@@ -416,6 +395,14 @@ async function handleInlineFill(tabId: number, ctx: InlineContext, id: string, e
   return res;
 }
 
+async function handlePanel(req: Extract<FrameRequest, { type: "inlineGenerator" | "inlineCopy" }>, ctx: InlineContext): Promise<unknown> {
+  if (!offerPanel(ctx)) throw new Error("not a password field");
+  await touchAutoLock();
+  if (req.type === "inlineGenerator") return generatorPanel(ctx.password, req.options ?? {}, req.save === true);
+  await addGeneratorHistory(req.value);
+  return copyToClipboard(req.value);
+}
+
 type MenuFrameRequest = Exclude<FrameRequest, { type: "barInfo" | "barAction" | "inlineOpen" }>;
 
 async function handleUnlockedMenu(req: MenuFrameRequest, tabId: number, ctx: InlineContext, epoch: number): Promise<unknown> {
@@ -441,7 +428,9 @@ async function handleUnlockedMenu(req: MenuFrameRequest, tabId: number, ctx: Inl
       await chrome.action.openPopup().catch(() => updateSession({ newLogin: undefined }));
       return null;
     }
-    case "inlineGenerate": return handleInlineGenerate(tabId, ctx, epoch);
+    case "inlineGenerate": return handleInlineGenerate(tabId, ctx, epoch, req.value);
+    case "inlineGenerator":
+    case "inlineCopy": return handlePanel(req, ctx);
     case "inlineUsername": return handleInlineUsername(tabId, ctx, epoch);
     case "inlineList": return handleInlineList(tabId, ctx, epoch);
     case "inlineAlias": return handleInlineAlias(tabId, ctx, epoch);
@@ -467,6 +456,6 @@ export async function handleFrame(req: FrameRequest, tabId: number): Promise<unk
     await chrome.action.openPopup().catch(() => undefined);
     return null;
   }
-  if (!(await isUnlocked())) return { kind: ctx.kind, locked: true, items: [], create: false, alias: false, generate: false } satisfies MenuData;
+  if (!(await isUnlocked())) return { kind: ctx.kind, locked: true, items: [], create: false, alias: false, signup: false, generator: false } satisfies MenuData;
   return handleUnlockedMenu(req, tabId, ctx, epoch);
 }

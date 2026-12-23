@@ -5,6 +5,7 @@ import {
   FORM_RULES, hasAutocomplete, hasWeakWord, isAvoided, isFillable, isLoneCode, isPassword, isRealPassword,
   normalizeText, RE, sharesBlock, TEXTLIKE, W, WEAK_USER,
 } from "./clues.ts";
+import { hasSignInButton, signupTexts } from "./form-buttons.ts";
 import { isStandaloneOtp, splitCodes } from "./otp.ts";
 
 export type { AutofillType };
@@ -70,30 +71,11 @@ function scopeFields(page: CollectedPageDetails, formId: number | undefined, blo
   });
 }
 
-function hasLoginButton(texts: readonly string[]): boolean {
-  return texts.some((raw) => {
-    const n = normalizeText(raw);
-    return RE.loginStep.test(n) && !RE.signupAttrs.test(n);
-  });
-}
-
-function signupTexts(page: CollectedPageDetails, formId: number | undefined, block: readonly number[]): string[] | undefined {
-  if (formId !== undefined) {
-    const form = page.forms.find((f) => f.formId === formId);
-    const parts = form ? [form.htmlId ?? "", form.htmlName ?? "", form.action ?? ""] : [];
-    const hasSubmit = page.buttons.some((b) => !b.isHidden && b.isSubmit === true && b.formId === formId);
-    const btns = page.buttons.filter((b) => !b.isHidden && b.formId === formId && (!hasSubmit || b.isSubmit === true)).map((b) => b.text ?? "");
-    if (hasSubmit || !hasLoginButton(btns)) parts.push(...btns);
-    return parts;
-  }
-  if (block.length === 0) return undefined;
-  const btns = page.buttons.filter((b) => !b.isHidden && b.formId === undefined && sharesBlock(b.blockPath, block)).map((b) => b.text ?? "");
-  return hasLoginButton(btns) ? [] : btns;
-}
-
 function isSignupIn(page: CollectedPageDetails, formId: number | undefined, block: readonly number[]): boolean {
   const passwords = scopeFields(page, formId, block).filter(isRealPassword);
   if (passwords.length === 0 || passwords.some((p) => hasAutocomplete(p, "current-password"))) return false;
+  // Login forms carry `new-password` to keep browsers out, a hidden second box or a "Sign up" button: their button outranks those.
+  if (passwords.filter((p) => !p.isHidden).length < 2 && hasSignInButton(page, formId, block)) return false;
   if (passwords.length > 1 || passwords.some((p) => hasAutocomplete(p, "new-password"))) return true;
   const parts = signupTexts(page, formId, block);
   return parts !== undefined && RE.signupAttrs.test(normalizeText(parts.join(" ")));

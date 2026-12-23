@@ -874,12 +874,6 @@
   "createAccount": {
     "message": "Create account"
   },
-  "inlineGenerate": {
-    "message": "Use a strong password"
-  },
-  "inlineGenerateSub": {
-    "message": "Fills new and confirm password"
-  },
   "inlineMenuOpened": {
     "message": "Warren suggestions available. Press Down arrow to choose one."
   },
@@ -3429,5 +3423,20 @@
   },
   "plainLetters": {
     "message": "Avoid letters outside a–z"
+  },
+  "copy": {
+    "message": "Copy"
+  },
+  "digits": {
+    "message": "Numbers"
+  },
+  "symbols": {
+    "message": "Symbols"
+  },
+  "useAsDefault": {
+    "message": "Use as default"
+  },
+  "saveNewLogin": {
+    "message": "Add a login"
   }
 }

@@ -54,6 +54,10 @@ export const RE = {
   signupAttrs: /sign.?up|regist|create.?(an.?|your.?)?account|new.?account|join|kay[iı]t|kaydol|üye ol|hesap olu[sş]tur|s'inscrire|cr[eé]er.?un.?compte|crear.?cuenta|cadastrar|зарегистр|注册|新規登録/,
   newsletter: /newsletter|subscribe|bülten|abonn|suscrib|iscriviti|nieuwsbrief|рассылк/,
   loginStep: /log.?in|log.?on|sign.?in|continue|next|giri[sş]|devam|ileri|anmeld|einlogg|weiter|connexion|suivant|iniciar|siguiente|entrar|войти|далее|se.?connecter|accedi|avanti|continua|pr[oó]ximo|zaloguj|dalej|inloggen|volgende|doorgaan|登录|ログイン/,
+  // A button that only signs in: unlike loginStep, no "Continue" or "Next", which sign-ups use too.
+  loginOnly: /log.?in|log.?on|sign.?in|giri[sş]|oturum a[cç]|anmelden|einlogg|se.?connecter|connexion|iniciar|entrar|войти|accedi|zaloguj|inloggen|登录|ログイン/,
+  resetText: /reset|change|update|new.?pass|set.?(a.?|your.?)?pass|s[iı]f[iı]rla|de[gğ]i[sş]tir|zur[uü]cksetz|[aä]ndern|r[eé]initialis|restablec|cambiar/,
+  federated: /google|apple|facebook|microsoft|github|linkedin|twitter|\bsso\b|passkey/,
   changeEmail: /change.?e-?mail|new.?e-?mail|update.?e-?mail/,
   sshKey: /ssh.?key|public.?key/,
   // Fields only a bank account, a driver's license, a passport or an SSH key fills: the inline menu offers those there.

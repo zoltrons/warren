@@ -1471,6 +1471,17 @@ body.frame .row .title { font-weight: 400; overflow: hidden; text-overflow: elli
 body.frame .row:focus-visible, body.frame .row[aria-selected="true"] { box-shadow: none; background: var(--selected); }
 body.frame .note { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 12px; text-align: start; color: var(--error); font-size: var(--fs-body-medium); }
 body.frame .note.info { color: var(--on-surface-variant); }
+/* The generator panel in the menu's place (menu-generator.ts). Its height goes to content.ts; a short viewport scrolls it. */
+.panel-scroll { height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+.gen-panel { flex: none; outline: 0; padding: 8px 12px 4px; }
+.gen-panel .panel-top { display: flex; align-items: center; justify-content: space-between; }
+.gen-panel .panel-value { margin: 10px 0 8px; padding: 10px 12px; border: 1px solid var(--outline-variant); border-radius: var(--corner-small); font-size: var(--fs-body-large); text-align: start; }
+body.frame .gen-panel .row { min-height: 45px; padding: 4px 0; border-radius: 0; cursor: default; }
+body.frame .gen-panel .row + .row, body.frame .gen-panel .panel-rows > .row, body.frame .gen-panel .panel-rows + .row { border-top: 1px solid var(--outline-variant); }
+body.frame .gen-panel .row .title { color: var(--on-surface-variant); }
+.gen-panel .stepper { margin-inline-end: 0; }
+.gen-panel .stepper input.value-badge { width: 52px; }
+.gen-panel .panel-foot { display: flex; justify-content: flex-end; }
 body.frame .row > svg.i { width: 1.25rem; height: 1.25rem; margin-inline: 4px; }
 .bar { display: flex; flex-direction: column; gap: 12px; padding: 12px; } /* + the frame's 4 px: Chrome's 16 px bubble inset; the frame grows to its content (bar.ts) */
 .bar .top { position: static; align-items: flex-start; gap: 12px; min-height: 0; margin: 0; padding: 0; background: transparent; }

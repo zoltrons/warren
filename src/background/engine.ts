@@ -74,8 +74,8 @@ function wordRules(details: CollectedPageDetails, fields: readonly PageField[], 
 }
 
 /**
- * What the password fields of the focused field's form (or formless block) accept: what "Use a strong password"
- * generates for. Limits come from every password box of a form that asks for a new one: a sign-up's first box often
+ * What the password fields of the focused field's form (or formless block) accept: what the inline
+ * generator panel generates for. Limits come from every password box of a form that asks for a new one: a sign-up's first box often
  * reads as the current password (no "new" in its name) and holds the only minlength/maxlength. Not from a one-time
  * code or PIN box drawn as a password field, which would cap the length.
  */

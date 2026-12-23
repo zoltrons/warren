@@ -172,7 +172,7 @@ await step("new item: the form starts on the active tab's site, other types star
   await page.getByRole("button", { name: "Cancel" }).click();
 });
 
-await step("inline menu: a site without a login offers Create account, which opens the form for that site", async () => {
+await step("inline menu: a site without a login offers to add one, which opens the form for that site", async () => {
   const other = await ctx.newPage();
   await other.goto("http://127.0.0.1:8099/login");
   await other.bringToFront();
@@ -195,8 +195,8 @@ await step("inline menu: a site without a login offers Create account, which ope
   });
   const result = () => sw.evaluate(() => (globalThis as any).popupProbe.result);
   try {
-    await menu.getByRole("option", { name: "Create account" }).click();
-    await poll("Create account opening the popup", async () => Boolean(await result()));
+    await menu.getByRole("option", { name: "Add a login" }).click();
+    await poll("Add a login opening the popup", async () => Boolean(await result()));
     assert.equal(await result(), "opened");
     await poll("popup consuming the request", () => sw.evaluate(async () => (await chrome.storage.session.get("session")).session.newLogin === undefined));
   } finally {
@@ -247,6 +247,7 @@ await step("inline menu: a site with a login only offers Create account on a reg
   const menu = await frameOf(loginPage, "menu.html");
   await menu.getByRole("option", { name: /, Local app$/ }).waitFor();
   assert.equal(await menu.getByRole("option", { name: "Create account" }).count(), 0);
+  await menu.getByRole("button", { name: "Add a login" }).waitFor(); // the footer's plus, whatever the list holds
   await loginPage.goto(`${SITE}/register`);
   await loginPage.click("#u");
   await (await frameOf(loginPage, "menu.html")).getByRole("option", { name: "Create account" }).waitFor();
@@ -683,16 +684,16 @@ await step("save bar: a submitted new login is offered and saved", async () => {
   assert.deepEqual([c?.login.password, c?.login.uris[0].uri], ["bar-pass", SITE]);
 });
 
-await step("Use a strong password: the menu shows it, the save bar asks at once, and the e-mail is the username", async () => {
+await step("inline generator on a sign-up: the save bar asks at once, and the e-mail is the username", async () => {
   await loginPage.goto(`${SITE}/signup-spa`);
   await loginPage.fill("#name", "Gen Person");
   await loginPage.fill("#em", "gen-user@signup.test");
   await loginPage.click("#p");
   const menu = await frameOf(loginPage, "menu.html");
-  const row = menu.getByRole("option", { name: "Use a strong password" });
-  const shown = (await row.locator(".sub").textContent()) ?? "";
-  assert.ok(shown.length >= 12, `the row shows the password (${shown})`);
-  await row.click();
+  await menu.getByRole("button", { name: "Generator" }).click();
+  await poll("the panel's password", async () => ((await menu.locator("output").textContent()) ?? "").length >= 12);
+  const shown = (await menu.locator("output").textContent()) ?? "";
+  await menu.getByRole("button", { name: "Fill" }).click();
   await loginPage.waitForFunction(() => (document.getElementById("p") as HTMLInputElement).value !== "");
   assert.deepEqual([await loginPage.inputValue("#p"), await loginPage.inputValue("#rep")], [shown, shown], "the shown password, in both boxes");
   // No submit at all ("Get started" is a div): the bar is already there.
@@ -711,6 +712,33 @@ await step("Use a strong password: the menu shows it, the save bar asks at once,
   s.done();
   if (page.isClosed()) await reopenPopup();
   await page.evaluate(() => chrome.runtime.sendMessage({ type: "sync", force: true }));
+});
+
+await step("inline menu: a login form with a sign-up's marks is a login; its generator panel fills the one it shows", async () => {
+  await loginPage.goto(`${SITE}/login-fresh`);
+  await loginPage.click("#p");
+  const menu = await frameOf(loginPage, "menu.html");
+  await menu.getByRole("button", { name: "Generator" }).waitFor();
+  assert.equal(await menu.getByRole("option", { name: "Create account" }).count(), 0);
+  await menu.getByRole("button", { name: "Generator" }).click();
+  const value = menu.locator("output");
+  await menu.getByRole("spinbutton", { name: "Length" }).fill("33");
+  await menu.getByRole("spinbutton", { name: "Length" }).press("Tab");
+  await poll("a password of the new length", async () => ((await value.textContent()) ?? "").length === 33);
+  await menu.getByRole("switch", { name: "Symbols" }).uncheck({ force: true });
+  await poll("a password without symbols", async () => /^[A-Za-z0-9]{33}$/.test((await value.textContent()) ?? ""));
+  // The frame grew with the panel: nothing of it is cut off.
+  assert.ok(await menu.locator(".panel-scroll").evaluate((el) => el.scrollHeight <= el.clientHeight + 1), "the panel fits its frame");
+  const shown = await value.textContent();
+  await menu.getByRole("button", { name: "Copy" }).click();
+  await menu.getByRole("button", { name: "Copied" }).waitFor();
+  await menu.getByRole("button", { name: "Fill" }).click();
+  await loginPage.waitForFunction(() => (document.getElementById("p") as HTMLInputElement).value !== "");
+  assert.deepEqual([await loginPage.inputValue("#u"), await loginPage.inputValue("#p")], ["", shown]);
+  const bar = await frameOf(loginPage, "bar.html");
+  await bar.getByText("Save the generated password in Warren?").waitFor();
+  await bar.getByRole("button", { name: "Close" }).click();
+  await loginPage.waitForFunction(() => !document.querySelector("warren-bar"));
 });
 
 await step("save bar: a changed password is offered as an update and keeps history", async () => {
