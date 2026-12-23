@@ -118,6 +118,13 @@ await step("Send: email recipients round-trip and a concurrent change stops the 
     }
     await route.fulfill({ json: stored });
   });
+  // A push for an earlier change can sync at any moment: without the mocked Send in the answer, Warren rightly drops it.
+  const syncs = (url: URL) => url.href.startsWith(BASE + "/api/sync");
+  await ctx.route(syncs, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: stored.id ? { ...json, sends: [...json.sends, stored] } : json });
+  });
   try {
     await page.getByRole("button", { name: "New Send" }).click();
     await fill("Name", "Email codes");
@@ -155,6 +162,7 @@ await step("Send: email recipients round-trip and a concurrent change stops the 
     assert.equal(writes, 2);
   } finally {
     for (const url of endpoints) await ctx.unroute(url);
+    await ctx.unroute(syncs);
     await open();
     await expectUnlocked();
     await openSendTab();
