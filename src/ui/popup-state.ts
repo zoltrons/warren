@@ -1,7 +1,7 @@
 // Shared popup/settings UI state, request bus, biometric/passkey auth helpers, and form primitives.
 import type { ExportFormat, LoginRequest, Request, Response, State } from "../shared/messages.ts";
 import { createBiometricCredential, getBiometricPrf } from "./biometric.ts";
-import { type Child, errMsg, h, inputVal, isDoubleClick, newSession, plural, type Props, send, sessionNow, t } from "./dom.ts";
+import { type Child, errMsg, h, inputVal, isDoubleClick, labelled, newSession, plural, type Props, send, sessionNow, t } from "./dom.ts";
 import { closeEmergency } from "./emergency.ts";
 import { icon } from "./icons.ts";
 import { passkeyAssertion } from "./login-passkey.ts";
@@ -198,9 +198,7 @@ export async function unlockBiometric(bio: { credentialId: string; prfSalt: stri
 // ---------- form primitives ----------
 
 export function field(opts: { label: string; input: HTMLInputElement | HTMLSelectElement; trailing?: Child; extraClass?: string }) {
-  const id = `f-${opts.label.replace(/\W+/g, "-").toLowerCase()}`;
-  opts.input.id = id;
-  return h("div", { class: `field ${opts.extraClass ?? ""}` }, h("label", { for: id }, h("span", {}, opts.label), opts.input), opts.trailing);
+  return labelled(`f-${opts.label.replace(/\W+/g, "-").toLowerCase()}`, opts.label, opts.input, opts.trailing, opts.extraClass);
 }
 
 export function bound(key: "server" | "email" | "password" | "code" | "pin" | "addBlocked" | "addNeverSave", props: Props) {

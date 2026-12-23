@@ -3,7 +3,7 @@ import { cardBrand, luhnValid, storableBrand } from "../shared/card.ts";
 import { LINKED, linkedKey } from "../shared/linked-fields.ts";
 import { hasMarkup } from "../shared/markdown.ts";
 import type { VaultList } from "../shared/messages.ts";
-import { checkedOf, type Child, chipRow, enter, fieldError, firstFile, h, inputVal, leave, type Props, rowOf, send, switchOf, t, UI_LOCALE, uiPref, withChevron, withReveal } from "./dom.ts";
+import { checkedOf, type Child, chipRow, enter, fieldError, firstFile, h, inputVal, labelled, leave, type Props, rowOf, send, switchOf, t, UI_LOCALE, uiPref, withChevron, withReveal } from "./dom.ts";
 import { afterConflict } from "./edit-conflict.ts";
 import { type GeneratorPick, startGeneratorPick } from "./generator.ts";
 import { icon } from "./icons.ts";
@@ -29,19 +29,13 @@ import { collectionPicker, writableOrgs } from "./vault-tools.ts";
 
 export { newItem, type Prefill, returnFromPicker, sitePrefill, startEdit, stashEdits, uriMatchLabel } from "./vault-edit-parts.ts";
 
-function editField(id: string, title: string, control: HTMLElement, trailing?: Child): HTMLElement {
-  // A select is wrapped for its chevron: the label must point at the select itself.
-  (control.querySelector("select") ?? control).id = id;
-  return h("div", { class: "field" }, h("label", { for: id }, h("span", {}, title), control), trailing);
-}
-
 function editText(get: () => string, set: (v: string) => void, props: Props & { area?: boolean } = {}): HTMLInputElement | HTMLTextAreaElement {
   const { area, ...rest } = props;
   return h(area ? "textarea" : "input", { ...rest, value: get(), oninput: (e: Event) => set(inputVal(e)) });
 }
 
 function editSelect(get: () => string, set: (v: string) => void, options: [string, string][], id?: string): HTMLElement {
-  return withChevron(h("select", { id, onchange: (e: Event) => set(inputVal(e)) }, ...options.map(([v, l]) => h("option", { value: v, selected: v === get() }, l))));
+  return withChevron(h("select", { id, onchange: (e: Event) => set(inputVal(e)) }, ...options.map(([v, l]) => h("option", { value: v, selected: v === get(), "data-none": l === "—" ? "1" : undefined }, l))));
 }
 
 const openGenerator = (ctx: Ctx, field: GeneratorPick["field"]) => {
@@ -119,7 +113,7 @@ function secretSpecField(ctx: Ctx, d: EditDraft, f: Spec, opts: { id: string; ca
   const control = f.area
     ? editText(get, set, { area: true, autocomplete: "off", spellcheck: false, class: reveal ? "mono" : "mono masked" })
     : editText(get, set, { type: reveal ? "text" : "password", autocomplete: "new-password", spellcheck: false, class: "mono", onchange: opts.onchange, inputMode: opts.cardNumber ? "numeric" : undefined });
-  const block = editField(opts.id, label(f.key), control, secretTrailing(ctx, d, f, opts.id, reveal));
+  const block = labelled(opts.id, label(f.key), control, secretTrailing(ctx, d, f, opts.id, reveal));
   return d.type === 1 && f.key === "password" ? h("div", { class: "field-block" }, block, strengthMeter(control, get(), () => [d.name, d.data.username ?? ""])) : opts.wrap(block);
 }
 
@@ -127,7 +121,7 @@ function specField(ctx: Ctx, d: EditDraft, f: Spec): HTMLElement {
   const get = () => d.data[f.key] ?? "";
   const set = (v: string) => (d.data[f.key] = v);
   const id = `edit-${f.key}`;
-  if (f.options) return editField(id, label(f.key), editSelect(get, set, [["", "—"], ...f.options.map((o): [string, string] => [o, o])]));
+  if (f.options) return labelled(id, label(f.key), editSelect(get, set, [["", "—"], ...f.options.map((o): [string, string] => [o, o])]));
   // Card number: fill in the brand once the number is entered, and warn (never block) on a typo.
   const cardNumber = d.type === 3 && f.key === "number";
   const cardWarn = () => !!get() && !luhnValid(get());
@@ -143,7 +137,7 @@ function specField(ctx: Ctx, d: EditDraft, f: Spec): HTMLElement {
   const wrap = (block: HTMLElement) => (below.length ? h("div", { class: "field-block" }, block, ...below) : block);
   if (f.secret) return secretSpecField(ctx, d, f, { id, cardNumber, onchange, wrap });
   const gen = d.type === 1 && f.key === "username" ? h("span", { class: "trailing" }, iconButton("generator", t("generateUsername"), () => openGenerator(ctx, "username"))) : undefined;
-  return wrap(editField(id, label(f.key), editText(get, set, { autocomplete: "off", spellcheck: false, area: f.area }), gen));
+  return wrap(labelled(id, label(f.key), editText(get, set, { autocomplete: "off", spellcheck: false, area: f.area }), gen));
 }
 
 function fieldHintText(d: EditDraft, f: EditDraft["fields"][number]): string {
@@ -266,7 +260,7 @@ function ownerSection(ctx: Ctx, d: EditDraft, isNew: boolean): Child[] {
   const orgId = str(d.base.organizationId);
   return [
     writableOrgs().length
-      ? editField(
+      ? labelled(
           "edit-owner",
           t("owner"),
           editSelect(() => orgId, (v) => ((d.base.organizationId = v || null), (d.collectionIds = []), ctx.rerender()), [["", t("ownerMe")], ...writableOrgs().map((o): [string, string] => [o.id, o.name])]),
@@ -290,7 +284,7 @@ function typeSelect(ctx: Ctx, d: EditDraft): HTMLElement {
 function autoPageLoadField(d: EditDraft): Child {
   if (d.type !== 1 || !settingsOf()?.autofillOnPageLoad) return null;
   const def = settingsOf()?.autofillOnPageLoadDefault === false ? t("off") : t("on");
-  return editField(
+  return labelled(
     "edit-auto-pageload",
     t("autofillOnPageLoad"),
     editSelect(() => (d.autofillOnPageLoad === null ? "" : String(d.autofillOnPageLoad)), (v) => (d.autofillOnPageLoad = v === "" ? null : v === "true"), [
@@ -325,7 +319,7 @@ function notesEditorNodes(ctx: Ctx, d: EditDraft): Child[] {
     toggleBtn.hidden = !hasMarkup(v);
     renderPreview();
   };
-  return [editField("edit-notes", t("notes"), editText(() => d.notes, onNotes, { area: true, rows: 3 })), toggleBtn, previewWrap];
+  return [labelled("edit-notes", t("notes"), editText(() => d.notes, onNotes, { area: true, rows: 3 })), toggleBtn, previewWrap];
 }
 
 export function editView(ctx: Ctx, isNew: boolean): HTMLElement {
@@ -344,7 +338,7 @@ export function editView(ctx: Ctx, isNew: boolean): HTMLElement {
     "form",
     { class: "page editor", onsubmit: (e: Event) => (e.preventDefault(), void saveEdit(ctx, d, isNew)) },
     topBar(iconButton("back", t("cancel"), back), h("h1", {}, t(isNew ? "newItem" : "editItem")), isNew ? typeSelect(ctx, d) : null),
-    editField("edit-name", t("name"), editText(() => d.name, (v) => (d.name = v), { required: true, "data-autofocus": "1" })),
+    labelled("edit-name", t("name"), editText(() => d.name, (v) => (d.name = v), { required: true, "data-autofocus": "1" })),
     // The worker keeps a hidden password and puts it back on save: there is nothing here to edit.
     ...visibleSpecs.map((f) => specField(ctx, d, f)),
     ...(d.type === 1 ? uriEditor(ctx, d) : []),
@@ -360,7 +354,7 @@ export function editView(ctx: Ctx, isNew: boolean): HTMLElement {
     ),
     ...notesEditorNodes(ctx, d),
     ...ownerSection(ctx, d, isNew),
-    editField("edit-folder", t("folder"), editSelect(() => d.folderId, (v) => (d.folderId = v), [["", t("noFolder")], ...(st.list?.folders ?? []).map((f): [string, string] => [f.id, f.name])])),
+    labelled("edit-folder", t("folder"), editSelect(() => d.folderId, (v) => (d.folderId = v), [["", t("noFolder")], ...(st.list?.folders ?? []).map((f): [string, string] => [f.id, f.name])])),
     h("label", { class: "row check-card" }, h("div", { class: "body" }, h("span", { class: "title" }, t("favorite"))), switchOf(fav)),
     h("label", { class: "row check-card" }, h("div", { class: "body" }, h("span", { class: "title" }, t("repromptToggle")), h("span", { class: "sub wrap" }, t("repromptToggleHint"))), switchOf(h("input", { type: "checkbox", checked: d.reprompt, onchange: (e: Event) => (d.reprompt = checkedOf(e)) }))),
     st.busy ? progress() : null,

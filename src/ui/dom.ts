@@ -303,6 +303,16 @@ if (typeof addEventListener === "function") {
 /** The click being handled is the second of a double-click, or a held Enter: no answer to a "Click again to delete". */
 export const isDoubleClick = (): boolean => doubled;
 
+/**
+ * A boxed field: its label inside it, on the value's line while there is none and above it once there is (popup.css).
+ * The blank placeholder is how CSS knows the box is empty; one with a real example keeps its label up.
+ */
+export function labelled(id: string, label: string, control: HTMLElement, trailing?: Child, cls = ""): HTMLElement {
+  (control.querySelector("select") ?? control).id = id; // a select is wrapped for its chevron: the label points at the select itself
+  if (control instanceof HTMLInputElement && !control.placeholder) control.placeholder = " ";
+  return h("div", { class: `field ${cls}` }, h("label", { for: id }, h("span", {}, label), control), trailing);
+}
+
 /** A password input's show/hide toggle: flips `type` in place so focus and caret stay put. */
 export function revealToggle(input: HTMLInputElement): HTMLButtonElement {
   // Never let browser spellcheck or autocapitalize inspect or transmit revealed secrets.

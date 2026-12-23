@@ -2,7 +2,7 @@
 import { MAX_QR_BYTES } from "../shared/qr.ts";
 import { MAX_UPLOAD_BYTES } from "../shared/constants.ts";
 import type { VaultItem, VaultList } from "../shared/messages.ts";
-import { type Child, fileBase64, h, isDoubleClick, plural, revealToggle, send, t, when } from "./dom.ts";
+import { type Child, fileBase64, h, isDoubleClick, labelled, plural, revealToggle, send, t, when } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
 import { qrSvg } from "./qr.ts";
 import {
@@ -62,7 +62,7 @@ export function repromptView(ctx: Ctx, id: string): HTMLElement {
       ),
     ),
     h("div", { class: "brand" }, h("div", { class: "logo" }, icon("lock")), h("h1", {}, t("repromptTitle")), h("p", {}, t("repromptHint"))),
-    h("div", { class: "field" }, h("label", { for: "reprompt-password" }, h("span", {}, t("masterPassword")), input), revealToggle(input)),
+    labelled("reprompt-password", t("masterPassword"), input, revealToggle(input)),
     errorBox(),
     st.busy ? progress() : null,
     h("div", { class: "actions" }, h("button", { type: "submit", class: "btn filled wide", disabled: st.busy }, t("repromptConfirm"))),

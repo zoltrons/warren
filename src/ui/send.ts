@@ -3,7 +3,7 @@ import { MAX_UPLOAD_BYTES } from "../shared/constants.ts";
 import type { Response, SendItem } from "../shared/messages.ts";
 import { ci } from "../shared/validate.ts";
 import { allowedRecipients, recipients, type SendControls, type SendList, validRecipients } from "../shared/send-access.ts";
-import { checkedOf, type Child, day, fieldError, fileBase64, firstFile, h, inputVal, isDoubleClick, plural, type Props, revealToggle, send, sessionNow, switchOf, t, withChevron } from "./dom.ts";
+import { checkedOf, type Child, day, fieldError, fileBase64, firstFile, h, inputVal, isDoubleClick, labelled, plural, type Props, revealToggle, send, sessionNow, switchOf, t, withChevron } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
 import { twoTap } from "./vault-item-parts.ts";
 import { copy, type Ctx, iconButton, progress, retryButton, st, str, toast } from "./vault-shared.ts";
@@ -308,13 +308,8 @@ async function create(ctx: Ctx, d: Draft) {
   ctx.rerender();
 }
 
-function sendField(id: string, label: string, control: HTMLElement, trailing?: Child): HTMLElement {
-  (control.querySelector("select") ?? control).id = id;
-  return h("div", { class: "field" }, h("label", { for: id }, h("span", {}, label), control), trailing);
-}
-
 function sendContentField(ctx: Ctx, d: Draft, isNew: boolean): Child {
-  if (d.kind === "text") return sendField("send-text", t("sendText"), h("textarea", { rows: 4, value: d.text, oninput: (e: Event) => (d.text = inputVal(e)) }));
+  if (d.kind === "text") return labelled("send-text", t("sendText"), h("textarea", { rows: 4, value: d.text, oninput: (e: Event) => (d.text = inputVal(e)) }));
   if (!isNew) return null;
   // The app's own row instead of the browser's "Choose File / no file selected"; it names the chosen file.
   return h(
@@ -352,7 +347,7 @@ function recipientFields(ctx: Ctx, d: Draft): Child[] {
     if (d.previousEmails !== undefined) fields.push(h("p", { class: "caption" }, t("sendReplaceEmail")));
     return fields;
   }
-  fields.push(sendField("send-emails", t("sendRecipients"), h("input", { type: "email", multiple: true, required: true, value: d.emails, oninput: (e: Event) => (d.emails = inputVal(e)) })));
+  fields.push(labelled("send-emails", t("sendRecipients"), h("input", { type: "email", multiple: true, required: true, value: d.emails, oninput: (e: Event) => (d.emails = inputVal(e)) })));
   fields.push(h("p", { class: "caption" }, t(d.originalHasPassword ? "sendReplacePassword" : "sendRecipientHint")));
   for (const list of sd.controls?.domains ?? []) fields.push(h("p", { class: "caption" }, t("sendAllowedDomains", list.join(", "))));
   return fields;
@@ -380,17 +375,17 @@ function createView(ctx: Ctx, d: Draft): HTMLElement {
     { class: "page", onsubmit: (e: Event) => (e.preventDefault(), void create(ctx, d)) },
     h("div", { class: "top" }, iconButton("back", t("cancel"), back), h("h1", {}, t(isNew ? "newSend" : "editSend"))),
     isNew ? h("div", { class: "chips segmented", role: "group", "aria-label": t("sendType") }, kindChip("text", t("sendText"), "note"), kindChip("file", t("sendFile"), "attach")) : null,
-    sendField("send-name", t("name"), input("name", { required: true, "data-autofocus": "1" })),
+    labelled("send-name", t("name"), input("name", { required: true, "data-autofocus": "1" })),
     sendContentField(ctx, d, isNew),
     d.kind === "text" ? toggleRow("eyeOff", t("hideText"), d.hidden, (on) => (d.hidden = on)) : null,
-    sendField(
+    labelled(
       "send-days",
       t("deleteAfter"),
       withChevron(h("select", { onchange: (e: Event) => (d.days = Number(inputVal(e))) }, ...dayChoices.map((n) => h("option", { value: String(n), selected: n === d.days }, dayLabel(n))))),
     ),
     ...recipientFields(ctx, d),
-    !d.specific && sendField("send-password", t(pw.label), pwInput, revealToggle(pwInput)),
-    sendField("send-max", t("maxAccessOptional"), input("maxAccess", { type: "number", min: 1, inputMode: "numeric" })),
+    !d.specific && labelled("send-password", t(pw.label), pwInput, revealToggle(pwInput)),
+    labelled("send-max", t("maxAccessOptional"), input("maxAccess", { type: "number", min: 1, inputMode: "numeric" })),
     removePasswordRow(ctx, d),
     toggleRow("eyeOff", t("hideEmail"), d.hideEmail, (on) => (d.hideEmail = on)),
     !isNew && toggleRow("disable", t("disableSend"), d.disabled, (on) => (d.disabled = on)),

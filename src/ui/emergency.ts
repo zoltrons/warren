@@ -2,7 +2,7 @@
 // with a read-only view of a grantor's vault and a takeover. The worker does every key operation (background/emergency.ts).
 import type { VaultItem } from "../shared/messages.ts";
 import type { Grant } from "../transport/emergency.ts";
-import { type Child, day, errMsg, h, inputVal, isDoubleClick, plural, revealToggle, send, t, withChevron, wordsStartWith } from "./dom.ts";
+import { type Child, day, errMsg, h, inputVal, isDoubleClick, labelled, plural, revealToggle, send, t, withChevron, wordsStartWith } from "./dom.ts";
 import { itemRows } from "./emergency-item.ts";
 import { icon } from "./icons.ts";
 import { type Ctx, iconButton, type Json, progress, section, spacer, str, topBar } from "./vault-shared.ts";
@@ -156,12 +156,6 @@ function grantedRow(ctx: Ctx, s: State, g: Grant): HTMLElement {
     h("div", { class: "body" }, h("span", { class: "title ellipsis" }, g.email || g.name || "--"), h("span", { class: "sub wrap" }, `${kindLabel(g.type)} · ${statusLabel(g)}${waiting}`)),
     actions.length ? h("span", { class: "trailing" }, ...actions) : null,
   );
-}
-
-/** A boxed field with its label in it, as in the editor. */
-function labelled(id: string, label: string, control: HTMLElement, trailing?: Child): HTMLElement {
-  (control.querySelector("select") ?? control).id = id;
-  return h("div", { class: "field" }, h("label", { for: id }, h("span", {}, label), control), trailing);
 }
 
 function inviteForm(ctx: Ctx, s: State): HTMLElement {

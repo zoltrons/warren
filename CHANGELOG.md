@@ -39,6 +39,9 @@ All notable changes to Warren. Versions match the `v*` release tags.
   you scroll, rounded cards lie on it, dividers thin out at their ends, and icons and buttons have some depth. The
   one-time code is the largest thing in its row. The lock screen, the generated password and the search box got the
   same care.
+- Input fields are redrawn: soft raised boxes with a clear lower edge, the label resting inside until you type, and a
+  halo on the one in use. Inside a card they are wells, menus look like small buttons, and Text / File style choices
+  are a pill in a track.
 
 ### Fixed
 
