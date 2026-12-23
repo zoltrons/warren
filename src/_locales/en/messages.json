@@ -2946,6 +2946,15 @@
   "emNewPassword": {
     "message": "New master password"
   },
+  "emRepeatPassword": {
+    "message": "Repeat the new password"
+  },
+  "emPasswordRule": {
+    "message": "At least 12 characters. A typo here locks the account, so type it twice."
+  },
+  "errPasswordsDiffer": {
+    "message": "The two passwords are not the same"
+  },
   "emTakeoverDone": {
     "message": "Done. Log in as $P1$ with the new master password.",
     "placeholders": {

@@ -483,7 +483,7 @@ button.heads-main { cursor: pointer; }
 .icon-btn.on { color: var(--primary); }
 .icon-btn.fav { color: var(--favorite); }
 .icon-btn.done { color: var(--success); }
-.icon-btn.danger, .btn.text.danger { color: var(--error); }
+.icon-btn.danger, .btn.danger:is(.text, .neutral) { color: var(--error); }
 .icon-btn.delete { color: var(--on-surface-variant); }
 .icon-btn.delete:hover { color: var(--error); }
 .icon-btn.sm { width: 2rem; height: 2rem; }
@@ -1374,6 +1374,8 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .generated-meta .icon-btn { width: 24px; height: 24px; margin: -4px 0; }
 .bits-info { text-align: start; margin-top: 8px; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
+/* A form of boxed fields inside a card (an emergency invitation). */
+.group > form.stack { padding: 12px; }
 .row.stack { align-items: stretch; gap: 8px; }
 .row.stack > input:is([type], :not([type])) { flex: none; height: 36px; padding: 0 12px; border-radius: var(--corner-small); background: transparent; border-color: var(--outline); }
 .row.stack > input:is([type], :not([type])):focus { outline: 0; border-color: var(--focus-ring); box-shadow: inset 0 0 0 1px var(--focus-ring); }

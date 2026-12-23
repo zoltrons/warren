@@ -446,6 +446,10 @@ await step("emergency access: as grantee, Warren views a grantor's vault and tak
   await page.getByRole("button", { name: "Back" }).click();
   await page.getByRole("button", { name: "Take over" }).click();
   await page.getByLabel("New master password").fill("a brand new master password");
+  await page.getByLabel("Repeat the new password").fill("a brand new master passwort"); // a typo does not go through
+  await page.getByRole("button", { name: "Take over" }).click();
+  assert.equal(await page.getByText("Log in as").count(), 0);
+  await page.getByLabel("Repeat the new password").fill("a brand new master password");
   await page.getByRole("button", { name: "Take over" }).click();
   await page.getByText("Log in as").waitFor();
   // The grantor's account now opens with the new password, and its item with it.

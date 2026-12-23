@@ -2,15 +2,12 @@
 // with a read-only view of a grantor's vault and a takeover. The worker does every key operation (background/emergency.ts).
 import type { VaultItem } from "../shared/messages.ts";
 import type { Grant } from "../transport/emergency.ts";
-import { type Child, day, errMsg, h, inputVal, isRecord, plural, revealToggle, send, t, withChevron, wordsStartWith } from "./dom.ts";
+import { type Child, day, errMsg, h, inputVal, isDoubleClick, plural, revealToggle, send, t, withChevron, wordsStartWith } from "./dom.ts";
+import { itemRows } from "./emergency-item.ts";
 import { icon } from "./icons.ts";
-import { SCHEMA } from "./vault-schema.ts";
-import { colorize, copyButton, copyOnClick, type Ctx, iconButton, progress, section, spacer, str, topBar, webUrl } from "./vault-shared.ts";
+import { type Ctx, iconButton, type Json, progress, section, spacer, str, topBar } from "./vault-shared.ts";
 
-type Json = Record<string, unknown>;
 const WAIT_DAYS = [1, 2, 3, 4, 5, 6, 7, 14, 30, 90];
-const ITEM_SECTIONS = ["login", "card", "identity", "sshKey", "bankAccount", "driversLicense", "passport"];
-const SECRET_KEYS = new Set(Object.values(SCHEMA).flatMap((s) => s.fields.filter((f) => f.secret).map((f) => f.key)));
 
 interface State {
   list?: { trusted: Grant[]; granted: Grant[] };
@@ -78,6 +75,7 @@ const armedAction = (ctx: Ctx, id: string, a: "approve" | "reject" | "delete") =
     }, 4000);
     return ctx.rerender();
   }
+  if (isDoubleClick()) return;
   s.armed = undefined;
   action(ctx, id, a)();
 };
@@ -160,11 +158,17 @@ function grantedRow(ctx: Ctx, s: State, g: Grant): HTMLElement {
   );
 }
 
+/** A boxed field with its label in it, as in the editor. */
+function labelled(id: string, label: string, control: HTMLElement, trailing?: Child): HTMLElement {
+  (control.querySelector("select") ?? control).id = id;
+  return h("div", { class: "field" }, h("label", { for: id }, h("span", {}, label), control), trailing);
+}
+
 function inviteForm(ctx: Ctx, s: State): HTMLElement {
   return h(
     "form",
     {
-      class: "row stack",
+      class: "stack",
       onsubmit: (e: Event) => {
         e.preventDefault();
         void run(ctx, async (cur) => {
@@ -173,21 +177,21 @@ function inviteForm(ctx: Ctx, s: State): HTMLElement {
         }, true);
       },
     },
-    h("input", { type: "email", required: true, "data-autofocus": "1", "aria-label": t("email"), placeholder: t("email"), value: s.email, oninput: (e: Event) => (s.email = inputVal(e)) }),
-    withChevron(
+    labelled("em-email", t("email"), h("input", { type: "email", required: true, "data-autofocus": "1", value: s.email, oninput: (e: Event) => (s.email = inputVal(e)) })),
+    labelled("em-access", t("emAccess"), withChevron(
       h(
         "select",
-        { "aria-label": t("emAccess"), onchange: (e: Event) => ((s.kind = inputVal(e) === "1" ? 1 : 0), ctx.rerender()) },
+        { onchange: (e: Event) => ((s.kind = inputVal(e) === "1" ? 1 : 0), ctx.rerender()) },
         ...[0, 1].map((k) => h("option", { value: String(k), selected: s.kind === k }, kindLabel(k))),
       ),
-    ),
-    withChevron(
+    )),
+    labelled("em-wait", t("emWait"), withChevron(
       h(
         "select",
-        { "aria-label": t("emWait"), onchange: (e: Event) => (s.wait = Number(inputVal(e))) },
+        { onchange: (e: Event) => (s.wait = Number(inputVal(e))) },
         ...WAIT_DAYS.map((d) => h("option", { value: String(d), selected: s.wait === d }, plural("days", d))),
       ),
-    ),
+    )),
     h("p", { class: "caption" }, t(s.kind === 1 ? "emKindTakeoverHint" : "emKindViewHint")),
     h(
       "div",
@@ -222,81 +226,6 @@ function confirmView(ctx: Ctx, s: State, c: NonNullable<State["confirm"]>): HTML
       ),
     ),
   );
-}
-
-function emFieldRow(ctx: Ctx, reveal: Set<string>, f: { copyId: string; label: string; value: string; secret: boolean }): HTMLElement {
-  const { copyId, label, value, secret } = f;
-  const shown = !secret || reveal.has(copyId);
-  const valEl = h("span", { class: `value${secret ? " mono pw" : ""}` });
-  if (!shown) valEl.textContent = "•".repeat(Math.min(Math.max(value.length, 8), 16));
-  else if (secret) valEl.append(...colorize(value, false));
-  else valEl.textContent = value;
-  const toggle = () => {
-    if (shown) reveal.delete(copyId);
-    else reveal.add(copyId);
-    ctx.rerender();
-  };
-  return h(
-    "div",
-    { class: "row field-row" },
-    h("div", copyOnClick(ctx, copyId, () => value, label), h("span", { class: "label" }, label), valEl),
-    h(
-      "span",
-      { class: "field-actions" },
-      secret ? iconButton(shown ? "eyeOff" : "eye", t(shown ? "hideField" : "showField", label), toggle) : null,
-      copyButton(ctx, copyId, value, t("copyField", label)),
-    ),
-  );
-}
-
-const recOf = (item: Json, k: string): Json => (isRecord(item[k]) ? item[k] : {});
-
-function sectionRows(ctx: Ctx, reveal: Set<string>, item: Json): Child[] {
-  const rows: Child[] = [];
-  for (const k of ITEM_SECTIONS) {
-    for (const [key, v] of Object.entries(recOf(item, k))) {
-      // Only fields with a label: internal values (passwordRevisionDate, ...) stay out.
-      const label = t(`field_${key}`);
-      if (typeof v === "string" && v && label !== `field_${key}`) rows.push(emFieldRow(ctx, reveal, { copyId: `em.${key}`, label, value: v, secret: SECRET_KEYS.has(key) }));
-    }
-  }
-  return rows;
-}
-
-function uriRows(ctx: Ctx, item: Json): Child[] {
-  const uris = recOf(item, "login").uris;
-  if (!Array.isArray(uris)) return [];
-  const rows: Child[] = [];
-  for (const [i, u] of uris.entries()) {
-    if (!isRecord(u) || typeof u.uri !== "string" || !u.uri) continue;
-    const uri = u.uri;
-    const href = webUrl(uri);
-    rows.push(
-      h(
-        "div",
-        { class: "row" },
-        icon("globe"),
-        h("div", copyOnClick(ctx, `em.u.${i}`, () => uri, uri), h("span", { class: "value ellipsis" }, uri)),
-        h("span", { class: "field-actions" }, href ? iconButton("external", t("openWebsite"), () => void chrome.tabs.create({ url: href })) : null, copyButton(ctx, `em.u.${i}`, uri, t("copyField", uri))),
-      ),
-    );
-  }
-  return rows;
-}
-
-function customFieldRows(ctx: Ctx, reveal: Set<string>, item: Json): Child[] {
-  if (!Array.isArray(item.fields)) return [];
-  const rows: Child[] = [];
-  for (const [i, f] of item.fields.entries()) {
-    if (isRecord(f) && typeof f.value === "string" && f.value) {
-      rows.push(emFieldRow(ctx, reveal, { copyId: `em.f.${i}`, label: str(f.name) || t("untitled"), value: f.value, secret: Number(f.type) === 1 }));
-    }
-  }
-  return rows;
-}
-
-function itemRows(ctx: Ctx, reveal: Set<string>, item: Json): Child[] {
-  return [...sectionRows(ctx, reveal, item), ...uriRows(ctx, item), ...customFieldRows(ctx, reveal, item)];
 }
 
 /** A grantor's item, read only: its name, the login, card or note fields that hold text, and notes. */
@@ -371,7 +300,8 @@ function vaultView(ctx: Ctx, s: State, v: NonNullable<State["view"]>): HTMLEleme
 }
 
 function takeoverView(ctx: Ctx, s: State, o: NonNullable<State["takeover"]>): HTMLElement {
-  const pwInput = h("input", { id: "em-new-password", type: "password", autocomplete: "new-password", required: true, minlength: 12, spellcheck: false, "data-autofocus": "1", oninput: (e: Event) => (o.password = inputVal(e)) });
+  const pwInput = h("input", { type: "password", autocomplete: "new-password", required: true, minlength: 12, spellcheck: false, "data-autofocus": "1", oninput: (e: Event) => (o.password = inputVal(e)) });
+  const again: HTMLInputElement = h("input", { type: "password", autocomplete: "new-password", required: true, spellcheck: false, oninput: () => again.setCustomValidity("") });
   return h(
     "div",
     { class: "page" },
@@ -386,6 +316,9 @@ function takeoverView(ctx: Ctx, s: State, o: NonNullable<State["takeover"]>): HT
             onsubmit: (e: Event) => {
               e.preventDefault();
               const password = o.password;
+              // The browser's own bubble on the field, like the "at least 12 characters" one.
+              again.setCustomValidity(again.value === password ? "" : t("errPasswordsDiffer"));
+              if (!again.reportValidity()) return;
               o.password = "";
               void run(ctx, async () => {
                 await call({ type: "emergencyTakeover", id: o.id, password });
@@ -394,8 +327,11 @@ function takeoverView(ctx: Ctx, s: State, o: NonNullable<State["takeover"]>): HT
             },
           },
           h("p", {}, t("emTakeoverHint", o.email)),
-          h("div", { class: "field" }, h("label", { for: "em-new-password" }, h("span", {}, t("emNewPassword")), pwInput), revealToggle(pwInput)),
-          h("button", { type: "submit", class: "btn filled wide", disabled: s.busy }, t("emTakeover")),
+          labelled("em-new-password", t("emNewPassword"), pwInput, revealToggle(pwInput)),
+          labelled("em-repeat-password", t("emRepeatPassword"), again, revealToggle(again)),
+          h("p", { class: "caption" }, t("emPasswordRule")),
+          s.busy ? progress() : null,
+          h("button", { type: "submit", class: "btn neutral danger wide", disabled: s.busy }, t("emTakeover")),
         ),
   );
 }

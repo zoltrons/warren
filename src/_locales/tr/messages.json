@@ -2945,6 +2945,15 @@
   "emNewPassword": {
     "message": "Yeni ana parola"
   },
+  "emRepeatPassword": {
+    "message": "Yeni parolayı yinele"
+  },
+  "emPasswordRule": {
+    "message": "En az 12 karakter. Buradaki bir yazım hatası hesabı kilitler; bu yüzden iki kez yaz."
+  },
+  "errPasswordsDiffer": {
+    "message": "İki parola aynı değil"
+  },
   "emTakeoverDone": {
     "message": "Tamam. Yeni ana parolayla $P1$ olarak giriş yap.",
     "placeholders": {
