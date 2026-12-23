@@ -225,4 +225,4 @@ export const errorBox = (): Child => (ui.error ? h("div", { class: "error", role
 export const busyBar = (): Child => (ui.busy ? h("div", {}, h("div", { class: "progress" }), ui.busyLabel ? h("p", { class: "note" }, ui.busyLabel) : null) : null);
 export const submitButton = (label: string) => h("button", { type: "submit", class: "btn filled wide", disabled: ui.busy }, label);
 export const brand = (title: string, subtitle?: Child) =>
-  h("div", { class: "brand" }, h("img", { class: "logo", src: "icons/warren-128.png", alt: "" }), h("h1", {}, title), subtitle ? h("p", {}, subtitle) : null);
+  h("div", { class: "brand" }, h("h1", {}, title), subtitle ? h("p", {}, subtitle) : null);

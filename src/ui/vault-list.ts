@@ -344,7 +344,7 @@ function searchControl(redraw: () => void) {
     icon("close"),
   );
   return {
-    element: h("div", { class: "search" }, icon("search"), input, clearBtn),
+    element: h("div", { class: "search" }, h("img", { class: "lead", src: "icons/warren-128.png", alt: "" }), input, clearBtn),
     sync: () => {
       typed.cancel();
       input.value = st.filters.query;

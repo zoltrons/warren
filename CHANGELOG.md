@@ -35,13 +35,12 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - Plainer words: "Timeout action" is "When the time is up", "URI match detection" is "Website matching", and the
   inline menu is called the autofill menu everywhere. The Turkish texts use one word for a passkey and one way of
   addressing you.
-- A richer, softer look, in the browser's own terms: a light toolbar melts into the page and closes with a shadow once
-  you scroll, rounded cards lie on it, dividers thin out at their ends, and icons and buttons have some depth. The
-  one-time code is the largest thing in its row. The lock screen, the generated password and the search box got the
-  same care.
-- Input fields are redrawn: soft raised boxes with a clear lower edge, the label resting inside until you type, and a
-  halo on the one in use. Inside a card they are wells, menus look like small buttons, and Text / File style choices
-  are a pill in a track.
+- A new look in Warren's own colors: snow by day, night cherry by night, with raspberry or ear pink only where it
+  points at something. The rabbit leads the search box and peeks over the password box when Warren is locked. The tab
+  bar is a floating capsule, item icons have solid colors, an item reads as a table of names and values, and text and
+  icons are drawn sharper.
+- Input fields are one quiet line, the name on the left and the value beside it, with a colored edge on the one in
+  use. With the system's "increase contrast" setting they get a full outline.
 
 ### Fixed
 

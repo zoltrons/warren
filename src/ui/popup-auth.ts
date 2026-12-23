@@ -25,6 +25,7 @@ import {
   ui,
   unlockBiometric,
 } from "./popup-state.ts";
+import { peeking } from "./rabbit.ts";
 import { row } from "./settings-data.ts";
 
 function submitSetup(e: Event) {
@@ -48,7 +49,7 @@ export function setupView(): HTMLElement {
     "form",
     { class: "page center", onsubmit: submitSetup, novalidate: true },
     brand(t("appName"), t("setupSubtitle")),
-    field({ label: t("serverUrl"), input: bound("server", { type: "url", placeholder: "https://vault.example.com", autocomplete: "url", required: true, spellcheck: false, "data-autofocus": "1" }) }),
+    peeking(field({ label: t("serverUrl"), input: bound("server", { type: "url", placeholder: "https://vault.example.com", autocomplete: "url", required: true, spellcheck: false, "data-autofocus": "1" }) })),
     errorBox(),
     busyBar(),
     h(
@@ -96,7 +97,7 @@ export function loginView(): HTMLElement {
     { class: "page center", onsubmit: submitLogin },
     brand(t("loginTitle")),
     serverChip(),
-    field({ label: t("email"), input: bound("email", { type: "email", autocomplete: "username", required: true, spellcheck: false, "data-autofocus": draft.email ? undefined : "1" }) }),
+    peeking(field({ label: t("email"), input: bound("email", { type: "email", autocomplete: "username", required: true, spellcheck: false, "data-autofocus": draft.email ? undefined : "1" }) })),
     passwordField("current-password"),
     errorBox(),
     busyBar(),
@@ -356,7 +357,7 @@ export function lockedView(s: Extract<State, { phase: "locked" }>): HTMLElement 
   return h(
     "form",
     { class: "page center", onsubmit },
-    h("div", { class: "brand" }, h("img", { class: "logo", src: "icons/warren-128.png", alt: "" }), h("h1", {}, t("lockedTitle")), h("p", {}, s.email), h("p", { class: "host" }, host(s.serverUrl))),
+    h("div", { class: "brand" }, h("h1", {}, t("lockedTitle")), h("p", {}, s.email), h("p", { class: "host" }, host(s.serverUrl))),
     bio
       ? h(
           "div",
@@ -365,7 +366,7 @@ export function lockedView(s: Extract<State, { phase: "locked" }>): HTMLElement 
           !inPanel && !inTab ? h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => void chrome.tabs.create({ url: location.href }) }, t("openInTab")) : null,
         )
       : null,
-    withPin ? field({ label: t("pin"), input: bound("pin", { type: "password", autocomplete: "off", required: true, spellcheck: false, "data-autofocus": "1" }) }) : passwordField("current-password"),
+    peeking(withPin ? field({ label: t("pin"), input: bound("pin", { type: "password", autocomplete: "off", required: true, spellcheck: false, "data-autofocus": "1" }) }) : passwordField("current-password")),
     errorBox(),
     busyBar(),
     h(

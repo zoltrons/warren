@@ -40,6 +40,7 @@ function navButton(tab: Ui["tab"], label: string, ic: IconName) {
     "button",
     {
       type: "button",
+      title: label,
       "aria-current": ui.tab === tab ? "page" : undefined,
       onclick: () => {
         ui.tab = tab;
@@ -52,7 +53,7 @@ function navButton(tab: Ui["tab"], label: string, ic: IconName) {
         else render();
       },
     },
-    h("span", { class: "pill" }, icon(ic)),
+    icon(ic),
     h("span", { class: "label" }, label),
   );
 }

@@ -35,7 +35,7 @@ function editText(get: () => string, set: (v: string) => void, props: Props & { 
 }
 
 function editSelect(get: () => string, set: (v: string) => void, options: [string, string][], id?: string): HTMLElement {
-  return withChevron(h("select", { id, onchange: (e: Event) => set(inputVal(e)) }, ...options.map(([v, l]) => h("option", { value: v, selected: v === get(), "data-none": l === "—" ? "1" : undefined }, l))));
+  return withChevron(h("select", { id, onchange: (e: Event) => set(inputVal(e)) }, ...options.map(([v, l]) => h("option", { value: v, selected: v === get() }, l))));
 }
 
 const openGenerator = (ctx: Ctx, field: GeneratorPick["field"]) => {

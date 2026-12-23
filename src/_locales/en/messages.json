@@ -1063,7 +1063,7 @@
     "message": "Password"
   },
   "field_totp": {
-    "message": "Authenticator key (TOTP)"
+    "message": "Authenticator key"
   },
   "field_cardholderName": {
     "message": "Cardholder name"

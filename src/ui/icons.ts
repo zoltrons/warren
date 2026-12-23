@@ -381,6 +381,8 @@ function buildIcon(def: IconDef): SVGSVGElement {
   for (const d of def.paths) {
     const path = document.createElementNS(NS, "path");
     path.setAttribute("d", d);
+    // Closed (it ends in z, or its arc goes all the way round): popup.css gives it a tint.
+    if (/z\s*$/i.test(d) || /a[\d.\s]+1 1 -?\d+ 0a/.test(d)) path.setAttribute("class", "shut");
     svg.appendChild(path);
   }
   return svg;

@@ -82,7 +82,7 @@ export interface FieldRowOpts {
 function fieldValueEl(value: string, shown: boolean, opts: FieldRowOpts): HTMLElement {
   const el = h("span", { class: `value${opts.mono ? " mono" : ""}${opts.mono && opts.secret ? " pw" : ""}` });
   if (!shown) {
-    el.textContent = "•".repeat(Math.min(Math.max(value.length, 8), 16));
+    el.textContent = "•".repeat(Math.min(Math.max(value.length, 8), 10));
     return el;
   }
   // A secret as it is (a password) gets cells: its groups and positions under the pointer; a formatted one (a card

@@ -69,7 +69,6 @@ for (const k of new Set([...Object.keys(darkVars), ...Object.keys(darkMedia)]))
 const BGS = ["surface", "surface-container", "surface-dim", "surface-container-high"];
 const PAIRS = [
   ...["on-surface", "on-surface-variant", "link", "digit", "symbol", "success", "warning", "error", "attention", "ink-aqua"].flatMap((fg) => BGS.map((bg) => [fg, bg, "text"])),
-  ["success", "success-weak", "text"], ["warning", "warning-weak", "text"], ["attention", "attention-weak", "text"],
   ["on-primary", "primary", "text"], ["on-primary", "error", "text"],
   ["inverse-on-surface", "inverse-surface", "text"], ["inverse-primary", "inverse-surface", "text"],
   ["on-surface", "selected", "text"], ["on-surface", "state-pressed", "text"], ["link", "primary-container", "text"], ["on-primary-container", "primary-container", "text"], ["error", "error-container", "text"],

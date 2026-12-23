@@ -11,7 +11,7 @@ function emFieldRow(ctx: Ctx, reveal: Set<string>, f: { copyId: string; label: s
   const { copyId, label, value, secret } = f;
   const shown = !secret || reveal.has(copyId);
   const valEl = h("span", { class: `value${secret ? " mono pw" : ""}` });
-  if (!shown) valEl.textContent = "•".repeat(Math.min(Math.max(value.length, 8), 16));
+  if (!shown) valEl.textContent = "•".repeat(Math.min(Math.max(value.length, 8), 10));
   else if (secret) valEl.append(...colorize(value, false));
   else valEl.textContent = value;
   const toggle = () => {

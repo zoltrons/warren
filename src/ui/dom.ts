@@ -304,12 +304,10 @@ if (typeof addEventListener === "function") {
 export const isDoubleClick = (): boolean => doubled;
 
 /**
- * A boxed field: its label inside it, on the value's line while there is none and above it once there is (popup.css).
- * The blank placeholder is how CSS knows the box is empty; one with a real example keeps its label up.
+ * A field: its label and its value on one line (popup.css).
  */
 export function labelled(id: string, label: string, control: HTMLElement, trailing?: Child, cls = ""): HTMLElement {
   (control.querySelector("select") ?? control).id = id; // a select is wrapped for its chevron: the label points at the select itself
-  if (control instanceof HTMLInputElement && !control.placeholder) control.placeholder = " ";
   return h("div", { class: `field ${cls}` }, h("label", { for: id }, h("span", {}, label), control), trailing);
 }
 

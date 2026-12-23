@@ -1063,7 +1063,7 @@
     "message": "Parola"
   },
   "field_totp": {
-    "message": "Doğrulayıcı anahtarı (TOTP)"
+    "message": "Doğrulayıcı anahtarı"
   },
   "field_cardholderName": {
     "message": "Kart sahibinin adı"
