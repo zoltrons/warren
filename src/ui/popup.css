@@ -283,6 +283,7 @@ html:not(.frame, .panel) { scrollbar-gutter: stable; }
 /* html.centered: set by popup.ts render (a :has() on the root re-checked the whole list on every DOM change). */
 html.centered body, html.centered #app { min-height: 0; }
 .page.center { padding-bottom: 24px; }
+body.panel .page.center { max-width: 400px; } /* a sign-in form, not a 760 px field */
 /* Narrow layouts key on the body's width (@container below), not the viewport's: Chrome sizes the action popup by
    laying it out at 25 px wide and back on every content change, and a viewport @media rule flipping there
    re-checked the whole vault list twice each time (100+ ms per hover or scroll with 600 items). */
@@ -474,9 +475,6 @@ button.heads-main { cursor: pointer; }
 /* The answer: two buttons that share the row. */
 .heads-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 .heads-actions .btn { height: 36px; }
-/* Approve a login request: the one green action, the "yes" that hands the vault key to another device. */
-.btn.approve { background: var(--success); color: var(--on-primary); }
-.btn.approve:hover { background-image: linear-gradient(rgb(from var(--on-primary) r g b / 0.08), rgb(from var(--on-primary) r g b / 0.08)); }
 /* The list's bell: how many notices wait, on a small capsule at its corner. */
 .bell .count {
   position: absolute; top: -1px; right: -2px; min-width: 16px; padding: 0 4px; border-radius: 8px;
@@ -783,7 +781,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 }
 /* A vault row off screen skips style, layout and paint, so a large list renders, scrolls and hovers like a short one.
    `auto` keeps a row's measured height once it has been on screen; until then it is a title-and-username row, sized from
-   the same tokens (.row .title, .body gap, .sub). A wrapped name is taller: popup.ts restores scroll by a row, not by offset. */
+   the same tokens (.row .title, .body gap, .sub). popup.ts restores scroll by a row, not by offset. */
 .list-body .row { content-visibility: auto; contain-intrinsic-size: auto calc(var(--fs-body-medium) * 1.3 + 1px + var(--fs-body-small) * var(--line)); }
 /* After .row, whose border: 0 would otherwise erase the divider. */
 .group > * + * { border-top: 1px solid var(--outline-variant); }
@@ -841,6 +839,9 @@ a.row { text-decoration: none; color: var(--on-surface); }
 .row .title { font-size: var(--fs-body-medium); line-height: 1.3; }
 /* Item names in lists carry a little more weight than the details under them. */
 .row-main .title, button.row > .body > .title, [role="listitem"] > .body > .title { font-weight: 500; }
+/* One line in a list, whole in the tooltip and the item: the actions a hover brings would wrap it anew and push the
+   rows below down under the pointer. */
+[data-item] .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .sub { color: var(--on-surface-variant); font-size: var(--fs-body-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Explanations must be read whole; only names and usernames may be cut. */
 .row .sub.wrap { white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
@@ -1174,6 +1175,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .quick .btn { border-color: var(--outline-variant); background: transparent; color: var(--link); }
 .quick .btn.tonal { border-color: transparent; background: var(--primary-container); color: var(--on-primary-container); }
 .quick .btn:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
+.caption a, .warn-card a { color: var(--link); }
 .caption { margin: -4px 0 0; font-size: var(--fs-body-small); color: var(--on-surface-variant); }
 /* A status said in a small tonal capsule under its value (strength, expiry): its ink on that ink's weak tint. */
 .badge {
@@ -1352,6 +1354,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 /* Pressed, the value gives a little, as a key does; it comes back when let go. */
 .generated-value:active output { transform: scale(0.985); }
 /* A generated name reads as a name: the UI font, no character spacing, no breaks inside a word. */
+.generated output.words { word-break: normal; overflow-wrap: anywhere; }
 .generated output.plain { font-size: var(--fs-title-large); font-weight: 500; letter-spacing: 0; word-break: normal; }
 /* A secret drawn character by character (colorize with cells: the generator's value, a shown password): under the
    pointer it shows its structure, and only then. The group of four it is in sits on a soft capsule (a shadow
@@ -1381,6 +1384,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .generated-meta .strength[data-level="0"] { color: var(--error); }
 .generated-meta .strength[data-level="1"] { color: var(--warning); }
 .generated-meta .strength[data-level="2"], .generated-meta .strength[data-level="3"] { color: var(--success); }
+.generated-meta > span > span { white-space: nowrap; } /* a line never ends in "2" with "symbols" on the next */
 .generated-meta .d { color: var(--digit); }
 .generated-meta .s { color: var(--symbol); }
 .generated-meta svg.i { width: 14px; height: 14px; }
@@ -1641,10 +1645,13 @@ html[data-compact="on"]:not(.frame) .page { gap: 8px; }
 .phrase { display: block; font-family: var(--mono); font-size: var(--fs-title-small); font-weight: 500; line-height: 1.5; color: var(--primary); overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 
 /* Phishing warning page (phishing.html): a full tab, not the popup's fixed width. */
+body.warn-page #app { min-height: 0; }
 body.warn-page { width: auto; min-height: 100vh; display: grid; place-items: center; padding: 2rem; }
 .warn-card { max-width: 32rem; display: grid; gap: 0.75rem; }
+.warn-brand { display: flex; align-items: center; gap: 0.5rem; font-weight: 500; }
+.warn-brand img { width: 24px; height: 24px; }
 .warn-card > svg.i { width: 2.5rem; height: 2.5rem; color: var(--error); }
 .warn-card h1 { margin: 0; font-size: 1.4rem; }
 .warn-card p { margin: 0; }
 .warn-card .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem; }
-.warn-card a { color: var(--primary); }
+

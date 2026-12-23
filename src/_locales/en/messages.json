@@ -2349,7 +2349,7 @@
     }
   },
   "loginRequestQuestion": {
-    "message": "Are you trying to log in as $P1$? Confirm only if the other device shows the same phrase.",
+    "message": "Are you trying to log in as $P1$? Approve only if the other device shows the same phrase.",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -2366,10 +2366,10 @@
     "message": "Time"
   },
   "confirmLogin": {
-    "message": "Confirm login"
+    "message": "Approve"
   },
   "denyLogin": {
-    "message": "Deny login"
+    "message": "Deny"
   },
   "fillNamed": {
     "message": "Fill $P1$",

@@ -271,7 +271,7 @@ await step("login request from another device: notification, heads-up, phrase, a
   await page.getByRole("heading", { name: "Login request" }).waitFor();
   assert.ok((await sw.evaluate(() => chrome.notifications.getAll()))["loginRequest"], "no notification");
   assert.equal(await page.locator(".phrase").textContent(), wasm.authRequestFingerprint(vaultUser.email, publicKey));
-  await click("Confirm login");
+  await click("Approve");
   await expectUnlocked();
   assert.ok(!(await sw.evaluate(() => chrome.notifications.getAll()))["loginRequest"], "notification left behind");
   // The requester logs in with the access code and opens the vault with the key we sent.

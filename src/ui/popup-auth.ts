@@ -203,7 +203,7 @@ export function loginRequestView(s: Extract<State, { phase: "unlocked" }>): HTML
     errorBox(),
     busyBar(),
     r
-      ? h("div", { class: "actions" }, h("button", { type: "button", class: "btn approve wide", disabled: ui.busy, onclick: answerLoginRequest(r, true) }, t("confirmLogin")), h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: answerLoginRequest(r, false) }, t("denyLogin")))
+      ? h("div", { class: "actions" }, h("button", { type: "button", class: "btn filled wide", disabled: ui.busy, onclick: answerLoginRequest(r, true) }, t("confirmLogin")), h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: answerLoginRequest(r, false) }, t("denyLogin")))
       : null,
   );
 }
@@ -276,7 +276,7 @@ function twoFactorChips(s: Extract<State, { phase: "twoFactor" }>, supported: nu
   const offered = s.twoFactor.providers;
   return h(
     "div",
-    { class: "chips segmented", role: "group", "aria-label": t("twoFactorMethod") },
+    { class: "chips", role: "group", "aria-label": t("twoFactorMethod") },
     offered.includes(TWO_FACTOR.Authenticator) ? providerChip(TWO_FACTOR.Authenticator, t("providerAuthenticator"), "phone") : null,
     offered.includes(TWO_FACTOR.Email) ? providerChip(TWO_FACTOR.Email, t("providerEmail"), "mail") : null,
     offered.includes(TWO_FACTOR.YubiKey) ? providerChip(TWO_FACTOR.YubiKey, t("providerYubiKey"), "key") : null,

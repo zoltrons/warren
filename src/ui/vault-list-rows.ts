@@ -332,7 +332,7 @@ export function itemRow(i: VaultItem): HTMLElement {
       "button",
       { type: "button", class: "row-main", "data-item": i.id, "data-act": "open", "aria-label": rowLabel(i, name), ...copyShortcutAttr(i) },
       tile(i.name, i.type, i.uris, i.brand),
-      h("div", { class: "body" }, h("span", { class: "title" }, name), h("span", { class: "sub" }, i.sub || t(TYPE_LABEL[i.type] ?? "untitled"))),
+      h("div", { class: "body" }, h("span", { class: "title", title: name }, name), h("span", { class: "sub" }, i.sub || t(TYPE_LABEL[i.type] ?? "untitled"))),
       ...rowMarks(i),
     ),
     ...rowActions(i),
@@ -366,13 +366,14 @@ export async function fill(ctx: Ctx, id: string, anyway = false, page = st.page)
   await handleFillMiss(ctx, id, undefined, r.data.reason === "noMatch" && !anyway ? host : undefined, page);
 }
 
+/** Cancel is the filled button: the other one can hand a password to the wrong site. */
 export function confirmFill(host: string): Promise<boolean> {
   const choose = (v: string) => () => d.close(v);
   const d: HTMLDialogElement = h(
     "dialog",
     { class: "confirm", "aria-labelledby": "confirm-fill-text" },
     h("p", { id: "confirm-fill-text" }, t("fillNoMatch", host)),
-    h("div", { class: "actions" }, h("button", { type: "button", class: "btn text", onclick: choose("") }, t("cancel")), h("button", { type: "button", class: "btn filled", onclick: choose("fill") }, t("fillAnyway"))),
+    h("div", { class: "actions" }, h("button", { type: "button", class: "btn filled", onclick: choose("") }, t("cancel")), h("button", { type: "button", class: "btn neutral danger", onclick: choose("fill") }, t("fillAnyway"))),
   );
   document.body.append(d);
   d.showModal();
@@ -410,7 +411,7 @@ export function suggestionRow(i: VaultItem): HTMLElement {
       "button",
       { type: "button", class: "row-main", "data-item": i.id, "data-act": "open", "aria-label": rowLabel(i, name), ...copyShortcutAttr(i) },
       tile(i.name, i.type, i.uris, i.brand),
-      h("div", { class: "body" }, h("span", { class: "title" }, name), i.sub ? h("span", { class: "sub" }, i.sub) : null),
+      h("div", { class: "body" }, h("span", { class: "title", title: name }, name), i.sub ? h("span", { class: "sub" }, i.sub) : null),
       ...rowMarks(i),
     ),
     ...rowActions(i, true),

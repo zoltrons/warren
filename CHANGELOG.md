@@ -28,6 +28,10 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - New item: the type is picked in the header, as in the generator, instead of from three rows of chips.
 - Send and "Move to organization" keep their button in view at the bottom, as the editor does. A missing name is
   pointed out on the name field.
+- The safe choice is now the filled button where the other one is risky: filling a login on a site it is not saved
+  for, replacing a passkey, taking an account over. Approving a login request is no longer green, and both places call
+  it "Approve".
+- "Open in a new tab" centers Warren in the tab instead of keeping the popup's narrow column at the left edge.
 
 ### Fixed
 
@@ -77,6 +81,11 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - Folders: the check that saves a new name shows only while the name differs; on every row it looked like a selection.
 - A long folder name in the editor's folder menu wraps instead of running past the edge of the popup.
 - The QR button in the editor lines up with the one beside it.
+- Two-step login: method names no longer break in the middle of a word.
+- Pointing at a login with a long name no longer makes its row taller and moves the ones below. Long names show on one
+  line, whole in the tooltip.
+- Generated passphrases break between words, and the line under a password no longer splits "2 symbols".
+- The phishing page shows Warren's logo and sits in the middle of the tab.
 
 ## 0.1.7 — 2026-12-20
 

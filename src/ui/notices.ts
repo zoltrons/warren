@@ -269,7 +269,7 @@ function requestBanner(ctx: Ctx, requests: number): Child {
       h(
         "div",
         { class: "heads-actions" },
-        h("button", { type: "button", class: "btn approve", disabled: answering, onclick: () => void approve(ctx, r) }, t("headsUpApprove")),
+        h("button", { type: "button", class: "btn filled", disabled: answering, onclick: () => void approve(ctx, r) }, t("headsUpApprove")),
         h("button", { type: "button", class: "btn neutral", disabled: answering, onclick: () => ctx.reviewRequests() }, t("headsUpReview")),
       ),
     ],

@@ -429,7 +429,7 @@ export function decode(out: HTMLElement, value: string) {
 }
 
 /**
- * The value's one quiet line: its strength, how long it is, and its digits and symbols in the inks they are drawn
+ * The value's one quiet line: its strength, how long a passphrase is, and its digits and symbols in the inks they are drawn
  * in, so the line is also the key to the colors above it.
  */
 export function metaLine(value: string, bits: number | undefined): Child[] {
@@ -440,8 +440,9 @@ export function metaLine(value: string, bits: number | undefined): Child[] {
   const s = bits === undefined ? strength(value) : strengthOfLevel(levelForBits(bits));
   const parts: Child[] = [
     h("span", { class: "strength", "data-level": String(s.level) }, s.label),
-    bits === undefined ? null : t("bitsCount", String(Math.floor(bits))),
-    plural("charCount", chars.length),
+    bits === undefined ? null : h("span", {}, t("bitsCount", String(Math.floor(bits)))),
+    // A password and a PIN have their length right below, on the slider.
+    gst.gen.type === "passphrase" ? h("span", {}, plural("charCount", chars.length)) : null,
     digits ? h("span", { class: "d" }, plural("digitCount", digits)) : null,
     symbols ? h("span", { class: "s" }, plural("symbolCount", symbols)) : null,
   ].filter(Boolean);

@@ -33,6 +33,8 @@ app.append(
   h(
     "section",
     { class: "warn-card", role: "alert" },
+    // Who is speaking: a full page in a tab must not pass for the browser's own, or the site's.
+    h("div", { class: "warn-brand" }, h("img", { src: "icons/warren-128.png", alt: "" }), t("appName")),
     icon("shield"),
     h("h1", {}, document.title),
     h("p", {}, like ? t("lookalikeBody", target?.hostname ?? "", like) : t("phishBody", target?.hostname ?? "")),

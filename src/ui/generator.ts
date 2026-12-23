@@ -13,6 +13,8 @@ import { actionRow } from "./vault-item-parts.ts";
 import { colorize, copy, copyButton, copyOnClick, type Ctx, iconButton, progress, sectionTitle, st, str, topBar } from "./vault-shared.ts";
 
 export { type GeneratorPick, resetGenerator, startGeneratorPick } from "./generator-state.ts";
+/** A name reads as a name, and a passphrase breaks between its words. */
+const OUTPUT_CLASS: Record<string, string> = { identity: "plain", passphrase: "mono pw words" };
 export const generatorSubScreen = (): boolean => Boolean(gst.history);
 
 const CHAR_SETS = [["uppercase", "A–Z"], ["lowercase", "a–z"], ["numbers", "0–9"], ["special", "!@#$%"]] as const;
@@ -74,7 +76,7 @@ function sliderOpt(set: SetOpt, k: string, label: string, bounds: [number, numbe
 }
 
 const textOpt = (set: SetOpt, k: string, label: string, props: Props = {}) =>
-  h("label", { class: "row" }, h("div", { class: "body" }, h("span", { class: "title" }, label)), h("input", { ...props, value: str(gst.gen[k]), "aria-label": label, spellcheck: false, onchange: (e: Event) => set(k, inputVal(e)) }));
+  h("label", { class: "row" }, h("div", { class: "body" }, h("span", { class: "title" }, label)), h("input", { type: "text", ...props, value: str(gst.gen[k]), "aria-label": label, spellcheck: false, onchange: (e: Event) => set(k, inputVal(e)) }));
 
 function passwordOptions(set: SetOpt, onLengthPreview: (n: number) => void): HTMLElement {
   const g = gst.gen;
@@ -408,7 +410,7 @@ export function generatorScreen(ctx: Ctx, pick?: GeneratorPick): HTMLElement {
     void copy(ctx, gst.generated, "generated");
     keep(gst.generated);
   };
-  const output = h("output", { class: g.type === "identity" ? "plain" : "mono pw", "aria-live": "off" }, ...(gst.generated ? colorize(gst.generated, chunked) : ["…"]));
+  const output = h("output", { class: OUTPUT_CLASS[str(g.type)] ?? "mono pw", "aria-live": "off" }, ...(gst.generated ? colorize(gst.generated, chunked) : ["…"]));
   // Its length sizes the type (popup.css .generated output): as large as fits on one line, down to a floor.
   if (chunked) output.style.setProperty("--len", String(Array.from(gst.generated).length));
   if (chunked && gst.generated) decode(output, gst.generated);

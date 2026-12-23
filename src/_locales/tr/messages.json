@@ -2366,10 +2366,10 @@
     "message": "Saat"
   },
   "confirmLogin": {
-    "message": "Girişi onayla"
+    "message": "Onayla"
   },
   "denyLogin": {
-    "message": "Girişi reddet"
+    "message": "Reddet"
   },
   "fillNamed": {
     "message": "Doldur: $P1$",

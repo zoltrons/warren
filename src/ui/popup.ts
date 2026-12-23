@@ -376,6 +376,8 @@ if (!inPanel) {
   void chrome.windows.getCurrent().then((w) => setWindowId(w.id));
   void chrome.tabs.getCurrent().then((tab) => {
     setInTab(!!tab);
+    // A whole tab gets the side panel's layout: centered, as wide as reads well, not the popup's 380 px at the left edge.
+    if (tab) for (const el of [document.documentElement, document.body]) el.classList.add("panel");
     render();
   });
 }
