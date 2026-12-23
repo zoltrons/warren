@@ -286,6 +286,14 @@ export function withChevron(control: HTMLSelectElement): HTMLElement {
   return h("span", { class: "select" }, text, control, icon("chevronDown"));
 }
 
+let doubled = false;
+if (typeof addEventListener === "function") {
+  addEventListener("click", (e) => { if (e.detail) doubled = e.detail > 1; }, true); // 0: a click from the keyboard
+  addEventListener("keydown", (e) => (doubled = e.repeat), true);
+}
+/** The click being handled is the second of a double-click, or a held Enter: no answer to a "Click again to delete". */
+export const isDoubleClick = (): boolean => doubled;
+
 /** A password input's show/hide toggle: flips `type` in place so focus and caret stay put. */
 export function revealToggle(input: HTMLInputElement): HTMLButtonElement {
   // Never let browser spellcheck or autocapitalize inspect or transmit revealed secrets.

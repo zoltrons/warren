@@ -47,6 +47,10 @@ All notable changes to Warren. Versions match the `v*` release tags.
   passkeys in another order.
 - The "Unsaved changes" notice no longer covers the Save button. Its Discard sat right on it, so a click meant for
   Save threw the edit away. Error notices also stay for 6 seconds instead of 2.
+- A double-click no longer counts as both clicks of a two-click action. It could delete an item forever, delete a
+  folder, a Send or an attachment, or log out, without the question ever being seen.
+- Emergency access: taking an account over asks for the new master password twice and says it needs 12 characters. A
+  typo used to lock the account for good. The access and waiting-time menus of an invitation have names.
 
 ## 0.1.7 — 2026-12-20
 

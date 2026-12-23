@@ -1,7 +1,7 @@
 // Shared popup/settings UI state, request bus, biometric/passkey auth helpers, and form primitives.
 import type { ExportFormat, LoginRequest, Request, Response, State } from "../shared/messages.ts";
 import { createBiometricCredential, getBiometricPrf } from "./biometric.ts";
-import { type Child, errMsg, h, inputVal, newSession, plural, type Props, send, sessionNow, t } from "./dom.ts";
+import { type Child, errMsg, h, inputVal, isDoubleClick, newSession, plural, type Props, send, sessionNow, t } from "./dom.ts";
 import { closeEmergency } from "./emergency.ts";
 import { icon } from "./icons.ts";
 import { passkeyAssertion } from "./login-passkey.ts";
@@ -121,6 +121,7 @@ export async function act(req: Request, busyLabel?: string): Promise<boolean> {
 export function armedLogout() {
   // Disarmed on use, so the next session starts unarmed (ui outlives a logout).
   if (ui.armLogout) {
+    if (isDoubleClick()) return;
     ui.armLogout = false;
     void act({ type: "logout" });
     return;

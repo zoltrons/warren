@@ -25,7 +25,7 @@ set("addEventListener", (type: string, fn: (e: unknown) => void) => (listeners[t
 
 let now = 1000;
 Date.now = () => now;
-const { ago, debounced, guardClicks, h, leave, plural, wordsStartWith, when } = await import("./dom.ts");
+const { ago, debounced, guardClicks, h, isDoubleClick, leave, plural, wordsStartWith, when } = await import("./dom.ts");
 guardClicks();
 
 test("a lock during the initial snapshot retries once without extending the timeout", async (t) => {
@@ -175,4 +175,14 @@ test("debounced: runs once after the pause, at once on flush, never after a canc
   } finally {
     mock.timers.reset();
   }
+});
+
+test("isDoubleClick: a double-click or a held key, never two separate clicks", () => {
+  // dom.ts's own listener is the first; guardClicks added the others.
+  const fire = (type: string, e: unknown) => (listeners[type]?.[0]?.(e), isDoubleClick());
+  assert.equal(fire("click", { detail: 1 }), false);
+  assert.equal(fire("click", { detail: 2 }), true);
+  assert.equal(fire("click", { detail: 1 }), false, "a second click of its own");
+  assert.equal((fire("keydown", { repeat: true }), fire("click", { detail: 0 })), true, "Enter held down");
+  assert.equal((fire("keydown", { repeat: false }), fire("click", { detail: 0 })), false, "Enter pressed again");
 });

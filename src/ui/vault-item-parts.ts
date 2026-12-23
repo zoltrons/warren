@@ -2,7 +2,7 @@
 import { MAX_QR_BYTES } from "../shared/qr.ts";
 import { MAX_UPLOAD_BYTES } from "../shared/constants.ts";
 import type { VaultItem, VaultList } from "../shared/messages.ts";
-import { type Child, fileBase64, h, plural, revealToggle, send, t, when } from "./dom.ts";
+import { type Child, fileBase64, h, isDoubleClick, plural, revealToggle, send, t, when } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
 import { qrSvg } from "./qr.ts";
 import {
@@ -347,6 +347,7 @@ export function twoTap(ctx: Ctx, run: () => void, key = "item") {
     }, 4000);
     return;
   }
+  if (isDoubleClick()) return;
   st.confirmDelete = 0;
   run();
 }

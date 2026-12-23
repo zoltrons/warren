@@ -3,7 +3,7 @@ import { MAX_UPLOAD_BYTES } from "../shared/constants.ts";
 import type { Response, SendItem } from "../shared/messages.ts";
 import { ci } from "../shared/validate.ts";
 import { allowedRecipients, recipients, type SendControls, type SendList, validRecipients } from "../shared/send-access.ts";
-import { checkedOf, type Child, day, fileBase64, firstFile, h, inputVal, plural, type Props, revealToggle, send, sessionNow, switchOf, t, withChevron } from "./dom.ts";
+import { checkedOf, type Child, day, fileBase64, firstFile, h, inputVal, isDoubleClick, plural, type Props, revealToggle, send, sessionNow, switchOf, t, withChevron } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
 import { twoTap } from "./vault-item-parts.ts";
 import { copy, type Ctx, iconButton, progress, st, str, toast } from "./vault-shared.ts";
@@ -113,6 +113,7 @@ async function remove(ctx: Ctx, id: string) {
     }, 4000);
     return ctx.rerender();
   }
+  if (isDoubleClick()) return;
   sd.confirmDelete = "";
   const r = await send<SendList>({ type: "deleteSend", id });
   if (r.ok) {
