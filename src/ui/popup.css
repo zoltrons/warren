@@ -27,7 +27,6 @@
 }
 
 :root {
-  --icon-stroke: 1.5px;
   color-scheme: light;
 
   /* surfaces: page, tonal card, menu/dialog, field/inset */
@@ -44,7 +43,7 @@
 
   /* text; on-surface-variant is secondary text, placeholders and icons alike */
   --on-surface: #2a0a1a;
-  --on-surface-variant: rgba(42 10 26 / 0.7);
+  --on-surface-variant: #6a505c; /* opaque: see svg.i */
 
   /* outline: field and segmented-button borders, the only edge those controls have, so 3:1 on every surface
      (WCAG 1.4.11); outline-variant: chips, outlined buttons and dividers, whose label carries them (Material's roles) */
@@ -173,7 +172,7 @@
   --state-pressed: rgba(255 247 248 / 0.12);
   --selected: rgba(255 79 123 / 0.2);
   --on-surface: #fff7f8;
-  --on-surface-variant: rgba(255 228 234 / 0.7);
+  --on-surface-variant: #bba4ab;
   --outline: rgba(255 211 220 / 0.42);
   --outline-variant: rgba(255 211 220 / 0.12);
   --primary: #ff7390;
@@ -228,7 +227,7 @@
     --state-pressed: rgba(255 247 248 / 0.12);
     --selected: rgba(255 79 123 / 0.2);
     --on-surface: #fff7f8;
-    --on-surface-variant: rgba(255 228 234 / 0.7);
+    --on-surface-variant: #bba4ab;
     --outline: rgba(255 211 220 / 0.42);
     --outline-variant: rgba(255 211 220 / 0.12);
     --primary: #ff7390;
@@ -358,13 +357,15 @@ input[type="file"]::file-selector-button:hover { background-image: linear-gradie
 input[type="number"]::-webkit-outer-spin-button,
 input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 select { -webkit-appearance: none; appearance: none; }
-/* Lucide outlines: one stroke width in screen pixels at every icon size (16-28 px), so small and large
-   glyphs carry the same weight as the 14 px text next to them. */
+/* Lucide, in the proportions it is drawn in: a 2-unit stroke and at least 2 units between parts, on a 24 grid. The stroke
+   scales with the glyph; held at one width it closed the gaps of a small glyph and thinned a large one. Two sizes: 18 px
+   (a 1.5 px stroke, the weight of the 13 px text) and, beside 12 px text, 16 px. Their color is opaque: strokes that
+   cross in a translucent one add up to dark spots. */
 svg.i {
   width: 1.125rem; height: 1.125rem; flex: none;
-  fill: none; stroke: currentColor; stroke-width: var(--icon-stroke); stroke-linecap: round; stroke-linejoin: round;
+  fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
 }
-svg.i > path { vector-effect: non-scaling-stroke; }
+:is(.select, .chip, .meta, .error, .notice, .generated-meta) svg.i { width: 1rem; height: 1rem; }
 svg.i.solid { fill: currentColor; }
 /* Focus: a 2 px ring for keyboard users; fields only turn their own border to the brand color. */
 :focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
@@ -453,7 +454,6 @@ label.btn:has(> input[type="file"]:focus-visible) { box-shadow: 0 0 0 2px var(--
   display: grid; place-items: center; cursor: pointer; flex: none;
   transition: background-color var(--effects-fast) var(--effects), color var(--effects-fast) var(--effects);
 }
-.icon-btn svg.i { width: 1.25rem; height: 1.25rem; }
 /* 32 px to see, 40 px to hit. */
 .icon-btn { position: relative; }
 /* The heads-up (notices.ts): the app's banner, lifted over the top of the screen. It slides down when it first shows
@@ -536,7 +536,7 @@ img.logo { border-radius: 16px; }
 /* A glyph instead of the app icon (locked, passkey, re-prompt screens): a tinted badge. */
 /* A screen inside the unlocked vault (reprompt) shows its glyph plain; the lock and passkey screens show the logo. */
 div.logo { display: grid; place-items: center; color: var(--on-surface-variant); }
-div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
+div.logo > svg.i { width: 1.75rem; height: 1.75rem; stroke-width: 1.75; }
 .brand h1 { font-size: 1.375rem; font-weight: 500; letter-spacing: -0.01em; line-height: 1.2; margin: 0; }
 .brand p { margin: 0; color: var(--on-surface-variant); font-size: var(--fs-body-small); }
 /* Account lines (email, then server) read as one block under the title. */
@@ -582,7 +582,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 .select { position: relative; display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 2px; border-radius: var(--corner-extra-small); }
 .select-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-body-small); font-weight: 500; color: var(--on-surface); white-space: nowrap; }
 .select > select { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.select > svg.i { width: 1rem; height: 1rem; color: var(--on-surface-variant); pointer-events: none; }
+.select > svg.i { color: var(--on-surface-variant); pointer-events: none; }
 /* The open list looks like the app's popover menu (.menu), not the browser's default one. */
 .select > select, .select > select::picker(select) { appearance: base-select; }
 .select > select::picker(select) {
@@ -624,7 +624,6 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
   cursor: pointer; white-space: nowrap; text-decoration: none;
   transition: background-color var(--effects-fast) var(--effects), border-color var(--effects-fast) var(--effects), color var(--effects-fast) var(--effects);
 }
-.btn svg.i { width: 1rem; height: 1rem; }
 .btn.filled { background: var(--primary); color: var(--on-primary); box-shadow: var(--shadow-button); }
 .btn.filled:disabled { box-shadow: none; }
 .btn.filled:hover { background-image: linear-gradient(rgb(from var(--on-primary) r g b / 0.08), rgb(from var(--on-primary) r g b / 0.08)); }
@@ -662,8 +661,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
   background: transparent; color: var(--on-surface-variant);
   border: 0; border-radius: var(--corner-small); cursor: pointer;
 }
-.filter-trigger svg.i { width: 1rem; height: 1rem; flex: none; }
-.filter-trigger svg.i:last-child { width: 13px; height: 13px; transition: transform var(--effects-fast) var(--effects); }
+.filter-trigger svg.i:last-child { width: 1rem; height: 1rem; transition: transform var(--effects-fast) var(--effects); }
 .filter-trigger, .filter-panel .menu-item {
   transition: background-color var(--effects-fast) var(--effects), color var(--effects-fast) var(--effects);
 }
@@ -709,7 +707,6 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 }
 .filter-options { display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; }
 .filter-panel .menu-item { min-height: 36px; padding-inline: 10px; gap: 8px; border-radius: var(--corner-small); }
-.filter-panel .menu-item svg.i { width: 16px; height: 16px; }
 .filter-panel .menu-item[aria-pressed="true"] svg.i { color: inherit; }
 .filter-panel .filter-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
 .filter-grid button.menu-item { min-width: 0; min-height: 44px; background-color: var(--surface); }
@@ -729,7 +726,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 .location-row > input + svg.i {
   position: absolute; inset-inline-end: 11px; pointer-events: none;
   width: 18px; height: 18px; padding: 2px; border-radius: 6px;
-  color: transparent; stroke-width: 2;
+  color: transparent; stroke-width: 3;
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--on-surface-variant) 68%, transparent);
   transition: transform var(--effects-fast) var(--effects), box-shadow var(--effects-fast) var(--effects);
 }
@@ -766,7 +763,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
   cursor: pointer;
   transition: background-color var(--effects-fast) var(--effects), border-color var(--effects-fast) var(--effects), color var(--effects-fast) var(--effects);
 }
-.chip svg.i { width: 1rem; height: 1rem; color: var(--on-surface-variant); }
+.chip svg.i { color: var(--on-surface-variant); }
 .chip:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
 .chip:active, .menu-item:active, .select:active, .btn.neutral:active, .btn.text:active, .quick .btn:active, .row-details > summary:active { background-image: linear-gradient(var(--state-pressed), var(--state-pressed)); }
 .chip[aria-pressed="true"] { background: var(--primary-container); color: var(--on-primary-container); }
@@ -881,10 +878,8 @@ a.row { text-decoration: none; color: var(--on-surface); }
 .row > svg.i { color: var(--on-surface-variant); }
 /* A leading glyph takes a tile's 32 px column, so text starts at one place on every screen. */
 .row > svg.i:first-child { margin-inline: 7px; }
-.row > svg.i:last-child { color: var(--on-surface-variant); width: 1rem; height: 1rem; }
 /* Secondary state markers (one-time code, favorite) stay small and quiet. */
 .row .meta { display: inline-flex; align-items: center; flex: none; color: var(--on-surface-variant); }
-.row .meta svg.i { width: 1rem; height: 1rem; }
 .row .meta.fav { color: var(--favorite); }
 .row .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .row .title { font-size: var(--fs-body-medium); line-height: 1.3; }
@@ -1052,7 +1047,7 @@ a.row { text-decoration: none; color: var(--on-surface); }
 /* The vault's search is led by the rabbit. */
 .search:has(> .lead) { padding-inline-start: 7px; }
 .search .lead { width: 1.375rem; height: 1.375rem; border-radius: 5px; flex: none; }
-.search svg.i { width: 1.125rem; height: 1.125rem; color: var(--on-surface-variant); }
+.search svg.i { color: var(--on-surface-variant); }
 .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: var(--fs-body-medium); }
 .search input::placeholder { color: var(--on-surface-variant); }
 
@@ -1064,7 +1059,7 @@ a.row { text-decoration: none; color: var(--on-surface); }
   background: var(--error-container); color: var(--error);
   font-size: var(--fs-body-small);
 }
-.error svg.i { width: 1rem; height: 1rem; margin-top: 1px; }
+.error svg.i { margin-top: 1px; }
 .note { color: var(--on-surface-variant); font-size: var(--fs-body-small); text-align: center; margin: 0; }
 .progress { height: 4px; border-radius: var(--corner-full); overflow: hidden; background: var(--outline-variant); }
 .progress::after {
@@ -1138,7 +1133,6 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
   font-size: var(--fs-body-small); font-weight: 500; white-space: nowrap; cursor: pointer;
   transition: background-color var(--effects-fast) var(--effects), color var(--effects-fast) var(--effects);
 }
-.nav button svg.i { width: 1.25rem; height: 1.25rem; }
 /* The other tabs' names are in their tooltips, and for screen readers. */
 .nav button:not([aria-current="page"]) .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .nav button:hover { color: var(--on-surface); background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
@@ -1185,7 +1179,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 }
 .menu-item:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
 .menu-item[aria-checked="true"] { color: var(--link); }
-.menu-item svg.i { width: 1.125rem; height: 1.125rem; color: var(--on-surface-variant); }
+.menu-item svg.i { color: var(--on-surface-variant); }
 .menu-item:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 .menu-item[aria-checked="true"] svg.i { color: var(--primary); }
 .menu-gap { width: 16px; flex: none; }
@@ -1228,7 +1222,6 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
   /* Every row's tools, websites and files too, in the same columns. */
   .item-page .row > .field-actions, .item-page .field-row:has(.value.mono) > .field-actions { margin-top: 0; gap: 0; }
   .item-page .row > .field-actions .icon-btn { width: 1.75rem; height: 1.75rem; }
-  .item-page .row > .field-actions .icon-btn svg.i { width: 1.125rem; height: 1.125rem; }
 }
 .quick { display: flex; flex-wrap: wrap; gap: 8px; }
 .quick .btn { border-color: transparent; background: var(--primary-container); color: var(--on-primary-container); }
@@ -1451,7 +1444,6 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .generated-meta > span > span { white-space: nowrap; } /* a line never ends in "2" with "symbols" on the next */
 .generated-meta .d { color: var(--digit); }
 .generated-meta .s { color: var(--symbol); }
-.generated-meta svg.i { width: 14px; height: 14px; }
 .generated-meta.done { color: var(--success); }
 /* The bits' info button keeps the line's height: 24px is still a full touch target. */
 .generated-meta .icon-btn { width: 24px; height: 24px; margin: -4px 0; }
@@ -1513,7 +1505,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 /* Above a form's sticky footer (--foot: popup.ts render), never on its Save. */
 #app.has-foot .toast { bottom: calc(var(--foot) + 12px); }
 .toast.error-toast { background: var(--error); color: var(--on-primary); }
-.toast svg.i { width: 1.125rem; height: 1.125rem; color: currentColor; }
+.toast svg.i { color: currentColor; }
 .btn.text.toast-action { margin: -4px -8px -4px 4px; color: var(--inverse-primary); }
 .btn.text.toast-action:hover { background-image: linear-gradient(rgb(from var(--inverse-on-surface) r g b / 0.08), rgb(from var(--inverse-on-surface) r g b / 0.08)); }
 .btn.text.toast-action:focus-visible { box-shadow: 0 0 0 2px var(--inverse-surface), 0 0 0 4px var(--inverse-primary); }
@@ -1550,7 +1542,6 @@ body.frame .row { min-height: 44px; padding: 4px 12px; border-radius: var(--corn
 body.frame .row .tile { width: 28px; height: 28px; }
 /* Chrome's dropdown rows are quiet: a bare key (card, person) glyph instead of the list's colored monograms. */
 body.frame .row .tile:not(:has(img)):not(.card-tile) { background: transparent; color: var(--on-surface-variant); }
-body.frame .row .tile svg.i { width: 1.25rem; height: 1.25rem; }
 body.frame .menu-foot .icon-btn:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 body.frame .row .title { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The keyboard row is a filled highlight, as in Chrome's dropdown, not a ring. */
@@ -1568,7 +1559,7 @@ body.frame .gen-panel .row .title { color: var(--on-surface-variant); }
 .gen-panel .stepper { margin-inline-end: 0; }
 .gen-panel .stepper input.value-badge { width: 52px; }
 .gen-panel .panel-foot { display: flex; justify-content: flex-end; }
-body.frame .row > svg.i { width: 1.25rem; height: 1.25rem; margin-inline: 4px; }
+body.frame .row > svg.i { margin-inline: 5px; }
 .bar { display: flex; flex-direction: column; gap: 12px; padding: 12px; } /* + the frame's 4 px: Chrome's 16 px bubble inset; the frame grows to its content (bar.ts) */
 .bar .top { position: static; align-items: flex-start; gap: 12px; min-height: 0; margin: 0; padding: 0; background: transparent; }
 .bar strong { font-size: var(--fs-title-small); font-weight: 500; }
@@ -1714,7 +1705,7 @@ body.warn-page { width: auto; min-height: 100vh; display: grid; place-items: cen
 .warn-card { max-width: 32rem; display: grid; gap: 0.75rem; }
 .warn-brand { display: flex; align-items: center; gap: 0.5rem; font-weight: 500; }
 .warn-brand img { width: 24px; height: 24px; }
-.warn-card > svg.i { width: 2.5rem; height: 2.5rem; color: var(--error); }
+.warn-card > svg.i { width: 2.5rem; height: 2.5rem; stroke-width: 1.5; color: var(--error); }
 .warn-card h1 { margin: 0; font-size: 1.4rem; }
 .warn-card p { margin: 0; }
 .warn-card .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem; }

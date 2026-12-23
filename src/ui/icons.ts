@@ -1,4 +1,4 @@
-// Lucide icons (lucide.dev), 24x24 outline glyphs drawn with round 1.75 px strokes at every size.
+// Lucide icons (lucide.dev), 24x24 outline glyphs, drawn at 18 or 16 px in their own proportions (popup.css svg.i).
 // Source: lucide-static 1.68.0, ISC License. Path data is used verbatim; <circle>, <line> and <rect>
 // elements are rewritten as the equivalent paths so every glyph is a list of paths.
 // Rows reserve the same 18px slot, so labels start on one vertical line on every screen.
