@@ -160,6 +160,28 @@ await step("an abandoned two-step login frees its master key without the popup",
   await expectUnlocked();
 });
 
+await step("log out, log in and log out again: the first question's timer does not close the second one", async () => {
+  await openSettings("Account");
+  const [first, again] = [page.getByRole("button", { name: "Log out" }), page.getByRole("button", { name: "Click again to log out" })];
+  await first.click();
+  const asked = Date.now();
+  await again.click();
+  await page.getByRole("heading", { name: "Log in" }).waitFor();
+  await loginAs(pbkdf2);
+  await expectUnlocked();
+  await openSettings("Account");
+  // Asked again just before the first question's four seconds are over, looked at just after.
+  assert.ok(Date.now() - asked < 3800, "the login took too long to test this");
+  await page.waitForTimeout(asked + 3500 - Date.now());
+  await first.click();
+  await page.waitForTimeout(asked + 4600 - Date.now());
+  assert.equal(await again.count(), 1, "the question closed early");
+  await again.click();
+  await page.getByRole("heading", { name: "Log in" }).waitFor();
+  await loginAs(pbkdf2);
+  await expectUnlocked();
+});
+
 await step("canceling two-step login clears the code and remember choice", async () => {
   await logout();
   await loginAs(totpUser);

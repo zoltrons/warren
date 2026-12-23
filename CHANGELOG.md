@@ -85,6 +85,7 @@ All notable changes to Warren. Versions match the `v*` release tags.
   Save threw the edit away. Error notices also stay for 6 seconds instead of 2.
 - A double-click no longer counts as both clicks of a two-click action. It could delete an item forever, delete a
   folder, a Send or an attachment, or log out, without the question ever being seen.
+- Logging out again within seconds of the last time: "Click again to log out" stays its full four seconds.
 - Emergency access: taking an account over asks for the new master password twice and says it needs 12 characters. A
   typo used to lock the account for good. The access and waiting-time menus of an invitation have names.
 - A vault or Send list that could not be loaded says so and offers "Try again". Before, it said "Your vault is empty"

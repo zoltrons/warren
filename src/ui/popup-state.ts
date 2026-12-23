@@ -117,6 +117,7 @@ export async function act(req: Request, busyLabel?: string): Promise<boolean> {
   return res.ok;
 }
 
+let disarm: ReturnType<typeof setTimeout> | undefined;
 /** Logging out drops the local vault, PIN and biometric setup: one stray click must not do it, so it takes two. */
 export function armedLogout() {
   // Disarmed on use, so the next session starts unarmed (ui outlives a logout).
@@ -130,7 +131,8 @@ export function armedLogout() {
   render();
   // The label names the offline saves a logout drops: one may have been made since this popup asked for the state.
   void stateRequest({ type: "getState", passive: true }).then(render);
-  setTimeout(() => {
+  clearTimeout(disarm); // one from before a logout and a quick login would end this question early
+  disarm = setTimeout(() => {
     if (!ui.armLogout) return;
     ui.armLogout = false;
     render();
