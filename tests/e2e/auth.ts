@@ -60,21 +60,25 @@ await step("lock drops keys; wrong password rejected; unlock works", async () =>
   await expectUnlocked();
 });
 
+// The "!" is in no id, hash, date or base64 text, so finding this PIN in the storage dump is a leak and not a chance match
+// (four digits turn up in the random ids now and then).
+const PIN = "48!26";
+
 await step("PIN: set in settings, unlocks the locked vault, wrong PIN refused, never stored in clear", async () => {
   await openSettings("Security");
   await page.getByLabel("Unlock with PIN").check();
-  await page.getByLabel("PIN", { exact: true }).fill("4826");
+  await page.getByLabel("PIN", { exact: true }).fill(PIN);
   await click("Set PIN");
   await poll("PIN armed", () => sw.evaluate(async () => !!(await chrome.storage.session.get("session")).session?.pin));
   const dump = await sw.evaluate(async () => JSON.stringify([await chrome.storage.local.get(null), await chrome.storage.session.get(null)]));
-  assert.ok(!dump.includes("4826"), "PIN found in storage");
+  assert.ok(!dump.includes(PIN), "PIN found in storage");
   await page.getByRole("button", { name: "Lock now" }).click();
   await page.getByRole("heading", { name: "Vault locked" }).waitFor();
   assert.equal(await sw.evaluate(() => chrome.offscreen.hasDocument()), false);
   await fill("PIN", "0000");
   await click("Unlock");
   await page.getByRole("alert").filter({ hasText: "Wrong PIN" }).waitFor();
-  await fill("PIN", "4826");
+  await fill("PIN", PIN);
   await click("Unlock");
   await expectUnlocked();
 });
@@ -124,7 +128,7 @@ await step("auto-lock alarm locks the vault", async () => {
   await triggerAutolock("vault locked by alarm", () => sw.evaluate(async () => !(await chrome.storage.session.get("session")).session?.unlocked));
   await open();
   await page.getByRole("heading", { name: "Vault locked" }).waitFor();
-  await fill("PIN", "4826");
+  await fill("PIN", PIN);
   await click("Unlock");
   await expectUnlocked();
 });
