@@ -34,6 +34,7 @@ export {
   setIconBase,
   spacer,
   tile,
+  tileHue,
   toast,
   toastEl,
   toastId,

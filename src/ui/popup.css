@@ -1,7 +1,8 @@
 /* ============================================================================
    Warren popup.
 
-   Visual language: Warren's own palette on Chrome's structure. Colors: a warm snow page with white tonal cards
+   Visual language: Warren's own palette on Chrome's structure. Colors: a warm page a step under the
+   brand's snow, with the white bars above it and white cards lying on it
    (a deep, quiet cherry in dark, darker than the logo's night cherry so the ear pink carries); raspberry (light) / a lifted ear pink (dark, Material's light dark-theme tone) for the primary action and focus,
    ear-pink washes for selection; brand
    tints for state layers (brand/README.md). The tokens are Material 3's own (m3.material.io, Nov 2026): color roles
@@ -33,10 +34,10 @@
   color-scheme: light;
 
   /* surfaces: page, tonal card, menu/dialog, field/inset */
-  --surface: #fff7f8;
+  --surface: #f9f3f4;
   --surface-container: #ffffff;
   --surface-container-high: #ffffff;
-  --surface-dim: #fcedf0;
+  --surface-dim: #f4eaec;
 
   /* interaction: Material state layers in the on-surface color (hover 8 %, focus and press 10 %); the selection
      keeps the brand tint */
@@ -84,10 +85,20 @@
   --warning: var(--ink-yellow);
   --warning-weak: rgba(134 98 9 / 0.1);
   --error: var(--ink-red);
-  --error-container: rgba(200 40 60 / 0.08);
+  --error-container: rgba(200 40 60 / 0.06);
   --attention: var(--ink-violet);
   --attention-weak: rgba(111 74 197 / 0.1);
 
+  /* A card lies on the page: an edge you feel more than see, and Chrome's soft two-step card shadow. The dark themes
+     have no light to cast one, so there a card catches it on its top edge instead. */
+  --shadow-card: 0 0 0 1px rgba(42 10 26 / 0.05), 0 1px 2px rgba(42 10 26 / 0.07), 0 3px 8px -2px rgba(42 10 26 / 0.07);
+  /* the one card a screen is about (a generated password) */
+  --shadow-hero: 0 0 0 1px rgba(42 10 26 / 0.05), 0 1px 2px rgba(42 10 26 / 0.08), 0 8px 20px -6px rgba(42 10 26 / 0.16);
+  /* what a bar casts on the page that scrolls under it */
+  --shadow-bar: 0 1px 0 rgba(42 10 26 / 0.06), 0 4px 10px -4px rgba(42 10 26 / 0.14);
+  --shadow-foot: 0 -1px 0 rgba(42 10 26 / 0.06), 0 -4px 10px -6px rgba(42 10 26 / 0.12);
+  /* filled controls: light on the top edge, a hair of shadow under the bottom one */
+  --shadow-button: inset 0 1px 0 rgba(255 255 255 / 0.18), 0 1px 2px rgba(42 10 26 / 0.22);
   /* elevation (Material levels 1-3): card / menu / dialog */
   --shadow-low: 0 1px 2px rgba(0 0 0 / 0.3), 0 1px 3px 1px rgba(0 0 0 / 0.15);
   --shadow-med: 0 1px 2px rgba(0 0 0 / 0.3), 0 2px 6px 2px rgba(0 0 0 / 0.15);
@@ -118,7 +129,11 @@
 
   /* monogram tiles: the name's hue mixed into the surface, so every tile shares the page's warmth;
      the letter is the hue mixed into the text color */
-  --tile-mix: 16%;
+  --tile-mix: 20%;
+  --tile-light: 45%;
+  --bar-tint: 9%;
+  /* a second button on a tinted bar */
+  --bar-button: var(--surface-container);
   --tile-ink-mix: 85%;
   --switch-off: rgba(42 10 26 / 0.6);
   --switch-on: var(--primary);
@@ -188,14 +203,22 @@
   --error-container: rgba(245 119 131 / 0.16);
   --attention: var(--ink-violet);
   --attention-weak: rgba(190 157 240 / 0.16);
+  --shadow-card: 0 0 0 1px rgba(255 211 220 / 0.05), inset 0 1px 0 rgba(255 247 248 / 0.06), 0 2px 6px rgba(0 0 0 / 0.35);
+  --shadow-hero: 0 0 0 1px rgba(255 211 220 / 0.09), inset 0 1px 0 rgba(255 247 248 / 0.09), 0 8px 20px -4px rgba(0 0 0 / 0.55);
+  --shadow-bar: 0 1px 0 rgba(255 211 220 / 0.1), 0 4px 12px -2px rgba(0 0 0 / 0.5);
+  --shadow-foot: 0 -1px 0 rgba(255 211 220 / 0.1), 0 -4px 12px -4px rgba(0 0 0 / 0.45);
+  --shadow-button: inset 0 1px 0 rgba(255 255 255 / 0.22), 0 1px 2px rgba(0 0 0 / 0.5);
   --shadow-low: 0 1px 2px rgba(0 0 0 / 0.5), 0 1px 3px 1px rgba(0 0 0 / 0.3);
   --shadow-med: 0 0 0 1px rgba(227 227 227 / 0.08), 0 1px 2px rgba(0 0 0 / 0.5), 0 2px 6px 2px rgba(0 0 0 / 0.3);
   --shadow-high: 0 0 0 1px rgba(227 227 227 / 0.08), 0 1px 3px rgba(0 0 0 / 0.5), 0 4px 8px 3px rgba(0 0 0 / 0.3);
   --switch-off: rgba(255 247 248 / 0.5);
   --switch-on: #ffd3dc;
   --switch-thumb: #170a11;
-  --tile-mix: 32%;
-  --tile-ink-mix: 90%;
+  --tile-mix: 34%;
+  --tile-light: 10%;
+  --bar-tint: 13%;
+  --bar-button: rgba(255 247 248 / 0.1);
+  --tile-ink-mix: 65%;
   --plate-dark-icon: #f3e9ec;
   --plate-light-icon: var(--surface-dim);
   --favorite: #ffc83d;
@@ -240,14 +263,22 @@
     --error-container: rgba(245 119 131 / 0.16);
     --attention: var(--ink-violet);
     --attention-weak: rgba(190 157 240 / 0.16);
+    --shadow-card: 0 0 0 1px rgba(255 211 220 / 0.05), inset 0 1px 0 rgba(255 247 248 / 0.06), 0 2px 6px rgba(0 0 0 / 0.35);
+    --shadow-hero: 0 0 0 1px rgba(255 211 220 / 0.09), inset 0 1px 0 rgba(255 247 248 / 0.09), 0 8px 20px -4px rgba(0 0 0 / 0.55);
+    --shadow-bar: 0 1px 0 rgba(255 211 220 / 0.1), 0 4px 12px -2px rgba(0 0 0 / 0.5);
+    --shadow-foot: 0 -1px 0 rgba(255 211 220 / 0.1), 0 -4px 12px -4px rgba(0 0 0 / 0.45);
+    --shadow-button: inset 0 1px 0 rgba(255 255 255 / 0.22), 0 1px 2px rgba(0 0 0 / 0.5);
     --shadow-low: 0 1px 2px rgba(0 0 0 / 0.5), 0 1px 3px 1px rgba(0 0 0 / 0.3);
     --shadow-med: 0 0 0 1px rgba(227 227 227 / 0.08), 0 1px 2px rgba(0 0 0 / 0.5), 0 2px 6px 2px rgba(0 0 0 / 0.3);
     --shadow-high: 0 0 0 1px rgba(227 227 227 / 0.08), 0 1px 3px rgba(0 0 0 / 0.5), 0 4px 8px 3px rgba(0 0 0 / 0.3);
     --switch-off: rgba(255 247 248 / 0.5);
     --switch-on: #ffd3dc;
     --switch-thumb: #170a11;
-    --tile-mix: 32%;
-    --tile-ink-mix: 90%;
+    --tile-mix: 34%;
+    --tile-light: 10%;
+    --bar-tint: 13%;
+    --bar-button: rgba(255 247 248 / 0.1);
+    --tile-ink-mix: 65%;
     --plate-dark-icon: #f3e9ec;
     --plate-light-icon: var(--surface-dim);
     --favorite: #ffc83d;
@@ -276,7 +307,7 @@ html, body { margin: 0; }
 /* Paint the root canvas too: body has container-type: inline-size, which stops body's background from propagating
    below short centered screens (locked, setup). */
 /* What takes focus scrolls clear of the sticky header, and of a form's footer or the tab bar. */
-html { background: var(--surface); scroll-padding-block: 56px 76px; }
+html { background: var(--surface); scroll-padding-block: 68px 76px; }
 /* The action popup sizes itself to its content, up to Chrome's 600 px limit. Asking for the limit keeps the
    window the same height on every screen; taller screens scroll. The gutter does the same for the width. */
 html:not(.frame, .panel) { scrollbar-gutter: stable; }
@@ -320,6 +351,7 @@ input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none; appearance: none;
   width: 16px; height: 16px; margin-top: -6px;
   border: 0; border-radius: 50%; background: var(--switch-on);
+  box-shadow: 0 0 0 2px var(--surface-container), 0 1px 4px rgb(0 0 0 / 0.35);
 }
 input[type="range"]:focus-visible::-webkit-slider-thumb {
   box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus-ring);
@@ -351,6 +383,8 @@ svg.i.solid { fill: currentColor; }
 /* Focus: a 2 px ring for keyboard users; fields only turn their own border to the brand color. */
 :focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
 /* Forced colors (Windows High Contrast) drop box-shadows: an outline in the system highlight keeps focus visible. */
+/* They drop shadows too: the bars and cards get plain edges back. */
+@media (forced-colors: active) { .nav, .editor-footer { border-top: 1px solid; } .group, .generated, .notes, .score-card { border: 1px solid; } }
 @media (forced-colors: active) { *:focus-visible { outline: 2px solid Highlight !important; outline-offset: 1px; } }
 /* The wrapper already paints the ring; a second one on the control looks like a box in a box. */
 .search input:focus-visible,
@@ -390,8 +424,9 @@ label.btn:has(> input[type="file"]:focus-visible) { box-shadow: 0 0 0 2px var(--
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  --gap: 12px; gap: var(--gap);
   padding: 16px 16px 20px; /* Chrome's 16 px bubble inset */
+  --bar: var(--surface-container);
 }
 .page.center { justify-content: flex-start; padding-top: 56px; }
 .page.center .brand { margin-bottom: 4px; }
@@ -400,10 +435,20 @@ label.btn:has(> input[type="file"]:focus-visible) { box-shadow: 0 0 0 2px var(--
 
 .top {
   display: flex; align-items: center; gap: 4px;
-  min-height: 44px;
-  background: var(--surface);
+  min-height: 56px;
   position: sticky; top: 0; z-index: 4;
-  padding: 2px 16px; margin: -2px -16px;
+  padding: 8px 16px; margin: -16px -16px 0;
+}
+/* The bars are the browser's toolbar: one material with the tab bar, a step above the page. Painted past the column
+   (border-image), so in a wide panel or tab they still run from edge to edge. */
+.page > .top, .list-page > .filter-bar, .item-page > .hero, .item-page > .quick {
+  border-image: linear-gradient(var(--bar), var(--bar)) fill 0 / / 0 100vmax;
+}
+.page > .top { animation: bar-lift linear both; animation-timeline: scroll(root); animation-range: 0 24px; }
+@keyframes bar-lift { from { box-shadow: 0 1px 0 transparent; } to { box-shadow: var(--shadow-bar); } }
+/* The last strip of a bar draws its edge, for as long as the page has not scrolled. */
+.page:not(.list-page, .item-page) > .top, .list-page > .filter-bar, .list-page > .top:has(+ .filter-bar[hidden]), .item-page > .quick, .item-page > .hero:not(:has(+ .quick)) {
+  border-image-source: linear-gradient(var(--bar) calc(100% - 1px), var(--outline-variant) 0);
 }
 .top h1 { font-size: var(--fs-title-medium); font-weight: 500; line-height: 1.25; margin: 0; flex: 1; min-width: 0; }
 .top h1.ellipsis { font-size: var(--fs-title-small); }
@@ -497,7 +542,8 @@ button.heads-main { cursor: pointer; }
 /* ---------- brand ---------- */
 
 .brand { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 12px 0 4px; }
-.logo { width: 48px; height: 48px; }
+.logo { width: 64px; height: 64px; }
+img.logo { border-radius: 16px; box-shadow: var(--shadow-hero); }
 /* A glyph instead of the app icon (locked, passkey, re-prompt screens): a tinted badge. */
 /* A screen inside the unlocked vault (reprompt) shows its glyph plain; the lock and passkey screens show the logo. */
 div.logo { display: grid; place-items: center; color: var(--on-surface-variant); }
@@ -512,7 +558,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 .field {
   display: flex; align-items: center; gap: 12px;
   padding: 5px 8px 5px 12px;
-  background: transparent;
+  background: var(--surface-container);
   border: 1px solid var(--outline);
   border-radius: var(--corner-small);
   transition: border-color var(--effects-fast) var(--effects), box-shadow var(--effects-fast) var(--effects);
@@ -581,7 +627,8 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
   transition: background-color var(--effects-fast) var(--effects), border-color var(--effects-fast) var(--effects), color var(--effects-fast) var(--effects);
 }
 .btn svg.i { width: 1rem; height: 1rem; }
-.btn.filled { background: var(--primary); color: var(--on-primary); }
+.btn.filled { background: var(--primary); color: var(--on-primary); box-shadow: var(--shadow-button); }
+.btn.filled:disabled { box-shadow: none; }
 .btn.filled:hover { background-image: linear-gradient(rgb(from var(--on-primary) r g b / 0.08), rgb(from var(--on-primary) r g b / 0.08)); }
 .btn.filled:active { background-image: linear-gradient(rgb(from var(--on-primary) r g b / 0.1), rgb(from var(--on-primary) r g b / 0.1)); }
 .btn.tonal { background: var(--primary-container); color: var(--on-primary-container); }
@@ -598,6 +645,10 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 .login-links .btn.text { justify-content: center; }
 .btn.small { height: 32px; padding: 0 12px; font-size: var(--fs-body-small); }
 .btn:disabled { opacity: var(--disabled); cursor: default; }
+/* Sign-in and lock: light from the toolbar's side falls down the page, and the other way in is a raised pill. */
+.page.center { border-image: linear-gradient(var(--bar), transparent 260px) fill 0 / / 0 100vmax; }
+.page:not(.center) > .brand:first-child { border-image: linear-gradient(var(--bar), transparent) fill 0 / / 16px 100vmax 0; } /* the passkey window */
+.page.center .btn.tonal { background: var(--surface-container); box-shadow: var(--shadow-card); }
 .actions { display: flex; flex-direction: column; gap: 8px; }
 .actions.apart { margin-top: 0; }
 .row-actions { display: flex; flex-direction: row; justify-content: flex-end; gap: 8px; }
@@ -605,7 +656,8 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 /* ---------- vault filters and chips ---------- */
 
 .filter-bar {
-  display: flex; align-items: center; gap: 4px; margin-block: -4px;
+  display: flex; align-items: center; gap: 4px;
+  margin: calc(-1 * var(--gap)) -16px 0; padding: 0 12px 8px;
   anchor-name: --vault-filters;
 }
 .filter-trigger {
@@ -656,7 +708,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 }
 .menu.filter-panel {
   position-anchor: --vault-filters; position-area: none; position-try-fallbacks: none;
-  top: anchor(bottom); left: anchor(left); width: min(anchor-size(width), 360px);
+  top: anchor(bottom); left: calc(anchor(left) + 12px); width: min(anchor-size(width) - 24px, 360px);
   max-height: min(62dvh, 400px); padding: 6px; gap: 6px;
   border: 1px solid var(--outline-variant); box-shadow: var(--shadow-med);
 }
@@ -772,6 +824,8 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
   border-radius: var(--corner-medium);
   overflow: hidden;
 }
+.group, .notes, .score-card, .notice.banner, .form-row, .check-card { box-shadow: var(--shadow-card); }
+.group .check-card { border-radius: 0; box-shadow: none; }
 .row {
   display: flex; align-items: center; gap: 12px;
   padding: 8px 12px; min-height: 48px; width: 100%; /* row: 48 px */
@@ -943,22 +997,25 @@ a.row { text-decoration: none; color: var(--on-surface); }
 /* monogram / favicon tile (radius size/5, 40% black letter) */
 .tile {
   width: 32px; height: 32px; flex: none;
-  border-radius: var(--corner-small);
+  border-radius: 9px;
   display: grid; place-items: center;
-  font-weight: 500; font-size: var(--fs-body-small);
-  background: color-mix(in oklab, var(--tile, var(--on-surface-variant)) var(--tile-mix), var(--surface-container));
+  font-weight: 600; font-size: var(--fs-body-medium);
+  /* A small object, not a swatch: lighter where light falls, an edge of its own hue. */
+  --face: color-mix(in oklab, var(--tile, var(--on-surface-variant)) var(--tile-mix), var(--surface-container));
+  background: linear-gradient(color-mix(in oklab, var(--face), white var(--tile-light)), var(--face));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tile, var(--on-surface-variant)) 18%, transparent), 0 1px 2px rgba(42 10 26 / 0.08);
   color: color-mix(in oklab, var(--tile, var(--on-surface-variant)) var(--tile-ink-mix), var(--on-surface));
 }
 .tile:has(img) { background: var(--surface-dim); }
 .tile.tone-dark { background: var(--plate-dark-icon); }
 .tile.tone-light { background: var(--plate-light-icon); }
-.tile.card-tile { background: transparent; }
+.tile.card-tile { background: transparent; box-shadow: none; }
 /* A kind glyph instead of a monogram (Send rows), on the brand tint. */
 .tile.glyph { background: var(--primary-container); color: var(--on-primary-container); }
-.card-mark { width: 30px; height: auto; border-radius: 3px; box-shadow: 0 0 0 1px var(--outline-variant); }
+.card-mark { width: 30px; height: auto; border-radius: 4px; box-shadow: 0 0 0 1px var(--outline-variant), 0 1px 3px rgba(42 10 26 / 0.25); }
 .hero .card-mark { width: 40px; }
 .tile img { width: 20px; height: 20px; object-fit: contain; }
-.hero .tile { width: 44px; height: 44px; border-radius: var(--corner-small); font-size: var(--fs-title-medium); }
+.hero .tile { width: 48px; height: 48px; border-radius: 13px; font-size: 1.25rem; }
 .hero .tile img { width: 24px; height: 24px; object-fit: contain; }
 
 /* ---------- switches (Chrome's toggle: outlined track and small knob off, filled track and larger knob on) ---------- */
@@ -975,6 +1032,7 @@ a.row { text-decoration: none; color: var(--on-surface); }
   content: ""; position: absolute; top: 3px; left: 3px;
   width: 14px; height: 14px; border-radius: 50%;
   background: var(--switch-off);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
   transform: scale(calc(10 / 14));
   transition: transform var(--spatial-fast) var(--spatial), background-color var(--effects-fast) var(--effects);
 }
@@ -992,12 +1050,13 @@ a.row { text-decoration: none; color: var(--on-surface); }
   display: flex; align-items: center; gap: 8px;
   height: 2.25rem; padding: 0 4px 0 12px;
   border: 1px solid transparent; border-radius: var(--corner-full);
-  background: var(--surface-container); color: var(--on-surface-variant);
+  background: var(--surface-dim); color: var(--on-surface-variant); /* the address bar: a tinted pill in the toolbar */
   flex: 1; min-width: 0;
   transition: border-color var(--effects-fast) var(--effects), box-shadow var(--effects-fast) var(--effects);
 }
-.search:focus-within { border-color: var(--focus-ring); box-shadow: inset 0 0 0 1px var(--focus-ring); background: var(--surface); }
-.page > .search { flex: none; }
+.search:focus-within { border-color: var(--focus-ring); box-shadow: inset 0 0 0 1px var(--focus-ring); background: var(--surface-container); }
+.page > .search { flex: none; background: var(--surface-container); box-shadow: var(--shadow-card); }
+.page > .search:focus-within { box-shadow: inset 0 0 0 1px var(--focus-ring); }
 .search svg.i { width: 1.125rem; height: 1.125rem; color: var(--on-surface-variant); }
 .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: var(--fs-body-medium); }
 .search input::placeholder { color: var(--on-surface-variant); }
@@ -1054,7 +1113,7 @@ a.row { text-decoration: none; color: var(--on-surface); }
 /* Settings: one block per section (popup.ts section()), spaced like the page. */
 .settings-section { display: flex; flex-direction: column; gap: inherit; }
 .settings-feedback {
-  position: sticky; top: 44px; z-index: 3;
+  position: sticky; top: 56px; z-index: 3;
   display: flex; flex-direction: column; gap: 8px;
   background: var(--surface); padding-block: 4px;
 }
@@ -1068,8 +1127,8 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .nav {
   display: flex; gap: 2px;
   background: var(--surface-container);
-  border-top: 1px solid var(--outline-variant);
-  padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+  box-shadow: var(--shadow-foot);
+  padding: 5px 8px calc(4px + env(safe-area-inset-bottom));
   position: sticky; bottom: 0; z-index: 6;
 }
 .nav button {
@@ -1151,8 +1210,8 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 /* Long labels wrap instead of pushing past the edge (large text, narrow panel). */
 .btn.add-page { white-space: normal; height: auto; min-height: 32px; text-align: start; }
 /* New item / New Send: the one filled control in the header, so creating stays the obvious action. */
-.icon-btn.add { background: var(--primary-container); color: var(--on-primary-container); }
-.icon-btn.add:hover { background-image: linear-gradient(var(--state-pressed), var(--state-pressed)); }
+.icon-btn.add { background: var(--primary); color: var(--on-primary); box-shadow: var(--shadow-button); }
+.icon-btn.add:hover { color: var(--on-primary); background-image: linear-gradient(rgb(from var(--on-primary) r g b / 0.12), rgb(from var(--on-primary) r g b / 0.12)); }
 .icon-btn.add:active { background-image: linear-gradient(var(--state-pressed), var(--state-pressed)); }
 
 /* skeletons */
@@ -1167,13 +1226,17 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 
 /* ---------- item view ---------- */
 
+/* An item's bar wears a breath of its tile's hue, so each one opens as itself, as a tab group does in the tab strip. */
+.item-page { --bar: color-mix(in oklab, var(--tile) var(--bar-tint), var(--surface-container)); }
 .hero { display: flex; align-items: center; gap: 12px; }
+.item-page > .hero { margin: calc(-1 * var(--gap)) -16px 0; padding: 0 16px 12px; }
+.item-page > .quick { margin: calc(-1 * var(--gap)) -16px 0; padding: 0 16px 12px; }
 .hero .body { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
-.hero h1 { margin: 0; font-size: var(--fs-title-medium); font-weight: 500; line-height: 1.25; word-break: break-word; }
+.hero h1 { margin: 0; font-size: var(--fs-title-large); font-weight: 500; line-height: 1.25; word-break: break-word; }
 .hero .sub { color: var(--on-surface-variant); font-size: var(--fs-body-small); }
 .quick { display: flex; flex-wrap: wrap; gap: 8px; }
-.quick .btn { border-color: var(--outline-variant); background: transparent; color: var(--link); }
-.quick .btn.tonal { border-color: transparent; background: var(--primary-container); color: var(--on-primary-container); }
+.quick .btn { border-color: transparent; background: var(--bar-button); color: var(--link); box-shadow: var(--shadow-card); }
+.quick .btn.tonal { background: var(--primary); color: var(--on-primary); box-shadow: var(--shadow-button); }
 .quick .btn:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
 .caption a, .warn-card a { color: var(--link); }
 .caption { margin: -4px 0 0; font-size: var(--fs-body-small); color: var(--on-surface-variant); }
@@ -1263,7 +1326,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
   display: flex; flex-direction: column; gap: 2px;
   padding: 4px; border-radius: var(--corner-small);
   /* A website box's input is borderless, so the box is its edge: the field's 3:1 outline. */
-  background: transparent; border: 1px solid var(--outline);
+  background: var(--surface-container); border: 1px solid var(--outline);
 }
 .field-card-top, .field-card-bottom { display: flex; align-items: center; gap: 4px; }
 /* Drag to reorder: the grip leads the card's actions; the card dims while dragged, its target gets an outline. */
@@ -1312,8 +1375,8 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
   position: sticky; bottom: 0; z-index: 3;
   margin: auto -16px -20px;
   padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
-  background: var(--surface);
-  border-top: 1px solid var(--outline-variant);
+  border-image: linear-gradient(var(--surface-container), var(--surface-container)) fill 0 / / 0 100vmax;
+  box-shadow: var(--shadow-foot);
 }
 .editor-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .editor-footer > .error { flex: 1 0 100%; }
@@ -1329,7 +1392,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
   display: flex; flex-direction: column; gap: 12px;
   padding: 16px 12px; /* the rows' inset below, so the value starts on their labels' line */
   background: var(--surface-container);
-  border-radius: var(--corner-medium);
+  border-radius: var(--corner-medium); box-shadow: var(--shadow-hero);
 }
 .generated-line { display: flex; align-items: center; gap: 8px; }
 .generated-line .icon-btn { margin-right: -8px; color: var(--on-surface-variant); }
@@ -1481,7 +1544,7 @@ body.frame .group { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavio
 .menu-foot .row { flex: 1; min-width: 0; }
 body.frame .menu-foot .row { min-height: 36px; color: var(--on-surface-variant); }
 body.frame .menu-foot .row .title { font-weight: 400; }
-body.frame .group { border: 0; border-radius: 0; background: transparent; }
+body.frame .group { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 body.frame .group > * + * { border-top: 0; }
 body.frame .row { min-height: 44px; padding: 4px 12px; border-radius: var(--corner-small); cursor: pointer; }
 body.frame .row .tile { width: 28px; height: 28px; }
@@ -1597,12 +1660,12 @@ html[data-nav="fade"]::view-transition-old(root), html[data-nav="fade"]::view-tr
 @media (prefers-reduced-motion: reduce) {
   .progress::after { animation: none !important; width: 100%; opacity: 0.5; }
   .spin svg.i { animation-duration: var(--tick) !important; animation-iteration-count: infinite !important; }
-  .chips.scroll, .bar-title { animation-duration: auto !important; }
+  .chips.scroll, .bar-title, .page > .top { animation-duration: auto !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
 [data-motion="off"] .progress::after { animation: none !important; width: 100%; opacity: 0.5; }
 [data-motion="off"] .spin svg.i { animation-duration: var(--tick) !important; animation-iteration-count: infinite !important; }
-[data-motion="off"] :is(.chips.scroll, .bar-title) { animation-duration: auto !important; }
+[data-motion="off"] :is(.chips.scroll, .bar-title, .page > .top) { animation-duration: auto !important; }
 [data-motion="off"]::view-transition-group(*), [data-motion="off"]::view-transition-old(*), [data-motion="off"]::view-transition-new(*) { animation: none !important; }
 
 /* ---------- width and density (Settings → Appearance) ---------- */
@@ -1610,7 +1673,7 @@ html[data-nav="fade"]::view-transition-old(root), html[data-nav="fade"]::view-tr
 [data-width="extraWide"] body:not(.panel):not(.frame) { width: 600px; }
 html[data-compact="on"]:not(.frame) .row { min-height: 40px; padding-block: 4px; }
 html[data-compact="on"]:not(.frame) .row-main { margin-block: -4px; padding-block: 4px; }
-html[data-compact="on"]:not(.frame) .page { gap: 8px; }
+html[data-compact="on"]:not(.frame) .page { --gap: 8px; }
 .page > .btn.text.small:not(.server-link), .page > .chip.small { align-self: flex-start; }
 
 /* ---------- Large Type, notes toggle, rendered notes, warning sub-line ---------- */

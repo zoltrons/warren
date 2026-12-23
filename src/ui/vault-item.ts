@@ -51,6 +51,7 @@ import {
   st,
   str,
   tile,
+  tileHue,
   timers,
   topBar,
   webUrl,
@@ -414,6 +415,7 @@ export function itemView(ctx: Ctx, id: string): HTMLElement {
     "div",
     {
       class: "page item-page",
+      style: tileHue(str(item.name)),
       // A dropped file must never navigate the popup away; on an editable personal item it becomes an attachment.
       ondragover: (e: DragEvent) => e.preventDefault(),
       ondrop: (e: DragEvent) => {
