@@ -51,9 +51,10 @@ these and every theme token pair; it runs in `npm run check`.
 
 ### In the interface
 
-Neutrals lean to cherry but stay quiet; the accent (raspberry in light, a softened ear pink `#EE6A89` in dark) marks a
-screen's one main action, the focused field and switches. Flat surfaces: no gradients, glows, glass or tinted shadows.
-Item tiles use calmer versions of the six inks (`--tile-*` in `popup.css`) under a snow letter, night cherry on yellow.
+The ground is snow by day and a deep night cherry by night, cards a blush or cherry step on it. The accent (raspberry in
+light, a softened ear pink `#FF7390` in dark) marks a screen's one main action, the focused field and switches; other
+buttons are a wash of it. Flat surfaces: no gradients, glows, glass or tinted shadows. Item tiles use the six inks at
+full strength (`--tile-*` in `popup.css`) under a snow letter, night cherry on yellow.
 
 ## Store listing
 

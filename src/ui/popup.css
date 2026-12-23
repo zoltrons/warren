@@ -1,9 +1,9 @@
 /* ============================================================================
    Warren popup.
 
-   Visual language: one calm window in neutrals that lean to cherry. Surfaces are flat steps of one ramp; no gradients,
+   Visual language: one calm window in the brand's snow and night cherry. Surfaces are flat steps of one ramp; no gradients,
    glows, glass or tinted shadows. Raspberry (light) or a softened ear pink (dark) is spent on the screen's one main
-   action, the focused field and switches, so it still says something; other buttons are neutral. What floats (the tab
+   action, the focused field and switches; other buttons are a wash of it. What floats (the tab
    capsule, menus, notices) has a grey shadow. Item tiles carry the six inks, flat. The rabbit of the logo leads the search
    and peeks over the lock.
    Token names are Material 3's (m3.material.io): color roles, state-layer opacities, the motion system's web curves, at
@@ -31,16 +31,16 @@
   color-scheme: light;
 
   /* surfaces: page, tonal card, menu/dialog, field/inset */
-  --surface: #fdfafa;
-  --surface-container: #f6f0f1;
+  --surface: #fff7f8;
+  --surface-container: #fdeef1;
   --surface-container-high: #ffffff;
-  --surface-dim: #f1e9eb;
+  --surface-dim: #fae3e8;
 
   /* interaction: Material state layers in the on-surface color (hover 8 %, focus and press 10 %); the selection
      keeps the brand tint */
   --state-hover: rgba(42 10 26 / 0.08);
   --state-pressed: rgba(42 10 26 / 0.1);
-  --selected: rgba(42 10 26 / 0.08);
+  --selected: rgba(194 17 63 / 0.1);
 
   /* text; on-surface-variant is secondary text, placeholders and icons alike */
   --on-surface: #2a0a1a;
@@ -49,13 +49,13 @@
   /* outline: field and segmented-button borders, the only edge those controls have, so 3:1 on every surface
      (WCAG 1.4.11); outline-variant: chips, outlined buttons and dividers, whose label carries them (Material's roles) */
   --outline: rgba(42 10 26 / 0.49);
-  --outline-variant: rgba(42 10 26 / 0.09);
+  --outline-variant: rgba(120 20 55 / 0.11);
 
   /* primary: the raspberry fill, its tonal container, and the link color */
   --primary: #c2113f;
   --on-primary: #ffffff;
-  --primary-container: rgba(42 10 26 / 0.07);
-  --on-primary-container: #2a0a1a;
+  --primary-container: rgba(194 17 63 / 0.1);
+  --on-primary-container: #b30f39;
   --link: #c2113f;
   --focus-ring: #c2113f;
   /* inverse surface: toasts (Chrome's snackbar) */
@@ -84,7 +84,7 @@
   --attention: var(--ink-violet);
 
   /* a field: a wash with a hairline; its label inside says what it is. More contrast asked for: the 3:1 outline. */
-  --edge-field: inset 0 0 0 1px rgba(42 10 26 / 0.12);
+  --edge-field: inset 0 0 0 1px rgba(120 20 55 / 0.15);
   --well: #ffffff; /* a field inside a card */
   /* what floats: the tab capsule and menus */
   --shadow-float: 0 0 0 1px rgb(0 0 0 / 0.07), 0 6px 20px -6px rgb(0 0 0 / 0.2);
@@ -118,13 +118,13 @@
   --fs-title-large: 1.125rem;
   --fs-display-small: 1.875rem;
 
-  /* tiles: the six inks calmed, the same in every theme, with a snow letter (night cherry on the yellow; no orange) */
-  --tile-red: #b0404d;
-  --tile-green: #467a3c;
-  --tile-blue: #3f68b0;
-  --tile-violet: #735ca8;
-  --tile-aqua: #2f7080;
-  --tile-yellow: #d9b04a;
+  /* tiles: the six inks the same in every theme, with a snow letter (night cherry on the yellow; no orange) */
+  --tile-red: #c8283c;
+  --tile-green: #2f8420;
+  --tile-blue: #2664cd;
+  --tile-violet: #6f4ac5;
+  --tile-aqua: #0b7187;
+  --tile-yellow: #eab72f;
   --switch-off: rgba(42 10 26 / 0.6);
   --switch-on: var(--primary);
   --switch-thumb: hsl(0 0% 100%);
@@ -155,22 +155,22 @@
 :root[data-theme="black"],
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --surface: #1a1216;
-  --surface-container: #251b20;
-  --surface-container-high: #31252b;
-  --surface-dim: #120c0f;
+  --surface: #170a11;
+  --surface-container: #26121c;
+  --surface-container-high: #351a28;
+  --surface-dim: #10060b;
   --state-hover: rgba(255 247 248 / 0.08);
   --state-pressed: rgba(255 247 248 / 0.1);
-  --selected: rgba(255 240 244 / 0.11);
-  --on-surface: #f7f1f3;
-  --on-surface-variant: rgba(247 241 243 / 0.66);
-  --outline: rgba(255 240 244 / 0.42);
-  --outline-variant: rgba(255 240 244 / 0.09);
-  --primary: #ee6a89;
+  --selected: rgba(255 79 123 / 0.2);
+  --on-surface: #fff7f8;
+  --on-surface-variant: rgba(255 228 234 / 0.7);
+  --outline: rgba(255 211 220 / 0.42);
+  --outline-variant: rgba(255 211 220 / 0.12);
+  --primary: #ff7390;
   --on-primary: #2a0a1a;
-  --primary-container: rgba(255 240 244 / 0.1);
-  --on-primary-container: #f7f1f3;
-  --link: #f3a9b9;
+  --primary-container: rgba(255 79 123 / 0.2);
+  --on-primary-container: #ffcbd6;
+  --link: #ffb8c6;
   --focus-ring: var(--primary);
   --inverse-surface: #fff7f8;
   --inverse-on-surface: #170a11;
@@ -188,12 +188,12 @@
   --error: var(--ink-red);
   --error-container: rgba(245 119 131 / 0.16);
   --attention: var(--ink-violet);
-  --edge-field: inset 0 0 0 1px rgba(255 240 244 / 0.12);
-  --well: #1a1216;
-  --shadow-float: 0 0 0 1px rgba(255 240 244 / 0.1), 0 8px 24px -6px rgb(0 0 0 / 0.6);
+  --edge-field: inset 0 0 0 1px rgba(255 211 220 / 0.15);
+  --well: #170a11;
+  --shadow-float: 0 0 0 1px rgba(255 211 220 / 0.1), 0 8px 24px -6px rgb(0 0 0 / 0.6);
   --shadow-low: 0 1px 2px rgba(0 0 0 / 0.5), 0 1px 3px 1px rgba(0 0 0 / 0.3);
-  --shadow-med: 0 0 0 1px rgba(255 240 244 / 0.1), 0 1px 2px rgba(0 0 0 / 0.5), 0 2px 6px 2px rgba(0 0 0 / 0.3);
-  --shadow-high: 0 0 0 1px rgba(255 240 244 / 0.1), 0 1px 3px rgba(0 0 0 / 0.5), 0 4px 8px 3px rgba(0 0 0 / 0.3);
+  --shadow-med: 0 0 0 1px rgba(255 211 220 / 0.1), 0 1px 2px rgba(0 0 0 / 0.5), 0 2px 6px 2px rgba(0 0 0 / 0.3);
+  --shadow-high: 0 0 0 1px rgba(255 211 220 / 0.1), 0 1px 3px rgba(0 0 0 / 0.5), 0 4px 8px 3px rgba(0 0 0 / 0.3);
   --switch-off: rgba(255 247 248 / 0.5);
   --switch-on: var(--primary);
   --switch-thumb: #2a0a1a;
@@ -205,22 +205,22 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --surface: #1a1216;
-    --surface-container: #251b20;
-    --surface-container-high: #31252b;
-    --surface-dim: #120c0f;
+    --surface: #170a11;
+    --surface-container: #26121c;
+    --surface-container-high: #351a28;
+    --surface-dim: #10060b;
     --state-hover: rgba(255 247 248 / 0.08);
     --state-pressed: rgba(255 247 248 / 0.1);
-    --selected: rgba(255 240 244 / 0.11);
-    --on-surface: #f7f1f3;
-    --on-surface-variant: rgba(247 241 243 / 0.66);
-    --outline: rgba(255 240 244 / 0.42);
-    --outline-variant: rgba(255 240 244 / 0.09);
-    --primary: #ee6a89;
+    --selected: rgba(255 79 123 / 0.2);
+    --on-surface: #fff7f8;
+    --on-surface-variant: rgba(255 228 234 / 0.7);
+    --outline: rgba(255 211 220 / 0.42);
+    --outline-variant: rgba(255 211 220 / 0.12);
+    --primary: #ff7390;
     --on-primary: #2a0a1a;
-    --primary-container: rgba(255 240 244 / 0.1);
-  --on-primary-container: #f7f1f3;
-    --link: #f3a9b9;
+    --primary-container: rgba(255 79 123 / 0.2);
+  --on-primary-container: #ffcbd6;
+    --link: #ffb8c6;
     --focus-ring: var(--primary);
     --inverse-surface: #fff7f8;
     --inverse-on-surface: #170a11;
@@ -238,12 +238,12 @@
     --error: var(--ink-red);
     --error-container: rgba(245 119 131 / 0.16);
     --attention: var(--ink-violet);
-    --edge-field: inset 0 0 0 1px rgba(255 240 244 / 0.12);
-    --well: #1a1216;
-    --shadow-float: 0 0 0 1px rgba(255 240 244 / 0.1), 0 8px 24px -6px rgb(0 0 0 / 0.6);
+    --edge-field: inset 0 0 0 1px rgba(255 211 220 / 0.15);
+    --well: #170a11;
+    --shadow-float: 0 0 0 1px rgba(255 211 220 / 0.1), 0 8px 24px -6px rgb(0 0 0 / 0.6);
     --shadow-low: 0 1px 2px rgba(0 0 0 / 0.5), 0 1px 3px 1px rgba(0 0 0 / 0.3);
-    --shadow-med: 0 0 0 1px rgba(255 240 244 / 0.1), 0 1px 2px rgba(0 0 0 / 0.5), 0 2px 6px 2px rgba(0 0 0 / 0.3);
-    --shadow-high: 0 0 0 1px rgba(255 240 244 / 0.1), 0 1px 3px rgba(0 0 0 / 0.5), 0 4px 8px 3px rgba(0 0 0 / 0.3);
+    --shadow-med: 0 0 0 1px rgba(255 211 220 / 0.1), 0 1px 2px rgba(0 0 0 / 0.5), 0 2px 6px 2px rgba(0 0 0 / 0.3);
+    --shadow-high: 0 0 0 1px rgba(255 211 220 / 0.1), 0 1px 3px rgba(0 0 0 / 0.5), 0 4px 8px 3px rgba(0 0 0 / 0.3);
     --switch-off: rgba(255 247 248 / 0.5);
     --switch-on: var(--primary);
     --switch-thumb: #2a0a1a;
@@ -256,12 +256,12 @@
 /* Pure black (OLED): the dark theme with pure black page; cards are told apart by a subtle lifted charcoal. */
 :root[data-theme="black"] {
   --surface: #000000;
-  --surface-container: #141012;
-  --surface-container-high: #211a1d;
-  --surface-dim: #0a0708;
+  --surface-container: #1b0c13;
+  --surface-container-high: #2a141f;
+  --surface-dim: #0c0508;
   --well: #000000;
-  --outline-variant: rgba(255 240 244 / 0.12);
-  --outline: rgba(255 240 244 / 0.44);
+  --outline-variant: rgba(255 211 220 / 0.12);
+  --outline: rgba(255 211 220 / 0.44);
 }
 
 /* Asked for more contrast (the system setting): fields get the full outline. */
@@ -582,8 +582,8 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 .field .select { flex: 1; align-self: stretch; justify-content: space-between; width: auto; max-width: 100%; padding: 0; }
 .field .select-value { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-body-medium); font-weight: 500; color: var(--on-surface); }
 .field .select > svg.i { margin-inline-end: 8px; }
-.row .select, .top .select { flex: none; max-width: 60%; min-height: 32px; padding: 4px 8px 4px 12px; border-radius: var(--corner-field); background-color: rgb(from var(--on-surface) r g b / 0.07); }
-.field-card .select { flex: none; padding: 4px 8px; border-radius: var(--corner-field); background-color: rgb(from var(--on-surface) r g b / 0.07); }
+.row .select, .top .select { flex: none; max-width: 60%; min-height: 32px; padding: 4px 8px 4px 12px; border-radius: var(--corner-field); background-color: var(--primary-container); }
+.field-card .select { flex: none; padding: 4px 8px; border-radius: var(--corner-field); background-color: var(--primary-container); }
 :is(.row, .top, .field-card) .select:focus-within { box-shadow: inset 0 0 0 1.5px var(--focus-ring); }
 .field-card .select-value { font-size: var(--fs-body-small); font-weight: 400; color: var(--on-surface-variant); }
 .field-card .select > svg.i { color: var(--on-surface-variant); }
@@ -737,7 +737,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 .chip {
   height: 32px; padding: 0 12px;
   border-radius: var(--corner-small); border: 0;
-  background: rgb(from var(--on-surface) r g b / 0.06); color: var(--on-surface-variant);
+  background: rgb(from var(--primary) r g b / 0.08); color: var(--on-surface-variant);
   display: inline-flex; align-items: center; gap: 8px;
   font-size: var(--fs-body-small); font-weight: 500;
   cursor: pointer;
@@ -771,7 +771,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; }
 }
 /* Segmented control: one choice of a few, a raised pill in a sunken track. Long labels (four username types, Turkish)
    wrap to two lines instead of clipping mid-word. */
-.chips.segmented { flex-wrap: nowrap; gap: 2px; padding: 3px; border-radius: 14px; background: rgb(from var(--on-surface) r g b / 0.07); }
+.chips.segmented { flex-wrap: nowrap; gap: 2px; padding: 3px; border-radius: 14px; background: var(--primary-container); }
 .chips.segmented .chip { background: none; flex: 1 1 0; min-width: 0; justify-content: center; padding: 4px 8px; height: auto; min-height: 32px; border: 0; border-radius: 11px; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
 .chips.segmented .chip[aria-pressed="true"] { background: var(--surface-container-high); color: var(--link); box-shadow: 0 1px 3px rgb(0 0 0 / 0.16); }
 .chips.segmented .chip[aria-pressed="true"]::before { display: none; }
@@ -1116,7 +1116,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 /* The other tabs' names are in their tooltips, and for screen readers. */
 .nav button:not([aria-current="page"]) .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .nav button:hover { color: var(--on-surface); background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
-.nav button[aria-current="page"] { background: rgb(from var(--on-surface) r g b / 0.09); color: var(--on-surface); }
+.nav button[aria-current="page"] { background: var(--primary-container); color: var(--on-surface); }
 .nav button[aria-current="page"] svg.i { color: var(--primary); }
 .nav button:focus-visible { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus-ring); }
 .nav button:disabled { opacity: var(--disabled); cursor: default; }
