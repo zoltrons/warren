@@ -141,16 +141,18 @@ export function toast(ctx: Ctx, text: string, opts: { error?: boolean; info?: bo
   else setTimeout(hide, opts.action ? 5000 : 1800);
 }
 
+let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 export async function copy(ctx: Ctx, value: string, key?: string) {
   await navigator.clipboard.writeText(value);
   void send({ type: "clipboardCopied", hash: await clipboardDigest(value) }); // schedules clearing
-  // The copy icon turns into a check for a moment, so the action is visible without reading the toast.
+  // What was copied says so itself for a moment (copiedLabel, .copied), so the action is visible without reading the toast.
   if (key) st.copied = key;
   // Says when the clipboard is cleared, as set in Settings (default one minute; never says nothing).
   const delay = settingsOf()?.clearClipboardDelay;
   toast(ctx, delay && delay !== "never" ? t("copiedClears", t(delay)) : t("copiedOnly"));
   if (!key) return;
-  setTimeout(() => {
+  clearTimeout(copiedTimer); // copied again: the full moment, not what the first click left of it
+  copiedTimer = setTimeout(() => {
     if (st.copied === key) {
       st.copied = "";
       ctx.rerender();
@@ -213,7 +215,7 @@ export function toastEl(): Child {
 
 export const topBar = (...children: Child[]): HTMLElement => h("div", { class: "top" }, ...children);
 export const spacer = (): HTMLElement => h("span", { class: "spacer" });
-export const sectionTitle = (text: string): HTMLElement => h("h2", { class: "section-title" }, text);
+export const sectionTitle = (...text: Child[]): HTMLElement => h("h2", { class: "section-title" }, ...text);
 export function section(title: string, ...rows: Child[]): Child[] {
   const present = rows.filter(Boolean);
   return present.length ? [sectionTitle(title), h("div", { class: "group" }, ...present)] : [];
@@ -292,11 +294,19 @@ export function menu(anchor: HTMLElement, label: string, items: MenuItem[], radi
 }
 
 /**
- * The label-and-value part of a row copies its value on a click or Enter, like its copy button. A click
+ * The label-and-value part of a row copies its value on a click or Enter, and says so. A click
  * on a link or button inside it, or one that ends a text selection, does not.
  */
 export const copyOnClick = (ctx: Ctx, key: string, value: () => string, title: string): Props =>
-  actOnClick(t("copyField", title), () => void copy(ctx, value(), key));
+  ({ ...actOnClick(t("copyField", title), () => void copy(ctx, value(), key)), class: `body copyable${copiedClass(key)}` });
+
+export const copiedClass = (key: string): string => (st.copied === key ? " copied" : "");
+
+/** A copyable value's name, which reads "✓ Copied" for a moment after a copy. */
+export const copiedLabel = (key: string, title: string): Child[] => (st.copied === key ? [icon("check"), t("copiedOnly")] : [title]);
+
+/** The same for a website, which has no name beside it: its icon turns into the check. */
+export const copiedIcon = (key: string, ic: IconName) => icon(st.copied === key ? "check" : ic);
 
 /** A row's body that does the row's main action on a click or Enter/Space, past its own buttons and a text selection. */
 export function actOnClick(title: string, run: () => void): Props {

@@ -2,6 +2,23 @@
 
 All notable changes to Warren. Versions match the `v*` release tags.
 
+## 0.1.9 — Unreleased
+
+### Changed
+
+- The log in, unlock and server screens start at the top, with a smaller rabbit: the empty band above them is gone, and
+  the log in form fits the popup without scrolling.
+- Copying shows what was copied: the value's row tints for a moment and its name reads "✓ Copied". In the vault list
+  the item's row tints.
+- The vault list sorted by anything but name has an "All items" heading over the rest of the vault.
+- The item view starts closer to its top bar.
+- The item view has no copy icons: a click on any value copies it, now on plain notes too. Formatted notes keep theirs.
+
+### Fixed
+
+- Switching tabs: the tab you leave closes and the one you open unfolds, in place. Before, the old and the new tab bar
+  showed through each other while the whole bar stretched.
+
 ## 0.1.8 — 2026-12-23
 
 ### Added

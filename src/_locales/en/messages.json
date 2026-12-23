@@ -1648,6 +1648,9 @@
       }
     }
   },
+  "allItems": {
+    "message": "All items"
+  },
   "favorites": {
     "message": "Favorites"
   },

@@ -135,7 +135,8 @@ await step("item view: reveal password, TOTP matches, hidden field, copy schedul
   const shown = (await page.locator("[data-totp]").innerText()).replace(/\s/g, "");
   assert.ok([totpNow().code, JSON.parse(wasm.totp(TOTP_KEY, Date.now() - 30_000)).code].includes(shown), `totp ${shown}`);
   assert.ok(!(await page.locator("#app").innerText()).includes("4321"), "hidden custom field shown in clear");
-  await page.getByRole("button", { name: "Copy Username" }).click();
+  await page.getByTitle("Copy Username").click();
+  await page.locator(".body.copied .label").filter({ hasText: "Copied" }).waitFor();
   await page.getByRole("status").filter({ hasText: "Copied" }).waitFor();
   assert.ok(await sw.evaluate(() => chrome.alarms.get("clipboard")), "clipboard clear alarm not scheduled");
   assert.equal(await readClipboard(), "octo");
@@ -565,6 +566,25 @@ await step("editor: new card with a hidden custom field; clone; favorite", async
   assert.equal(copy?.card.number, "378282246310005");
   // A new item gets a key of its own, and a clone does not keep the original's (SECURITY.md 10a).
   assert.ok(c?.key && copy?.key && c.key !== copy.key, "new item and clone each carry their own key");
+});
+
+await step("list: a copy marks its row; sorted by date, the rest of the vault has a heading", async () => {
+  const card = page.getByRole("listitem").filter({ hasText: "Work Amex" }).first();
+  await card.hover();
+  await card.locator("[data-act=copy-card-num]").click();
+  await card.locator(".row-main.copied").waitFor();
+  assert.equal(await page.locator(".row-main.copied").count(), 1);
+  assert.equal(await readClipboard(), "378282246310005");
+  const sortBy = async (name: string) => {
+    await click("Sort");
+    await page.getByRole("menuitemradio", { name }).click();
+  };
+  const heading = page.getByRole("heading", { name: "All items" });
+  assert.equal(await heading.count(), 0);
+  await sortBy("Recently edited");
+  await heading.waitFor();
+  await sortBy("Name (A–Z)");
+  await heading.waitFor({ state: "detached" });
 });
 
 await step("editor: a hidden field's old value goes to the password history when it changes", async () => {

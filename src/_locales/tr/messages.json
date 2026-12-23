@@ -1648,6 +1648,9 @@
       }
     }
   },
+  "allItems": {
+    "message": "Tüm öğeler"
+  },
   "favorites": {
     "message": "Sık kullanılanlar"
   },

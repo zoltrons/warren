@@ -1,8 +1,7 @@
 // The rows of a grantor's item in Emergency access, read only: typed fields, websites and custom fields.
 import { type Child, h, isRecord, t } from "./dom.ts";
-import { icon } from "./icons.ts";
 import { SCHEMA } from "./vault-schema.ts";
-import { colorize, copyButton, copyOnClick, type Ctx, iconButton, type Json, str, webUrl } from "./vault-shared.ts";
+import { colorize, copiedIcon, copiedLabel, copyOnClick, type Ctx, iconButton, type Json, str, webUrl } from "./vault-shared.ts";
 
 const ITEM_SECTIONS = ["login", "card", "identity", "sshKey", "bankAccount", "driversLicense", "passport"];
 const SECRET_KEYS = new Set(Object.values(SCHEMA).flatMap((s) => s.fields.filter((f) => f.secret).map((f) => f.key)));
@@ -22,12 +21,11 @@ function emFieldRow(ctx: Ctx, reveal: Set<string>, f: { copyId: string; label: s
   return h(
     "div",
     { class: "row field-row" },
-    h("div", copyOnClick(ctx, copyId, () => value, label), h("span", { class: "label" }, label), valEl),
+    h("div", copyOnClick(ctx, copyId, () => value, label), h("span", { class: "label" }, ...copiedLabel(copyId, label)), valEl),
     h(
       "span",
       { class: "field-actions" },
       secret ? iconButton(shown ? "eyeOff" : "eye", t(shown ? "hideField" : "showField", label), toggle) : null,
-      copyButton(ctx, copyId, value, t("copyField", label)),
     ),
   );
 }
@@ -58,9 +56,9 @@ function uriRows(ctx: Ctx, item: Json): Child[] {
       h(
         "div",
         { class: "row" },
-        icon("globe"),
+        copiedIcon(`em.u.${i}`, "globe"),
         h("div", copyOnClick(ctx, `em.u.${i}`, () => uri, uri), h("span", { class: "value ellipsis" }, uri)),
-        h("span", { class: "field-actions" }, href ? iconButton("external", t("openWebsite"), () => void chrome.tabs.create({ url: href })) : null, copyButton(ctx, `em.u.${i}`, uri, t("copyField", uri))),
+        h("span", { class: "field-actions" }, href ? iconButton("external", t("openWebsite"), () => void chrome.tabs.create({ url: href })) : null),
       ),
     );
   }

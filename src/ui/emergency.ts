@@ -5,7 +5,7 @@ import type { Grant } from "../transport/emergency.ts";
 import { type Child, day, errMsg, h, inputVal, isDoubleClick, labelled, plural, revealToggle, send, t, withChevron, wordsStartWith } from "./dom.ts";
 import { itemRows } from "./emergency-item.ts";
 import { icon } from "./icons.ts";
-import { type Ctx, iconButton, type Json, progress, section, spacer, str, topBar } from "./vault-shared.ts";
+import { type Ctx, iconButton, type Json, progress, section, spacer, st, str, topBar } from "./vault-shared.ts";
 
 const WAIT_DAYS = [1, 2, 3, 4, 5, 6, 7, 14, 30, 90];
 
@@ -251,7 +251,7 @@ function renderVaultList(ctx: Ctx, box: HTMLElement, v: NonNullable<State["view"
           {
             type: "button",
             class: "row",
-            onclick: () => void run(ctx, async () => { v.reveal.clear(); v.item = await call<Json>({ type: "emergencyItem", id: v.id, itemId: i.id }); }),
+            onclick: () => void run(ctx, async () => { v.reveal.clear(); st.copied = ""; v.item = await call<Json>({ type: "emergencyItem", id: v.id, itemId: i.id }); }),
           },
           h("div", { class: "body" }, h("span", { class: "title ellipsis" }, i.name || t("untitled")), i.sub ? h("span", { class: "sub" }, i.sub) : null),
           icon("chevron"),

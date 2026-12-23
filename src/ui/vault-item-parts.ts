@@ -9,7 +9,8 @@ import {
   charKind,
   colorize,
   copy,
-  copyButton,
+  copiedClass,
+  copiedLabel,
   copyOnClick,
   type Ctx,
   errorBox,
@@ -103,12 +104,11 @@ export function fieldRow(ctx: Ctx, key: string, title: string, value: string, op
     "div",
     { class: `row field-row${opts.secret ? " elevated" : ""}` },
     icon(opts.icon),
-    h("div", copyOnClick(ctx, key, () => opts.copyValue ?? value, title), h("span", { class: "label" }, title), fieldValueEl(value, shown, opts), opts.extra),
+    h("div", copyOnClick(ctx, key, () => opts.copyValue ?? value, title), h("span", { class: "label" }, ...copiedLabel(key, title)), fieldValueEl(value, shown, opts), opts.extra),
     h(
       "span",
       { class: "field-actions" },
       opts.secret ? iconButton(shown ? "eyeOff" : "eye", t(shown ? "hideField" : "showField", title), toggleReveal) : null,
-      copyButton(ctx, key, opts.copyValue ?? value, t("copyField", title)),
       moreButton(ctx, value, opts.menu),
     ),
   );
@@ -203,22 +203,21 @@ export function totpRow(ctx: Ctx, id: string, secret: string, name: string): HTM
     h(
       "div",
       { class: "body" },
-      h("div", copyOnClick(ctx, "totp", () => st.totp?.code ?? code, t("oneTimeCode")), h("span", { class: "label" }, t("oneTimeCode")), h("span", { class: "value mono totp", "data-totp": "1" }, ...splitCode(code))),
+      h("div", copyOnClick(ctx, "totp", () => st.totp?.code ?? code, t("oneTimeCode")), h("span", { class: "label" }, ...copiedLabel("totp", t("oneTimeCode"))), h("span", { class: "value mono totp", "data-totp": "1" }, ...splitCode(code))),
       // Sibling of the copyable block (not nested inside role="button") so screen readers expose both actions cleanly.
       next
-        ? h("button", { type: "button", class: "totp-next", title: t("copyNextCode"), "aria-label": `${t("copyNextCode")}: ${next}`, onclick: () => void copy(ctx, next) }, t("nextCode"), " ", h("span", { class: "mono" }, ...splitCode(next)))
+        ? h("button", { type: "button", class: `totp-next${copiedClass("totp.next")}`, title: t("copyNextCode"), "aria-label": `${t("copyNextCode")}: ${next}`, onclick: () => void copy(ctx, next, "totp.next") }, ...copiedLabel("totp.next", t("nextCode")), " ", h("span", { class: "mono" }, ...splitCode(next)))
         : null,
     ),
     h(
       "span",
       { class: "field-actions" },
       h("span", { class: "totp-ring", "data-remaining": String(remaining), role: "img", "aria-label": plural("secondsLeft", remaining) }, ring(remaining / Math.max(period, 1)), h("span", { class: "totp-seconds", "aria-hidden": "true" }, String(remaining))),
-      copyButton(ctx, "totp", code, t("copyField", t("oneTimeCode"))),
       moreButton(
         ctx,
         code,
         [
-          ...(next ? [{ label: t("copyNextCode"), icon: "copy" as const, onClick: () => void copy(ctx, next) }] : []),
+          ...(next ? [{ label: t("copyNextCode"), icon: "copy" as const, onClick: () => void copy(ctx, next, "totp.next") }] : []),
           { label: t("copyAuthKey"), icon: "copy", onClick: () => void copy(ctx, secret) },
           ...(canShowAuthQr ? [{ label: t("showAuthQr"), icon: "qr" as const, onClick: () => ((st.overlay = { kind: "qr", text: authUri, note: t("authQrNote") }), ctx.rerender()) }] : []),
         ],

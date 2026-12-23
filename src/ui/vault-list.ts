@@ -198,8 +198,11 @@ export function fillList(ctx: Ctx, box: HTMLElement, items: VaultItem[], q: stri
     box.replaceChildren(...toDom([...lead, emptyState(ctx, q)]));
   } else {
     const { nodes, rest } = leadSections(ctx, ordered, q, page);
+    const grouped = !q && (st.sort === "name" || st.sort === "nameDesc");
+    // Sorted by name, the letters head the rest of the vault; in any other order it would run on from the section above.
+    if (nodes.length && rest.length && !grouped) nodes.push(sectionTitle(t("allItems")));
     box.replaceChildren(...toDom(nodes));
-    appendRest(ctx, box, { items, rest, q, grouped: !q && (st.sort === "name" || st.sort === "nameDesc"), seq, hintY });
+    appendRest(ctx, box, { items, rest, q, grouped, seq, hintY });
   }
   if (box.isConnected) pruneNear();
 }

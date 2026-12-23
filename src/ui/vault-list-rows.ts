@@ -111,17 +111,23 @@ export async function fullItem(ctx: Ctx, id: string): Promise<Json | undefined> 
   return undefined;
 }
 
+/** Copies a value of a listed item and flashes its row, so it shows which one it came from. */
+async function copyFrom(ctx: Ctx, id: string, value: string) {
+  await copy(ctx, value);
+  for (const el of document.querySelectorAll(`[data-item="${CSS.escape(id)}"]`)) el.classList.add("copied");
+}
+
 export async function copyOf(ctx: Ctx, id: string, pick: (item: Json) => string) {
   const item = await fullItem(ctx, id);
   if (!item) return;
   const value = pick(item);
-  if (value) await copy(ctx, value);
+  if (value) await copyFrom(ctx, id, value);
   else toast(ctx, t("nothingToCopy"), { info: true });
 }
 
 export async function copyTotp(ctx: Ctx, id: string) {
   const r = await send<{ code: string }>({ type: "totp", id });
-  if (r.ok) await copy(ctx, r.data.code);
+  if (r.ok) await copyFrom(ctx, id, r.data.code);
   else if (r.code === "reprompt") open(ctx, { kind: "item", id });
   else toast(ctx, r.error, { error: true });
 }
@@ -158,7 +164,7 @@ function iconQuickActions(i: VaultItem, name: string, onSite = false): Child[] {
 function copyMenuItems(ctx: Ctx, i: VaultItem): MenuItem[] {
   if (i.type === 1) {
     const out: MenuItem[] = [];
-    if (i.sub) out.push({ label: t("copyField", label("username")), icon: "user", onClick: () => void copy(ctx, i.sub) });
+    if (i.sub) out.push({ label: t("copyField", label("username")), icon: "user", onClick: () => void copyFrom(ctx, i.id, i.sub) });
     if (!i.noPassword && !i.hidesPassword) out.push({ label: t("copyField", label("password")), icon: "key", onClick: () => void copyOf(ctx, i.id, pickField("login", "password")) });
     if (i.hasTotp) out.push({ label: t("copyField", t("oneTimeCode")), icon: "timer", onClick: () => void copyTotp(ctx, i.id) });
     return out;
@@ -246,7 +252,7 @@ function handleCopyKey(ctx: Ctx, i: VaultItem, e: KeyboardEvent): void {
     return;
   }
   if (e.shiftKey) {
-    if (i.sub) void copy(ctx, i.sub);
+    if (i.sub) void copyFrom(ctx, i.id, i.sub);
     else toast(ctx, t("nothingToCopy"), { info: true });
     return;
   }
@@ -275,7 +281,7 @@ function runRowAction(ctx: Ctx, i: VaultItem, btn: HTMLElement, act: string): vo
       if (url) void chrome.tabs.create({ url });
       return;
     }
-    case "copy-user": return void copy(ctx, i.sub);
+    case "copy-user": return void copyFrom(ctx, i.id, i.sub);
     case "copy-pw": return void copyOf(ctx, i.id, pickField("login", "password"));
     case "copy-totp": return void copyTotp(ctx, i.id);
     case "copy-card-num": return void copyOf(ctx, i.id, pickField("card", "number"));

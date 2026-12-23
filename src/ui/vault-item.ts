@@ -32,6 +32,9 @@ import { siteActions } from "./vault-site-actions.ts";
 import { label, SCHEMA, type Spec, strength, strengthText, TYPE_LABEL } from "./vault-schema.ts";
 import {
   actOnClick,
+  copiedClass,
+  copiedIcon,
+  copiedLabel,
   copyButton,
   copyOnClick,
   type Ctx,
@@ -113,7 +116,7 @@ function uriParts(uri: string): Child[] {
   return [h("span", { class: "quiet" }, uri.slice(0, start)), uri.slice(start, stop), stop < uri.length ? h("span", { class: "quiet" }, uri.slice(stop)) : null];
 }
 
-/** A website row: open, copy, and a menu with the main page and the https upgrade. */
+/** A website row: a click copies it; open, and a menu with the main page and the https upgrade. */
 export function uriRow(ctx: Ctx, index: number, uri: string, match: number | null, onHttps: ((to: string) => void) | undefined): HTMLElement {
   const href = webUrl(uri);
   const insecure = isInsecureUri(uri);
@@ -128,9 +131,9 @@ export function uriRow(ctx: Ctx, index: number, uri: string, match: number | nul
   return h(
     "div",
     { class: "row" },
-    icon(insecure ? "error" : "globe"),
+    copiedIcon(`uri.${index}`, insecure ? "error" : "globe"),
     h("div", copyOnClick(ctx, `uri.${index}`, () => uri, uri), h("span", { class: "title ellipsis" }, ...uriParts(uri)), sub ? h("span", { class: `sub${insecure ? " warn" : ""}` }, sub) : null),
-    h("span", { class: "field-actions" }, href ? iconButton("external", t("openWebsite"), () => void chrome.tabs.create({ url: href })) : null, copyButton(ctx, `uri.${index}`, uri, t("copyField", uri)), moreButton(ctx, uri, items)),
+    h("span", { class: "field-actions" }, href ? iconButton("external", t("openWebsite"), () => void chrome.tabs.create({ url: href })) : null, moreButton(ctx, uri, items)),
   );
 }
 
@@ -211,15 +214,16 @@ function notesSection(ctx: Ctx, item: Json, editable: boolean, inTrash: boolean)
     h(
       "div",
       { class: "section-head" },
-      sectionTitle(t("notes")),
+      sectionTitle(...copiedLabel("notes", t("notes"))),
       h(
         "span",
         { class: "field-actions" },
         hasMarkup(notes) ? h("button", { type: "button", class: "chip small", "aria-pressed": String(formatted), onclick: () => (localStorage.setItem(NOTES_KEY, formatted ? "0" : "1"), ctx.rerender()) }, t("formatNotes")) : null,
-        copyButton(ctx, "notes", notes, t("copyField", t("notes"))),
+        // Formatted notes hold links and boxes of their own to click, so they keep a button; plain ones copy on a click.
+        formatted ? copyButton(ctx, "notes", notes, t("copyField", t("notes"))) : null,
       ),
     ),
-    formatted ? renderMarkdown(notes, onToggle) : h("div", { class: "notes" }, notes),
+    formatted ? renderMarkdown(notes, onToggle) : h("div", { ...copyOnClick(ctx, "notes", () => notes, t("notes")), class: `notes copyable${copiedClass("notes")}` }, notes),
   ];
 }
 

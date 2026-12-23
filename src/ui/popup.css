@@ -417,8 +417,8 @@ label.btn:has(> input[type="file"]:focus-visible) { box-shadow: 0 0 0 2px var(--
   --gap: 12px; gap: var(--gap);
   padding: 16px 16px 20px; /* Chrome's 16 px bubble inset */
 }
-.page.center { justify-content: flex-start; padding-top: 56px; }
-.page.center .brand { margin-bottom: 4px; }
+.page.center { padding-top: 20px; }
+.page.center .brand { padding: 0; }
 
 /* ---------- header (52 px tall, 8 px side padding, space-between) ---------- */
 
@@ -438,7 +438,7 @@ label.btn:has(> input[type="file"]:focus-visible) { box-shadow: 0 0 0 2px var(--
 .top h1.ellipsis { font-size: var(--fs-title-small); }
 .top > svg.i { color: var(--primary); }
 /* The item's name joins the bar as the big one above the fields scrolls under it (read from the h1, not twice). */
-.bar-title { font-size: var(--fs-title-medium); font-weight: 500; opacity: 0; animation: title-in linear both; animation-timeline: scroll(root); animation-range: 40px 72px; }
+.bar-title { font-size: var(--fs-title-medium); font-weight: 500; opacity: 0; animation: title-in linear both; animation-timeline: scroll(root); animation-range: 28px 60px; }
 @keyframes title-in { from { opacity: 0; } to { opacity: 1; } }
 /* Optical alignment: the 18 px glyph inside a leading 32 px back button sits flush with the 16 px content edge. */
 .top > .icon-btn:first-child { margin-inline-start: -7px; }
@@ -515,7 +515,7 @@ button.heads-main { cursor: pointer; }
 .icon-btn:disabled { opacity: var(--disabled); cursor: default; background-image: none; }
 .icon-btn.on { color: var(--primary); }
 .icon-btn.fav { color: var(--favorite); }
-.icon-btn.done { color: var(--success); }
+.icon-btn.done { color: var(--primary); }
 .icon-btn.danger, .btn.danger:is(.text, .neutral) { color: var(--error); }
 .icon-btn.delete { color: var(--on-surface-variant); }
 .icon-btn.delete:hover { color: var(--error); }
@@ -528,7 +528,7 @@ button.heads-main { cursor: pointer; }
 img.logo { border-radius: 16px; }
 /* The rabbit peeks over the first field, paws on its edge (rabbit.ts): 78 units tall, the edge at 70 of them. */
 .peek { display: flex; flex-direction: column; }
-.rabbit { width: 96px; align-self: center; margin-bottom: -10.7px; position: relative; z-index: 1; pointer-events: none; filter: drop-shadow(0 0 0.7px rgb(0 0 0 / 0.6)); }
+.rabbit { width: 72px; align-self: center; margin-bottom: -8px; position: relative; z-index: 1; pointer-events: none; filter: drop-shadow(0 0 0.7px rgb(0 0 0 / 0.6)); }
 .rabbit .fur { fill: #fff7f8; }
 .rabbit .inner { fill: #ff4f7b; }
 .rabbit .eye { fill: #2a0a1a; }
@@ -869,7 +869,8 @@ a.row { text-decoration: none; color: var(--on-surface); }
   .row:not(:hover, :focus-within) > .hover-actions:not(:has(.danger)) { opacity: 0.65; }
 }
 /* Item view: the label and value copy on a click. */
-.body.copyable { cursor: pointer; }
+:is(.body, .notes).copyable { cursor: pointer; }
+.notes.copyable:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
 .row:has(> .body.copyable:hover) { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
 .row:has(> .body.copyable:active) { background-image: linear-gradient(var(--state-pressed), var(--state-pressed)); }
 .row:has(> .row-main:active) { background-image: linear-gradient(var(--state-pressed), var(--state-pressed)); }
@@ -892,6 +893,28 @@ a.row { text-decoration: none; color: var(--on-surface); }
 /* A value the user copies (generator suggestions) wraps whole rather than hiding its end behind "…". */
 .break { overflow-wrap: anywhere; }
 .row .label { font-size: var(--fs-body-small); color: var(--on-surface-variant); font-weight: 400; }
+/* What was just copied: a wash of the brand color comes and goes over its row, and its name (or a website's icon) says so
+   with a check that draws itself. Not the green of "strong": over the wine cards that turns olive. */
+.row:has(> .copied, > .body > .body.copied), .notes.copyable.copied, .row .totp-next.copied { animation: copied 1.4s linear; background-image: none; }
+/* The gray of the hover would dull the wash: it waits under it, and is what the wash fades to. */
+.row:has(> .copied:hover, > .body > .body.copied:hover) { background-color: var(--state-hover); }
+/* These have a fill of their own under the wash; a row is clear. */
+:is(.notes, .totp-next).copied { --copied-on: var(--surface-container); }
+@keyframes copied {
+  from { animation-timing-function: var(--enter); }
+  12% { background-color: color-mix(in srgb, var(--primary) 14%, var(--copied-on, transparent)); animation-timing-function: ease-in-out; }
+}
+.row .copied > .label, .row:has(> .copied) > svg.i:first-child, .row.totp-row .totp-next.copied, .section-title:has(> svg.i) { color: var(--primary); }
+.row .copied > .label, .section-title:has(> svg.i) { font-weight: 500; animation: copied-name 1.4s linear; }
+@keyframes copied-name {
+  from { opacity: 0; translate: 0 5px; animation-timing-function: var(--enter); }
+  16%, 86% { opacity: 1; translate: 0; }
+  to { opacity: 0; }
+}
+:is(.label, .totp-next, .section-title) > svg.i { width: 0.875rem; height: 0.875rem; margin-inline-end: 4px; vertical-align: -2px; stroke-width: 2.5; }
+.totp-next > svg.i { margin-inline-end: -2px; } /* its own 6 px gap is there already */
+:is(.label, .totp-next, .section-title) > svg.i, .row:has(> .copied) > svg.i:first-child { stroke-dasharray: 24; animation: copied-check 360ms 60ms var(--ease) backwards; }
+@keyframes copied-check { from { stroke-dashoffset: -24; } }
 .row .value { font-size: var(--fs-body-medium); font-weight: 500; line-height: 1.35; word-break: break-word; }
 .row.danger, .row.danger > svg.i { color: var(--error); }
 /* A row that does something at once (Lock now) reads as an action, not a setting. */
@@ -1125,7 +1148,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 }
 .nav button {
   display: flex; align-items: center; justify-content: center; gap: 7px;
-  min-width: 2.75rem; height: 2.125rem; padding: 0 12px;
+  min-width: 2.75rem; height: 2.125rem; padding: 0 0.8125rem; /* the icon sits at the same inset with and without the name */
   border: 0; border-radius: var(--corner-full);
   background: transparent; color: var(--on-surface-variant);
   font-size: var(--fs-body-small); font-weight: 500; white-space: nowrap; cursor: pointer;
@@ -1207,6 +1230,8 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 /* ---------- item view ---------- */
 
 .hero { display: flex; align-items: center; gap: 12px; }
+/* The bar's own 12 px under its buttons are the gap; the page's on top of them left a hole. */
+.top + .hero { margin-top: calc(-1 * var(--gap)); }
 .hero .body { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
 .hero h1 { margin: 0; font-size: var(--fs-title-large); font-weight: 500; line-height: 1.25; word-break: break-word; }
 .hero .sub { color: var(--on-surface-variant); font-size: var(--fs-body-small); }
@@ -1442,7 +1467,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .generated-meta > span > span { white-space: nowrap; } /* a line never ends in "2" with "symbols" on the next */
 .generated-meta .d { color: var(--digit); }
 .generated-meta .s { color: var(--symbol); }
-.generated-meta.done { color: var(--success); }
+.generated-meta.done { color: var(--primary); }
 /* The bits' info button keeps the line's height: 24px is still a full touch target. */
 .generated-meta .icon-btn { width: 24px; height: 24px; margin: -4px 0; }
 .bits-info { text-align: start; margin-top: 8px; }
@@ -1597,14 +1622,24 @@ body.frame .bar .group > * + * { border-top: 1px solid var(--outline-variant); b
 }
 
 /* Screen changes (popup.ts render → document.startViewTransition): deeper slides in from the right, back slides
-   the other way, another tab cross-fades. The tab bar is its own layer, so it holds still while the page moves. */
+   the other way, another tab cross-fades. The tab bar is its own layer, so it holds still while the page moves,
+   and so is each tab in it: one pill closes as the other opens, instead of two whole bars showing through each other. */
 .nav { view-transition-name: nav; }
+.nav button { view-transition-class: tab; }
+.nav button:nth-child(1) { view-transition-name: tab-1; }
+.nav button:nth-child(2) { view-transition-name: tab-2; }
+.nav button:nth-child(3) { view-transition-name: tab-3; }
+.nav button:nth-child(4) { view-transition-name: tab-4; }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--normal); animation-timing-function: var(--ease); }
-::view-transition-group(root), ::view-transition-group(nav) { animation-duration: var(--normal); }
+::view-transition-group(root), ::view-transition-group(nav), ::view-transition-group(.tab) { animation-duration: var(--normal); animation-timing-function: var(--ease); }
+/* The capsule takes its new width at a steady height. A tab is never scaled: its edge uncovers or covers the name. */
+::view-transition-old(nav), ::view-transition-new(nav) { block-size: 100%; }
+::view-transition-group(.tab) { overflow: clip; border-radius: var(--corner-full); }
+::view-transition-old(.tab), ::view-transition-new(.tab) { inline-size: auto; block-size: 100%; }
 /* The tab bar only on one side (into an item, or back): it simply leaves or arrives, instead of fading over the
    other screen's content. */
-::view-transition-old(nav):only-child { animation: none; opacity: 0; }
-::view-transition-new(nav):only-child { animation: none; }
+::view-transition-old(nav):only-child, ::view-transition-old(.tab):only-child { animation: none; opacity: 0; }
+::view-transition-new(nav):only-child, ::view-transition-new(.tab):only-child { animation: none; }
 html[data-nav="forward"]::view-transition-old(root) { animation-name: vt-out-start; }
 html[data-nav="forward"]::view-transition-new(root) { animation-name: vt-in-end; }
 html[data-nav="back"]::view-transition-old(root) { animation-name: vt-out-end; }
