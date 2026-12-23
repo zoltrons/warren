@@ -84,7 +84,7 @@ export function tile(name: string, type: number, uris: string[] = [], brand = ""
   const letter = firstGrapheme(name);
   const fallback: IconName = typeIcon(type);
   const ink = INKS[hue(name) % INKS.length] ?? "blue";
-  const el = h("span", { class: "tile", style: `--tile:var(--tile-${ink})${ink === "yellow" ? ";--tile-letter:#2a0a1a" : ""}`, "aria-hidden": "true" }, letter || icon(fallback));
+  const el = h("span", { class: "tile", style: `--tile:var(--tile-${ink});--tile-letter:var(--on-tile-${ink}, var(--on-tile))`, "aria-hidden": "true" }, letter || icon(fallback));
   const mark = type === 3 && brand ? cardMark(brand) : undefined;
   if (mark) {
     el.classList.add("card-tile");

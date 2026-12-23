@@ -2,10 +2,10 @@
    Warren popup.
 
    Visual language: one calm window in the brand's snow and night cherry. Three soft levels: the page, white (or cherry)
-   cards lying on it, and the bar that closes over it once it scrolls. The page is one flat color. Shadows are wide, faint and never the accent's color. Raspberry (light) or a softened ear pink (dark) is spent on the screen's one main
-   action, the caret and switches; other buttons are a wash of it. What floats (the tab
-   capsule, menus, notices) has a grey shadow. Item tiles carry the six inks, flat. The rabbit of the logo leads the search
-   and peeks over the lock.
+   cards lying on it, and the bar that closes over it once it scrolls. The page is one flat color. Shadows are wide, faint
+   and never the accent's color. Raspberry (light) or a softened ear pink (dark) is spent on the screen's one main action,
+   the caret and switches; other buttons are a wash of it. What floats (the tab capsule, menus, notices) has a grey shadow.
+   Item tiles carry the six inks, flat. The rabbit of the logo leads the search and peeks over the lock.
    Token names are Material 3's (m3.material.io): color roles, state-layer opacities, the motion system's web curves, at
    Chrome's desktop density. Type is the browser's own face in four sizes: 18 a name, 16 a heading, 13 text, 12 details.
    The richest thing on a screen is the secret itself: Atkinson Hyperlegible Mono, digits in the blue ink, symbols in the
@@ -129,11 +129,13 @@
 
   /* tiles: the six inks the same in every theme, with a snow letter (night cherry on the yellow; no orange) */
   --tile-red: #c8283c;
-  --tile-green: #2f8420;
+  --tile-green: #2d7f1f;
   --tile-blue: #2664cd;
   --tile-violet: #6f4ac5;
   --tile-aqua: #0b7187;
   --tile-yellow: #eab72f;
+  --on-tile: #fff7f8;
+  --on-tile-yellow: #2a0a1a;
   --switch-off: rgba(42 10 26 / 0.6);
   --switch-on: var(--primary);
   --switch-thumb: hsl(0 0% 100%);
@@ -369,8 +371,8 @@ svg.i {
 svg.i.solid { fill: currentColor; }
 /* Focus: a 2 px ring for keyboard users; fields only turn their own border to the brand color. */
 :focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
-/* Forced colors (Windows High Contrast) drop box-shadows: an outline in the system highlight keeps focus visible. */
-/* They drop shadows too: the bars and cards get plain edges back. */
+/* Forced colors (Windows High Contrast) drop box-shadows: the bars and cards get plain edges back, and an outline in the
+   system highlight keeps focus visible. */
 @media (forced-colors: active) { .editor-footer { border-top: 1px solid; } .group, .generated, .notes, .score-card { border: 1px solid; } .nav { border: 1px solid; } }
 @media (forced-colors: active) { *:focus-visible { outline: 2px solid Highlight !important; outline-offset: 1px; } }
 /* The wrapper already paints the ring; a second one on the control looks like a box in a box. */
@@ -519,7 +521,6 @@ button.heads-main { cursor: pointer; }
 .icon-btn.delete:hover { color: var(--error); }
 .icon-btn.sm { width: 2rem; height: 2rem; }
 
-
 /* ---------- brand ---------- */
 
 .brand { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 12px 0 4px; }
@@ -527,12 +528,10 @@ button.heads-main { cursor: pointer; }
 img.logo { border-radius: 16px; }
 /* The rabbit peeks over the first field, paws on its edge (rabbit.ts): 78 units tall, the edge at 70 of them. */
 .peek { display: flex; flex-direction: column; }
-.rabbit { width: 96px; align-self: center; margin-bottom: -10.7px; position: relative; z-index: 1; pointer-events: none; }
-.rabbit { filter: drop-shadow(0 0 0.7px rgb(0 0 0 / 0.6)); }
+.rabbit { width: 96px; align-self: center; margin-bottom: -10.7px; position: relative; z-index: 1; pointer-events: none; filter: drop-shadow(0 0 0.7px rgb(0 0 0 / 0.6)); }
 .rabbit .fur { fill: #fff7f8; }
 .rabbit .inner { fill: #ff4f7b; }
 .rabbit .eye { fill: #2a0a1a; }
-.page.center .field { background: var(--surface-container); }
 /* A glyph instead of the app icon (locked, passkey, re-prompt screens): a tinted badge. */
 /* A screen inside the unlocked vault (reprompt) shows its glyph plain; the lock and passkey screens show the logo. */
 div.logo { display: grid; place-items: center; color: var(--on-surface-variant); }
@@ -642,7 +641,6 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; stroke-width: 1.75; }
 .login-links .btn.text { justify-content: center; }
 .btn.small { height: 32px; padding: 0 12px; font-size: var(--fs-body-small); }
 .btn:disabled { opacity: var(--disabled); cursor: default; }
-
 .actions { display: flex; flex-direction: column; gap: 8px; }
 .actions.apart { margin-top: 0; }
 .row-actions { display: flex; flex-direction: row; justify-content: flex-end; gap: 8px; }
@@ -992,7 +990,7 @@ a.row { text-decoration: none; color: var(--on-surface); }
   display: grid; place-items: center;
   font-weight: 600; font-size: 0.875rem;
   background: var(--tile); box-shadow: var(--shadow-button);
-  color: var(--tile-letter, #fff7f8);
+  color: var(--tile-letter);
 }
 .tile svg.i { color: inherit; }
 .tile:has(img) { background: var(--surface-dim); box-shadow: none; }
@@ -1361,8 +1359,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 }
 .field-card.add, .field-card[data-row="passkey"] { box-shadow: var(--shadow-card); } /* holds something, is not typed into */
 .field-card.add { gap: 8px; padding: 10px; border-radius: var(--corner-card); }
-.field-card.add input { min-height: 34px; }
-.field-card.add input { background: var(--well); box-shadow: var(--edge-field); }
+.field-card.add input { min-height: 34px; background: var(--well); box-shadow: var(--edge-field); }
 .add-field { align-self: flex-start; }
 .add-field-row { display: flex; flex-wrap: wrap; gap: 4px; }
 .check-card { padding: 8px 12px 8px 13px; min-height: 48px; } /* 13: lines up with a field's text, inside its 1 px border */
@@ -1541,7 +1538,7 @@ body.frame .group > * + * { border-top: 0; border-image: none; }
 body.frame .row { min-height: 44px; padding: 4px 12px; border-radius: var(--corner-small); cursor: pointer; }
 body.frame .row .tile { width: 28px; height: 28px; }
 /* Chrome's dropdown rows are quiet: a bare key (card, person) glyph instead of the list's colored monograms. */
-body.frame .row .tile:not(:has(img)):not(.card-tile) { background: transparent; color: var(--on-surface-variant); }
+body.frame .row .tile:not(:has(img)):not(.card-tile) { background: transparent; box-shadow: none; color: var(--on-surface-variant); }
 body.frame .menu-foot .icon-btn:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 body.frame .row .title { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The keyboard row is a filled highlight, as in Chrome's dropdown, not a ring. */
@@ -1709,4 +1706,3 @@ body.warn-page { width: auto; min-height: 100vh; display: grid; place-items: cen
 .warn-card h1 { margin: 0; font-size: 1.4rem; }
 .warn-card p { margin: 0; }
 .warn-card .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem; }
-
