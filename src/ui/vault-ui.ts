@@ -79,14 +79,12 @@ function attachFavicon(el: HTMLElement, src: string, letter: string, fallback: I
   });
 }
 
-/** The hue a name wears (popup.css --tile): on its tile, and on the bar of its page. */
-export const tileHue = (name: string): string => `--tile:var(--ink-${INKS[hue(name) % INKS.length] ?? "blue"})`;
-
 /** A tinted letter tile; logins with a website get the server's favicon, cards their network's mark. */
 export function tile(name: string, type: number, uris: string[] = [], brand = ""): HTMLElement {
   const letter = firstGrapheme(name);
   const fallback: IconName = typeIcon(type);
-  const el = h("span", { class: "tile", style: tileHue(name), "aria-hidden": "true" }, letter || icon(fallback));
+  const ink = INKS[hue(name) % INKS.length] ?? "blue";
+  const el = h("span", { class: "tile", style: `--tile:var(--ink-${ink})`, "aria-hidden": "true" }, letter || icon(fallback));
   const mark = type === 3 && brand ? cardMark(brand) : undefined;
   if (mark) {
     el.classList.add("card-tile");

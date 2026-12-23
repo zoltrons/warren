@@ -35,10 +35,10 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - Plainer words: "Timeout action" is "When the time is up", "URI match detection" is "Website matching", and the
   inline menu is called the autofill menu everywhere. The Turkish texts use one word for a passkey and one way of
   addressing you.
-- A richer look, in the browser's own terms: the header and the tab bar are a toolbar above the page, cards lie on it
-  with a soft shadow, and icons and buttons have an edge and some depth. An item opens under a header in its own
-  color, and the lock screen, the generated password and the search box got the same care. In the dark themes, light
-  on the edges does what shadows do in the light one.
+- A richer, softer look, in the browser's own terms: a light toolbar melts into the page and closes with a shadow once
+  you scroll, rounded cards lie on it, dividers thin out at their ends, and icons and buttons have some depth. The
+  one-time code is the largest thing in its row. The lock screen, the generated password and the search box got the
+  same care.
 
 ### Fixed
 
