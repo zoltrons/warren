@@ -2,6 +2,13 @@
 
 All notable changes to Warren. Versions match the `v*` release tags.
 
+## 0.1.8.2 — 2026-12-23
+
+### Fixed
+
+- Log in, unlock, server, two-factor and password re-prompt screens: what you type starts at the left edge of the box,
+  under its label. Before, a PIN started in the middle, after an empty gap.
+
 ## 0.1.8.1 — 2026-12-23
 
 ### Changed
