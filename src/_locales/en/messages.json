@@ -1801,10 +1801,10 @@
     "placeholders": { "P1": { "content": "$1" } }
   },
   "warnPunycodeSite": {
-    "message": "This website uses internationalized punycode characters — verify the address carefully"
+    "message": "This address mixes in letters from another alphabet that can look like ordinary ones. Check it closely."
   },
   "warnLookalikeSite": {
-    "message": "This address looks similar to $P1$ — verify you are on the right site",
+    "message": "This address looks like $P1$. Check that you are on the right site.",
     "placeholders": { "P1": { "content": "$1" } }
   },
   "ssoSignedInWith": {

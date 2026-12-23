@@ -49,6 +49,12 @@ Text on a pink fill is night cherry (5.8:1). White text only on raspberry (6.1:1
 large or decorative marks only; night cherry and raspberry are never paired. `tools/check-contrast.mjs` checks
 these and every theme token pair; it runs in `npm run check`.
 
+### In the interface
+
+Neutrals lean to cherry but stay quiet; the accent (raspberry in light, a softened ear pink `#EE6A89` in dark) marks a
+screen's one main action, the focused field and switches. Flat surfaces: no gradients, glows, glass or tinted shadows.
+Item tiles use calmer versions of the six inks (`--tile-*` in `popup.css`) under a snow letter, night cherry on yellow.
+
 ## Store listing
 
 **Title:** Warren: Vaultwarden Client

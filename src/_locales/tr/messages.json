@@ -1801,10 +1801,10 @@
     "placeholders": { "P1": { "content": "$1" } }
   },
   "warnPunycodeSite": {
-    "message": "Bu adres uluslararası punycode karakterleri içeriyor — alan adını dikkatle doğrula"
+    "message": "Bu adreste, normal harflere benzeyen başka bir alfabeden harfler var. Dikkatle kontrol et."
   },
   "warnLookalikeSite": {
-    "message": "Bu adres $P1$ alan adına çok benziyor — doğru sitede olduğunu doğrula",
+    "message": "Bu adres $P1$ adresine çok benziyor. Doğru sitede olduğunu kontrol et.",
     "placeholders": { "P1": { "content": "$1" } }
   },
   "ssoSignedInWith": {
