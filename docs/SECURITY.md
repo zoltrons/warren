@@ -91,6 +91,12 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
    downloaded. `data-warren-autofilled` tells a page that a field was filled, which it
    can see anyway from the value appearing.
 
+   **HTTP authentication** (opt-in, `src/background/basic-auth.ts`) answers with nobody watching, so it is narrower
+   than any other fill: a login saved for the challenge's exact host and port whatever the match setting, on HTTPS or
+   loopback, for a request the site itself made or a navigation no page started (`initiator`). One another site started,
+   and one in a frame of another site's page, gets the browser's own dialog. Not covered: a navigation the user did
+   start whose server redirects to the device.
+
 4. **An iframe of ours is not an authority.** `menu.html`/`bar.html` are web-accessible, so any site can
    frame them. Each menu opening gets a fresh nonce from `content.js` in the URL fragment inside a
    closed shadow root. A previous menu cannot act on the next field. Each save bar has its own

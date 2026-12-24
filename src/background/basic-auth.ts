@@ -1,7 +1,9 @@
 // HTTP Basic / Digest authentication autofill (optional `webRequest` + `webRequestAuthProvider` permissions).
-// Only HTTPS/loopback main-frame or same-origin requests are answered, never proxies, and each challenge is answered at most once.
+// Only HTTPS/loopback requests the user or the site itself made are answered, with a login saved for that very host and
+// port, never proxies, and each challenge is answered at most once.
+import { parseUri } from "../autofill/match.ts";
 import type { VaultItem } from "../shared/messages.ts";
-import { isLoopback } from "../shared/url.ts";
+import { httpUrl, isLoopback } from "../shared/url.ts";
 import { coreCall } from "./core.ts";
 import { lockEpoch, onLock } from "./lock.ts";
 import { isBlocked, readPrivate } from "./private.ts";
@@ -28,6 +30,8 @@ export interface AuthChallenge {
   initiator?: string;
   isProxy?: boolean;
   realm?: string;
+  tabId?: number;
+  frameId?: number;
 }
 
 const allowedUrl = (raw: string): URL | undefined => {
@@ -37,9 +41,17 @@ const allowedUrl = (raw: string): URL | undefined => {
   return u.protocol === "http:" && isLoopback(u.hostname) ? u : undefined;
 };
 
-/** Only answer top-level navigations or subresources initiated by the exact same origin (prevents cross-site CSRF/iframe leaks). */
+/**
+ * Only the site's own requests, or a top-level navigation no page started (address bar, bookmark). One another site
+ * started gets the browser's own dialog: answered silently, its link or form post would act on the device as the user.
+ */
 const sameOriginInitiator = (details: AuthChallenge, origin: string): boolean =>
-  details.type === "main_frame" || details.initiator === origin;
+  details.initiator === origin || (details.type === "main_frame" && details.initiator === undefined);
+
+/** Nobody asked for this fill, so as on page load a frame gets it only in a page of its own origin. */
+const inOwnPage = async (details: AuthChallenge, origin: string): Promise<boolean> =>
+  details.type === "main_frame" || details.frameId === 0 ||
+  (details.tabId !== undefined && httpUrl(await chrome.tabs.get(details.tabId).catch(() => undefined))?.origin === origin);
 
 const EMPTY_OBJ: Record<string, unknown> = {};
 
@@ -84,7 +96,9 @@ async function lookupCredentials(url: URL, epoch: number): Promise<chrome.webReq
   const settings = await getSettings();
   if (!settings.basicAuth || !(await isUnlocked()) || (await isBlocked(url.href, true))) return {};
   await ensureLoaded();
-  const matches = await coreCall<VaultItem[]>({ op: "matchUri", url: url.href, defaultMatch: settings.defaultUriMatch });
+  const matches = (await coreCall<VaultItem[]>({ op: "matchUri", url: url.href, defaultMatch: settings.defaultUriMatch }))
+    // Whatever the match setting: another subdomain or port may be someone else's, and nobody sees this fill.
+    .filter((m) => m.uris.some((u) => parseUri(u)?.host === url.host));
   const pick = pickBasicAuthLogin(matches, (await readPrivate()).lastUsed);
   if (!pick) return {};
   const creds = await coreCall<{ username: string; password: string }>({ op: "fillData", id: pick.id });
@@ -93,8 +107,8 @@ async function lookupCredentials(url: URL, epoch: number): Promise<chrome.webReq
   return { authCredentials: { username: creds.username, password: creds.password } };
 }
 
-async function answerChallenge(url: URL, realmKey: string, now: number): Promise<chrome.webRequest.BlockingResponse> {
-  if ((await readSessionRealms(now))[realmKey]) return {};
+async function answerChallenge(details: AuthChallenge, url: URL, realmKey: string, now: number): Promise<chrome.webRequest.BlockingResponse> {
+  if ((await readSessionRealms(now))[realmKey] || !(await inOwnPage(details, url.origin))) return {};
   const epoch = lockEpoch();
   const res = await lookupCredentials(url, epoch);
   if (!res.authCredentials || epoch !== lockEpoch()) return {};
@@ -115,7 +129,7 @@ export async function resolveBasicAuth(details: AuthChallenge): Promise<chrome.w
   triedRealms.set(realmKey, now);
   let answered = false;
   try {
-    const res = await answerChallenge(url, realmKey, now);
+    const res = await answerChallenge(details, url, realmKey, now);
     answered = Boolean(res.authCredentials);
     return res;
   } finally {

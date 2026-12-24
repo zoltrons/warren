@@ -21,6 +21,7 @@ const noop = async () => undefined;
     },
     local: { get: async (k: string) => (k === "settings" ? { settings } : {}), set: noop, remove: noop },
   },
+  tabs: { get: async (id: number) => ({ id, url: id === 1 ? "https://nas.local/" : "https://evil.test/" }) },
   alarms: { create: noop, clear: noop },
   permissions: { contains: async () => true, remove: async () => true },
   offscreen: { hasDocument: async () => unlocked },
@@ -68,13 +69,14 @@ test("cross-origin subresources/iframes, proxies, remote HTTP, reprompt, regex-o
   assert.deepEqual(await resolveBasicAuth({ requestId: "x2", url: "https://nas.local/action", type: "image", initiator: "https://evil.test" }), {});
   // Same-origin subresource is allowed.
   assert.deepEqual(
-    await resolveBasicAuth({ requestId: "s1", url: "https://nas.local/api", type: "xmlhttprequest", initiator: "https://nas.local" }),
+    await resolveBasicAuth({ requestId: "s1", url: "https://nas.local/api", type: "xmlhttprequest", initiator: "https://nas.local", tabId: 1, frameId: 0 }),
     { authCredentials: { username: "admin", password: "pw" } },
   );
 
   resetBasicAuthAttempts();
   assert.deepEqual(await resolveBasicAuth({ requestId: "p1", url: "https://nas.local/", type: "main_frame", isProxy: true }), {});
   assert.deepEqual(await resolveBasicAuth({ requestId: "h1", url: "http://nas.local/", type: "main_frame" }), {});
+  matched = [item({ id: "1", uris: ["http://127.0.0.1:8080"] })];
   assert.deepEqual(await resolveBasicAuth({ requestId: "l1", url: "http://127.0.0.1:8080/", type: "main_frame" }), { authCredentials: { username: "admin", password: "pw" } });
 
   resetBasicAuthAttempts();
@@ -83,4 +85,31 @@ test("cross-origin subresources/iframes, proxies, remote HTTP, reprompt, regex-o
 
   assert.equal(pickBasicAuthLogin([item({ id: "a" }), item({ id: "b" })], {}), undefined);
   assert.equal(pickBasicAuthLogin([item({ id: "a" }), item({ id: "b" })], { b: 500 })?.id, "b");
+});
+
+test("only the saved host and port, never another site's navigation, nor a frame in another site's page", async () => {
+  const ask = (over: object) => {
+    resetBasicAuthAttempts();
+    return resolveBasicAuth({ requestId: "q", url: "https://nas.local/", type: "main_frame", tabId: 1, frameId: 0, ...over });
+  };
+  matched = [item({ id: "1" })];
+  secrets["1"] = { username: "admin", password: "pw" };
+  const answered = { authCredentials: { username: "admin", password: "pw" } };
+
+  // A registrable-domain match is not enough: a sibling subdomain or another port may be someone else's.
+  assert.deepEqual(await ask({ url: "https://blog.nas.local/" }), {});
+  assert.deepEqual(await ask({ url: "https://nas.local:8443/" }), {});
+  matched = [item({ id: "1", uris: ["nas.local:8443"] })];
+  assert.deepEqual(await ask({ url: "https://nas.local:8443/" }), answered);
+
+  matched = [item({ id: "1" })];
+  assert.deepEqual(await ask({}), answered);
+  assert.deepEqual(await ask({ initiator: "https://nas.local" }), answered);
+  assert.deepEqual(await ask({ initiator: "https://evil.test" }), {});
+  assert.deepEqual(await ask({ initiator: "null" }), {});
+
+  const framed = { type: "sub_frame", initiator: "https://nas.local", frameId: 7 };
+  assert.deepEqual(await ask({ ...framed, tabId: 1 }), answered);
+  assert.deepEqual(await ask({ ...framed, tabId: 2 }), {});
+  assert.deepEqual(await ask({ ...framed, tabId: undefined, frameId: -1 }), {});
 });
