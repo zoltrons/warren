@@ -2,6 +2,7 @@
 import type { FillResult, PageLogin } from "../autofill/types.ts";
 import { type Clause, duplicateIds, folded, itemFlags, matchesQuery, type Searchable } from "../shared/search.ts";
 import type { VaultItem } from "../shared/messages.ts";
+import { isDirect } from "../shared/types.ts";
 import { type Child, h, type Props, send, t, targetEl, UI_LOCALE } from "./dom.ts";
 import { icon, type IconName } from "./icons.ts";
 import { sitePrefill, startEdit } from "./vault-edit.ts";
@@ -416,7 +417,7 @@ export async function saveFromPage(ctx: Ctx) {
   const r = await send<PageLogin | null>({ type: "readPageLogin", tabId: page.tabId, origin: page.origin });
   if (!r.ok || !r.data) return toast(ctx, r.ok ? t("noLoginOnPage") : r.error, { error: true });
   const login = r.data;
-  const same = page.items.find((i) => i.type === 1 && !i.readOnly && i.sub.toLowerCase() === login.username.toLowerCase());
+  const same = page.items.find((i) => i.type === 1 && !i.readOnly && isDirect(i) && i.sub.toLowerCase() === login.username.toLowerCase());
   if (same) {
     const item = await send<Json>({ type: "getItem", id: same.id });
     if (item.ok) return startEdit(ctx, item.data, { data: { password: login.password } });

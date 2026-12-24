@@ -2,7 +2,7 @@
 // Only HTTPS/loopback requests the user or the site itself made are answered, with a login saved for that very host and
 // port, never proxies, and each challenge is answered at most once.
 import { parseUri } from "../autofill/match.ts";
-import type { VaultItem } from "../shared/messages.ts";
+import { isDirect, type VaultItem } from "../shared/messages.ts";
 import { httpUrl, isLoopback } from "../shared/url.ts";
 import { coreCall } from "./core.ts";
 import { lockEpoch, onLock } from "./lock.ts";
@@ -85,7 +85,7 @@ function pruneLocalRealms(now: number): void {
 
 /** Picks a single unambiguous login, or the most recently used one when several match. */
 export function pickBasicAuthLogin(items: readonly VaultItem[], lastUsed: Record<string, number>): VaultItem | undefined {
-  const eligible = items.filter((m) => !m.reprompt && !m.regexOnly && !m.equivOnly && !m.noPassword && Boolean(m.sub));
+  const eligible = items.filter((m) => !m.reprompt && isDirect(m) && !m.noPassword && Boolean(m.sub));
   if (eligible.length === 1) return eligible[0];
   if (eligible.length < 2) return undefined;
   const used = eligible.filter((m) => (lastUsed[m.id] ?? 0) > 0).toSorted((a, b) => (lastUsed[b.id] ?? 0) - (lastUsed[a.id] ?? 0));

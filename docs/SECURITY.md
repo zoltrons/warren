@@ -275,15 +275,18 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
     A URI's match type is not encrypted in the protocol, and the checksum covers only the URI, so a server can turn
     `https://bank.test` into an unanchored regular expression that matches any page containing that text. A login
     matched only through a regular-expression URI is therefore flagged (`regexOnly`, `loginMatch` in
-    `src/offscreen/vault.ts`; a null match falls back to the default, so a regular-expression default counts too): it
-    is still listed in the popup and the context menu for the user to pick, but the inline menu (which the page
-    opens), page-load autofill, "fill the first match" (shortcut, context menu parent entry), the save/update bar and
-    the passkey upgrade after a fill never use it. The other match types cannot reach another site (StartsWith ends at a URL boundary).
-    Server-supplied equivalent domains (`domains` in `/api/sync`) are also sent in plaintext without a MAC. A login
-    matched only through an equivalent domain (`equivOnly`, `loginMatch` in `src/offscreen/vault.ts`) is therefore
-    restricted to explicit user picks (popup, context menu, inline menu): zero-click page-load autofill, "fill the first
-    match" shortcuts, HTTP Basic Auth, the save/update bar, passkey upgrades, and lookalike-warning suppression never
-    trust it.
+    `src/offscreen/vault.ts`; a null match falls back to the default, so a regular-expression default counts too).
+    Server-supplied equivalent domains (`domains` in `/api/sync`) are also sent in plaintext without a MAC, and a login
+    matched only through one is flagged too (`equivOnly`). The other match types cannot reach another site (StartsWith
+    ends at a URL boundary). A flagged login (`isDirect` in `src/shared/types.ts` is false) is still listed in the popup
+    and the context menu, but filling it takes the "Fill anyway" dialog of a login saved for another site
+    (`resolveFillTarget`, `src/background/autofill.ts`). The inline menu, which the page opens, never lists a
+    regular-expression match; an equivalent-domain one names the site it was saved for and asks before it fills
+    (`askSite`, `src/ui/menu.ts`). Page-load autofill, "fill the first match" (shortcut, context menu parent entry), HTTP
+    authentication, the save/update bar, "Save login from this page", the logins a new passkey can join, the passkey
+    upgrade after a fill and the lookalike warning never count it as a match.
+    An address saved without a scheme means https (`uriMatches`, `src/autofill/match.ts`): like an https one it does not
+    match a cleartext page, loopback aside, so a network attacker who serves the site over http is not offered the login.
 
 10b. **A V2 account's state is verified, and cannot be downgraded.** As the SDK's `set_to_context`: a V2
     (XAES-256-GCM) user key opens a session only with its signing key, signed public key and signed security state,

@@ -676,6 +676,10 @@
       }
     }
   },
+  "fillSavedFor": {
+    "message": "Bu giriş $P1$ için kaydedildi, bu site için değil.",
+    "placeholders": { "P1": { "content": "$1" } }
+  },
   "fillFailed": {
     "message": "Doldurulacak bir giriş formu bulunamadı"
   },

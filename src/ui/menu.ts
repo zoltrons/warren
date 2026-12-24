@@ -1,6 +1,6 @@
 // Inline menu (menu.html), framed by the content script under a login / card / identity field.
 // An extension page, so the website cannot read the list. Fill happens in the service worker.
-import type { FrameRequest, MenuData } from "../shared/messages.ts";
+import type { FrameRequest, MenuData, MenuItem } from "../shared/messages.ts";
 import { guardClicks, h, send as ask, t } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { openGenerator } from "./menu-generator.ts";
@@ -50,6 +50,22 @@ function actionRows(d: OpenMenu): (HTMLElement | null)[] {
   ];
 }
 
+/** A login saved for another site, which only the server calls the same as this one: filled once the user saw which. */
+function askSite(item: MenuItem, site: string): void {
+  const list = [...app.childNodes];
+  const height = innerHeight;
+  const cancel = row(icon("back"), t("cancel"), "", () => {
+    app.replaceChildren(...list);
+    parent.postMessage({ menuHeight: height }, "*");
+  });
+  app.replaceChildren(
+    h("div", { class: "note", role: "alert" }, icon("error"), t("fillSavedFor", site)),
+    h("div", { class: "group" }, cancel, row(icon("fill"), t("fillAnyway"), item.sub, fire({ type: "inlineFill", id: item.id, nonce }))),
+  );
+  parent.postMessage({ menuHeight: app.scrollHeight + 8 }, "*");
+  cancel.focus();
+}
+
 /** Set while the generator panel covers the list: the way back to it. */
 let closePanel: (() => void) | undefined;
 
@@ -87,7 +103,9 @@ async function render() {
         // Logins lead with the account, as Chrome's dropdown does; the item name says where it is from.
         const [title, sub] = d.kind === "login" && i.sub ? [i.sub, name] : [name, i.sub];
         const detail = d.otp ? [t("verificationCode"), sub].filter(Boolean).join(" · ") : sub;
-        return opt(tile("", i.type), title, detail, fire({ type: "inlineFill", id: i.id, nonce }), [title, detail].filter(Boolean).join(", "));
+        const { site } = i;
+        const pick = site ? () => askSite(i, site) : fire({ type: "inlineFill", id: i.id, nonce });
+        return opt(tile("", i.type), title, detail, pick, [title, detail].filter(Boolean).join(", "));
       }),
     ),
     // Pinned under the list, like Chrome's "Manage passwords…": the frame height counts it (content.ts).

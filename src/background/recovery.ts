@@ -1,6 +1,6 @@
 // Page text into the vault: selected recovery codes into the site's login notes, and made-up answers to security
 // questions kept on the site's login.
-import type { VaultItem } from "../shared/messages.ts";
+import { isDirect, type VaultItem } from "../shared/messages.ts";
 import { asChecklist } from "../shared/markdown.ts";
 import { coreCall } from "./core.ts";
 import { fillActiveField, focusClickedField } from "./engine.ts";
@@ -34,7 +34,7 @@ const notify = (title: string, message: string) => chrome.notifications.create({
 /** The site's one login the user can change, or none when there is no such login or several (which account?). */
 function onlyEditable(logins: VaultItem[]): VaultItem | undefined {
   // Never one matched only through a regular expression or an equivalent domain: such a page may be any site (as in save-bar.ts).
-  const editable = logins.filter((i) => i.type === 1 && !i.readOnly && !i.regexOnly && !i.equivOnly && !repromptPending(i));
+  const editable = logins.filter((i) => i.type === 1 && !i.readOnly && isDirect(i) && !repromptPending(i));
   return editable.length === 1 ? editable[0] : undefined;
 }
 

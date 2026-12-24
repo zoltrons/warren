@@ -6,6 +6,7 @@
 // Crypto runs in the worker (offscreen/fido2.ts); credentials are stored as Bitwarden's `login.fido2Credentials[]`.
 import { asObject, ci } from "../shared/validate.ts";
 import {
+  isDirect,
   type PasskeyCall,
   type PasskeyCandidate,
   type PasskeyPrompt,
@@ -338,7 +339,8 @@ async function joinable(p: Pending): Promise<PasskeyCandidate[]> {
   const { defaultUriMatch } = await getSettings();
   const items = await coreCall<VaultItem[]>({ op: "matchUri", url: p.origin, defaultMatch: defaultUriMatch });
   return items
-    .filter((i) => !i.readOnly && !i.failed)
+    // The page opens this window: a login only unsigned server data ties to it is not one of the site's (SECURITY.md 10a).
+    .filter((i) => !i.readOnly && !i.failed && isDirect(i))
     .map((i) => ({ itemId: i.id, name: i.name, userName: i.sub, credentialId: "", ...(i.hasPasskey ? { replaces: true } : {}) }));
 }
 

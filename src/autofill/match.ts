@@ -160,8 +160,11 @@ export function uriMatches(
   ...rest: [defaultMatch?: number, regexTest?: RegexTest, pageBase?: string, equiv?: ReadonlySet<string>]
 ): boolean {
   if (page.protocol !== "https:" && page.protocol !== "http:") return false;
-  // A login saved for https must not be offered on a cleartext page (downgrade / SSL stripping).
-  if (page.protocol === "http:" && /^https:\/\//i.test(saved) && !isLoopback(page.hostname)) return false;
   const [defaultMatch = MATCH.Domain, regexTest = jsRegexTest, pageBase, equiv] = rest;
-  return matchByStrategy(match ?? defaultMatch, saved, page, psl, { regexTest, pageBase, equiv });
+  const strategy = match ?? defaultMatch;
+  // A login must not be offered on a cleartext page (downgrade / SSL stripping) unless it was saved for http. A bare
+  // host means https here, as in website(); a regular expression has no scheme of its own to read.
+  const savedForHttp = strategy === MATCH.RegularExpression ? !/^https:\/\//i.test(saved) : /^http:\/\//i.test(saved);
+  if (page.protocol === "http:" && !savedForHttp && !isLoopback(page.hostname)) return false;
+  return matchByStrategy(strategy, saved, page, psl, { regexTest, pageBase, equiv });
 }

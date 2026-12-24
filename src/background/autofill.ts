@@ -2,7 +2,7 @@
 import type { FillResult, PageLogin } from "../autofill/types.ts";
 import { rememberFill } from "./passkey.ts";
 import type { LookalikeWarning } from "../shared/lookalike.ts";
-import type { PageMatches, VaultItem, VaultList } from "../shared/messages.ts";
+import { isDirect, type PageMatches, type VaultItem, type VaultList } from "../shared/messages.ts";
 import { pickPageLoadLogin } from "../shared/pageload.ts";
 import { httpUrl } from "../shared/url.ts";
 import { UserError } from "./account.ts";
@@ -48,8 +48,8 @@ export async function pageMatches(): Promise<PageMatches> {
   if (!url) return { items: [] };
   const settings = await getSettings();
   const items = await matches(url);
-  // A match only through the server's equivalent domains never mutes the lookalike warning (SECURITY.md 10a).
-  const hasLogin = items.some((i) => !i.equivOnly);
+  // A match only through data the server sends unsigned never mutes the lookalike warning (SECURITY.md 10a).
+  const hasLogin = items.some(isDirect);
   const wanted = [settings.showCardsOnTab ? 3 : 0, settings.showIdentitiesOnTab ? 4 : 0].filter(Boolean);
   if (wanted.length) items.push(...(await coreCall<VaultList>({ op: "listVault" })).items.filter((i) => wanted.includes(i.type) && !i.failed));
   const [priv, lookalike] = await Promise.all([
@@ -88,7 +88,7 @@ export async function pageLoadFill(sender: chrome.runtime.MessageSender): Promis
   if (!(await isUnlocked())) return { filled: false, reason: "locked" };
   if (await isBlocked(target.url.href, true)) return { filled: false, reason: "noMatch" };
   // Items flagged for a master-password re-prompt or matched only by unauthenticated regex/equivalent-domain lists never fill on page load.
-  const pick = pickPageLoadLogin((await matches(target.url)).filter((i) => !i.reprompt && !i.regexOnly && !i.equivOnly), settings.autofillOnPageLoadDefault, (await readPrivate()).lastUsed);
+  const pick = pickPageLoadLogin((await matches(target.url)).filter((i) => !i.reprompt && isDirect(i)), settings.autofillOnPageLoadDefault, (await readPrivate()).lastUsed);
   if (!pick) return { filled: false, reason: "noMatch" };
   const { username, password } = await coreCall<{ username: string; password: string }>({ op: "fillData", id: pick.id });
   const customFields = await customFieldsOf(pick.id);
@@ -143,7 +143,7 @@ type FillTarget =
 async function resolveFillTarget(url: URL, id: string | undefined, anyway: boolean): Promise<FillTarget> {
   if (!id) {
     // "Fill the first match" is a fill nobody confirmed: skip items that need a re-prompt or unauthenticated match rules.
-    const item = (await matches(url)).find((i) => !i.reprompt && !i.regexOnly && !i.equivOnly);
+    const item = (await matches(url)).find((i) => !i.reprompt && isDirect(i));
     return item ? { kind: "login", id: item.id, matched: true } : { kind: "none" };
   }
   // The "On this site" list may offer a card or identity: fill it by its own field map.
@@ -151,10 +151,10 @@ async function resolveFillTarget(url: URL, id: string | undefined, anyway: boole
   if (!cipher) return { kind: "none" };
   if (repromptPending(cipher)) throw new UserError("reprompt", REPROMPT_MESSAGE);
   if (cipher.type === 1) {
-    const hit = (await matches(url)).find((i) => i.id === id);
-    if (!anyway && !hit) return { kind: "none" };
-    // A login filled with "Fill anyway" (or via unauthenticated regex/equivalent-domain rules) must not count for passkey upgrades.
-    return { kind: "login", id, matched: !!hit && !hit.regexOnly && !hit.equivOnly };
+    // One that matches only through a regular expression or an equivalent domain is, for all we know, another site's: it
+    // takes "Fill anyway" too. Such a fill must not count for passkey upgrades.
+    const matched = (await matches(url)).some((i) => i.id === id && isDirect(i));
+    return matched || anyway ? { kind: "login", id, matched } : { kind: "none" };
   }
   if ([3, 4, 5, 6, 7, 8].includes(cipher.type)) {
     return { kind: "form", id, values: await coreCall<Record<string, string>>({ op: "formValues", id }), isCard: cipher.type === 3 };

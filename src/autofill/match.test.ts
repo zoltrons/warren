@@ -22,7 +22,12 @@ test("baseDomain follows the Public Suffix List", () => {
 
 test("domain match (default)", () => {
   assert.ok(uriMatches("https://example.com", null, page("https://login.example.com/x"), psl));
-  assert.ok(uriMatches("example.com", undefined, page("http://example.com"), psl));
+  assert.ok(uriMatches("example.com", undefined, page("https://example.com"), psl));
+  // A bare host means https: over http only a login saved with http://, or loopback.
+  assert.ok(!uriMatches("example.com", undefined, page("http://example.com"), psl));
+  assert.ok(uriMatches("http://example.com", undefined, page("http://example.com"), psl));
+  assert.ok(uriMatches("localhost:8080", undefined, page("http://localhost:8080"), psl));
+  assert.ok(uriMatches("^https?://example\\.com/", MATCH.RegularExpression, page("http://example.com/"), psl));
   assert.ok(!uriMatches("https://alice.github.io", null, page("https://mallory.github.io"), psl));
   assert.ok(!uriMatches("https://example.com", null, page("https://example.com.evil.net"), psl));
   assert.ok(!uriMatches("https://example.com", null, page("chrome://settings"), psl));

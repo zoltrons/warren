@@ -676,6 +676,10 @@
       }
     }
   },
+  "fillSavedFor": {
+    "message": "This login was saved for $P1$, not for this site.",
+    "placeholders": { "P1": { "content": "$1" } }
+  },
   "fillFailed": {
     "message": "Could not find a login form to fill"
   },

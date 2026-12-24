@@ -1,5 +1,5 @@
 // Save/update bar: remembers submitted or generated logins per tab until saved, dismissed, expired, or locked.
-import { type BarInfo, type FrameRequest, parsePageRequest, type VaultItem } from "../shared/messages.ts";
+import { type BarInfo, type FrameRequest, isDirect, parsePageRequest, type VaultItem } from "../shared/messages.ts";
 import { coreCall } from "./core.ts";
 import { UserError, msg } from "./errors.ts";
 import { pageCall, parsePageLogin } from "./engine.ts";
@@ -169,7 +169,7 @@ const updateFlagsOf = (ctx: { generated: boolean; beforeSubmit: boolean }) => ({
 async function resolveSubmittedSave(ctx: MatchContext, settings: { defaultUriMatch: number; signupUsernames: string }): Promise<AddSave | UpdateSave | "drop" | "ignore"> {
   await ensureLoaded();
   // A page never updates a login it matched only through an unauthenticated regex or server-supplied equivalent domain (Invariant 10a).
-  const matches = (await coreCall<VaultItem[]>({ op: "matchUri", url: ctx.url, defaultMatch: settings.defaultUriMatch })).filter((m) => !m.regexOnly && !m.equivOnly);
+  const matches = (await coreCall<VaultItem[]>({ op: "matchUri", url: ctx.url, defaultMatch: settings.defaultUriMatch })).filter(isDirect);
   const sameUser = filterSameUser(matches, ctx);
   const editable = sameUser.filter(changeable);
   // Only read-only copies (e.g. an organization's): the login is saved already, never offer a duplicate.

@@ -90,6 +90,12 @@ export interface VaultItem {
   failed?: boolean; regexOnly?: true; equivOnly?: true;
 }
 
+/**
+ * The login's saved address itself matches the page. Not through a regular expression or an equivalent domain alone:
+ * both come from the server unsigned, so they may tie any login to any site (SECURITY.md 10a).
+ */
+export const isDirect = (i: Pick<VaultItem, "regexOnly" | "equivOnly">): boolean => !i.regexOnly && !i.equivOnly;
+
 /** What an in-app notice is about. Ids and server data only, never a decrypted name: the popup looks those up. */
 export type NoticeBody =
   | { kind: "passkeyUpgraded"; itemId: string; rpId: string }
@@ -131,7 +137,8 @@ export type ErrorCode =
   | "badBiometric" | "reprompt" | "sessionExpired" | "wrongPhase" | "conflict" | "stale";
 export type Response<T = State> = { ok: true; data: T } | { ok: false; error: string; code?: ErrorCode };
 
-export interface MenuItem { id: string; type: number; name: string; sub: string; }
+/** `site`: where the login was saved, when only the server says that site and this one are the same. */
+export interface MenuItem { id: string; type: number; name: string; sub: string; site?: string; }
 export interface MenuData {
   kind: FieldKind; locked: boolean; otp?: boolean; items: MenuItem[]; passkeys?: PasskeyCandidate[]; morePasskeys?: boolean;
   create: boolean; alias: boolean; signup: boolean; generator: boolean; username?: string;

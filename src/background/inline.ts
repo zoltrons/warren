@@ -2,8 +2,9 @@
 // menu.html / bar.html (extension pages framed into the site) ask for data and act. Matching always
 // uses the URL of the frame the field is in, as reported by the browser (sender.url).
 import type { FillResult } from "../autofill/types.ts";
+import { parseUri } from "../autofill/match.ts";
 import { isProviderOwnHost, type SsoProvider } from "../autofill/sso-detect.ts";
-import { type FieldKind, type FrameRequest, type MenuData, type MenuItem, type PageRequest, type PasskeyCandidate, type VaultItem, type VaultList } from "../shared/messages.ts";
+import { type FieldKind, type FrameRequest, isDirect, type MenuData, type MenuItem, type PageRequest, type PasskeyCandidate, type VaultItem, type VaultList } from "../shared/messages.ts";
 import { emailAt, httpUrl } from "../shared/url.ts";
 import type { PasswordConstraints } from "../shared/password-rules.ts";
 import { coreCall } from "./core.ts";
@@ -50,7 +51,9 @@ export interface InlineContext {
 /** The item types the inline menu lists on a field of each kind. */
 const MENU_TYPES: Record<Exclude<FieldKind, "login">, number[]> = { card: [3], identity: [4], document: [5, 6, 7, 8] };
 
-const pickMenuItem = ({ id, type, name, sub }: VaultItem): MenuItem => ({ id, type, name, sub });
+/** `site`: only the server's equivalent domains tie the login to this page, so the menu names its own site first. */
+const pickMenuItem = ({ id, type, name, sub, uris, equivOnly }: VaultItem): MenuItem =>
+  ({ id, type, name, sub, ...(equivOnly ? { site: parseUri(uris[0] ?? "")?.host ?? uris[0] } : {}) });
 
 async function items({ kind, url, autofillType }: InlineContext): Promise<MenuItem[]> {
   if (kind === "login") {
@@ -336,7 +339,7 @@ async function handleInlineAlias(tabId: number, ctx: InlineContext, epoch: numbe
 /** A login matched only through the server's equivalent domains is no passkey upgrade grant (SECURITY.md 10a). */
 async function rememberDirectFill(tabId: number, url: string, id: string, defaultMatch: number): Promise<void> {
   const hit = (await coreCall<VaultItem[]>({ op: "matchUri", url, defaultMatch })).find((m) => m.id === id);
-  if (hit && !hit.equivOnly) await rememberFill(tabId, new URL(url).origin, id);
+  if (hit && isDirect(hit)) await rememberFill(tabId, new URL(url).origin, id);
 }
 
 async function executeInlineLoginFill(tabId: number, ctx: InlineContext, id: string, epoch: number): Promise<FillResult> {
