@@ -6,6 +6,7 @@ import type { FilterView } from "../shared/filter-memory.ts";
 import { dispatchBy } from "../shared/validate.ts";
 import { loadCommonWords } from "../shared/strength.ts";
 import { prepareMerge } from "./merge.ts";
+import { emergencyItem, emergencyView } from "./emergency.ts";
 import * as vault from "./vault.ts";
 
 let wasmReady: ReturnType<typeof init> | undefined;
@@ -58,10 +59,11 @@ const ops: HandlerMap = {
   unlockPasskey: ({ prf, keySetPrivateKey, keySetUserKey, encryptedPrivateKey }) =>
     (core.unlockWithPasskey(prf, keySetPrivateKey, keySetUserKey, encryptedPrivateKey), true),
   authRequestUnlock: ({ key, encryptedPrivateKey }) => (core.authRequestUnlock(key, encryptedPrivateKey), true),
+  accountIdentity: () => JSON.parse(core.accountIdentity()) as unknown,
   authRequestApprove: ({ publicKey }) => core.authRequestApprove(publicKey),
   authRequestFingerprint: ({ email, publicKey }) => core.authRequestFingerprint(email, publicKey),
-  emergencyView: ({ grantId, keyEncrypted, ciphers }) => vault.emergencyView(grantId, keyEncrypted, ciphers),
-  emergencyItem: ({ grantId, id }) => vault.emergencyItem(grantId, id),
+  emergencyView: ({ grantId, keyEncrypted, ciphers }) => emergencyView(grantId, keyEncrypted, ciphers),
+  emergencyItem: ({ grantId, id }) => emergencyItem(grantId, id),
   emergencyTakeover: ({ keyEncrypted, password, email, kdf: { type, iterations, memory, parallelism } }) =>
     JSON.parse(core.emergencyTakeover(keyEncrypted, password, email, type, iterations, memory, parallelism)) as unknown,
   loadVault: (r) => vault.loadVault(r),

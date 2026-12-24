@@ -34,6 +34,8 @@ export interface Ui {
   requests?: LoginRequest[];
   /** The login request screen is open (the heads-up's "Review", or the bell's row). */
   requestsOpen?: boolean;
+  /** The one Review was clicked on; unset, the first. */
+  reviewing?: string;
   /** Settings: the search box's text; rows that do not mention it are hidden. */
   settingsQuery?: string;
 }

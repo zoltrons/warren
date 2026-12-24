@@ -22,9 +22,9 @@ import {
   uriEditor,
   usernameSuggestions,
 } from "./vault-edit-parts.ts";
-import { twoTap } from "./vault-item-parts.ts";
+import { leaveEditor } from "./vault-item-parts.ts";
 import { label, SCHEMA, type Spec, TYPE_LABEL, TYPE_ORDER } from "./vault-schema.ts";
-import { type Ctx, type EditDraft, errorBox, iconButton, type Json, obj, open, progress, refreshPageMatches, sectionTitle, settingsOf, st, str, toast, topBar } from "./vault-shared.ts";
+import { type Ctx, type EditDraft, errorBox, iconButton, type Json, obj, open, progress, refreshPageMatches, sectionTitle, settingsOf, st, str, toast, topBar, watchReprompt } from "./vault-shared.ts";
 import { collectionPicker, writableOrgs } from "./vault-tools.ts";
 
 export { newItem, type Prefill, returnFromPicker, sitePrefill, startEdit, stashEdits, uriMatchLabel } from "./vault-edit-parts.ts";
@@ -325,13 +325,16 @@ function notesEditorNodes(ctx: Ctx, d: EditDraft): Child[] {
 export function editView(ctx: Ctx, isNew: boolean): HTMLElement {
   const d = st.draft;
   if (!d) return h("div", { class: "page" });
-  const exit = () => open(ctx, isNew ? { kind: "list" } : { kind: "item", id: str(d.base.id) });
-  // Edits are not dropped on one click: the first says so and offers Discard; a second click within 4 s leaves.
-  const back = () => {
-    if (JSON.stringify(st.draft) === st.draftAtOpen) return exit();
-    if (!(st.confirmDelete && st.armed === "discard")) toast(ctx, t("unsavedChanges"), { info: true, action: { label: t("discard"), run: exit, shortcut: false } });
-    twoTap(ctx, exit, "discard");
-  };
+  const back = () => leaveEditor(ctx, () => open(ctx, isNew ? { kind: "list" } : { kind: "item", id: str(d.base.id) }));
+  if (!isNew) {
+    const id = str(d.base.id);
+    // The draft holds the secrets too: it stays, behind the master password again (repromptView).
+    watchReprompt(id, d.base, () => {
+      if (st.route.kind !== "edit" || st.draft !== d || st.overlay?.kind === "reprompt") return;
+      Object.assign(st, { overlay: { kind: "reprompt", id }, reveal: new Set() });
+      ctx.rerender();
+    });
+  }
   const visibleSpecs = (SCHEMA[d.type]?.fields ?? []).filter((f) => !(d.base.viewPassword === false && f.key === "password"));
   const fav = h("input", { type: "checkbox", checked: d.favorite, "aria-label": t("favorite"), onchange: (e: Event) => (d.favorite = checkedOf(e)) });
   return h(

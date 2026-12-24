@@ -233,7 +233,8 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
     whoever holds the request's private key, so approving needs the unlocked vault and an explicit click on a
     screen that shows the fingerprint phrase (account email over the requester's public key, the same phrase the
     requesting device shows): the approval screen, or the heads-up card at the top of the popup, whose Approve
-    answers the one request whose phrase it shows (`src/ui/notices.ts`). The key is wrapped for the public key fetched from the server for that request id,
+    answers the one request whose phrase it shows (`src/ui/notices.ts`). That request stays on the card whatever the
+    server lists before it; one that takes its place unanswered offers only Review. The key is wrapped for the public key fetched from the server for that request id,
     never one supplied by a message, and only if that key gives the phrase the popup showed (`answerLoginRequest`),
     so a server cannot display one key and swap in its own for the approval. A push notification only announces a
     request; it never approves one. The requesting side keeps its RSA private key in the WASM only (RustCrypto, not
@@ -245,7 +246,8 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
     id over the key); the key is fetched from the server for that grant and must give the phrase shown
     (`emergencyConfirm`, `src/background/emergency.ts`). As grantee, a grantor's vault is decrypted in the crypto
     worker with their key wrapped for this account, kept only for that view and dropped by the lock; their key never
-    joins this account's session (`emergency_view`, `crates/core-wasm/src/api.rs`). A takeover derives the new master
+    joins this account's session (`emergency_view`, `crates/core-wasm/src/api.rs`); a key that opens none of their items
+    is refused. A takeover derives the new master
     key with the KDF the server reports, which must pass the same floor as a login (invariant 7a).
 
 8e. **An offline save never overwrites a newer copy and never goes to another account.** A save of a personal item
@@ -279,8 +281,14 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
     own key, a URI whose `uriChecksum` (SHA-256 of the URI, encrypted with the item) does not match is dropped on
     decrypt, as upstream does (`crates/core-wasm/src/cipher.rs`), so a server cannot point that login at another site.
     Every item Warren creates gets a fresh key of its own (`add_key`, used by `prepareSave` for new items, clones and a
-    passkey's new login, and by imports). An item another client made without one keeps none when edited here:
-    adding one would mean re-wrapping its attachment keys, so its URIs stay unbound.
+    passkey's new login, and by imports), and an item another client made without one gets it at its next edit here,
+    unless it has attachments: their keys would have to be wrapped again. Until then its fields stay unbound (Known gaps).
+    An edit is refused when the item's owner changed since the editor opened it (`assertWritableOrg`,
+    `src/offscreen/vault.ts`), so a personal item is never encrypted for an organization a sync put it in. An item's type
+    is not encrypted either: a synced item whose type changed, or that carries the wrapped key of an item of another
+    type, is not taken (`keepTypes`, `src/background/item-types.ts`), so a login cannot come back as a card, which is
+    offered on every site. An edited Send keeps its key: the server's copy under another one is refused
+    (`refreshSend`, `src/offscreen/io.ts`).
     A URI's match type is not encrypted in the protocol, and the checksum covers only the URI, so a server can turn
     `https://bank.test` into an unanchored regular expression that matches any page containing that text. A login
     matched only through a regular-expression URI is therefore flagged (`regexOnly`, `loginMatch` in
@@ -303,6 +311,16 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
     with a V2 state is refused too. A server can therefore neither leave the state out, nor swap in another account's,
     nor lower the security version, which decides how personal items are written. A blob item is authenticated as a
     whole by its data envelope (`blob.rs`), so it needs no URI checksums.
+
+10c. **Keys the server hands out are compared with what was seen here.** The user key of a "log in with device" answer and
+    organization keys are wrapped for the account's public key, unsigned, so anyone who knows that key, the server
+    first, can make one. `src/background/account-pins.ts` keeps, per account (hashed, over a logout), the SHA-256 of the
+    account's RSA public key and its highest security version, from each session a secret of the user's opened (master
+    password, PIN, biometrics, passkey). A device login must give the same RSA key, whose private half opens only with
+    the real user key; with nothing to compare it asks for a master-password login first. No login or unlock takes the
+    account below that version, so an old V1 answer cannot undo an upgrade to V2. An organization keeps the first key it
+    was seen with, wrapped by the user key (`set_org_keys`, `crates/core-wasm/src/api.rs`): another one is not used, a
+    notice says so, and only the user's own logout makes the next login take it.
 
 11. **Passkeys are bound to the origin.** `checkRpId` requires the RP ID to be the origin's host or a
     registrable parent, on a secure origin, and never a public suffix — including when the page's own
@@ -484,7 +502,21 @@ short on purpose. Either way the reason is given here or in Known gaps.
   that is not a digit (`pinOnlyStrong`, `src/background/kdf.ts`); a weaker PIN-only key from an older build is
   removed from disk on the next unlock (the PIN keeps working until the browser restarts). In PIN-only mode the
   wrong-PIN count is kept on disk with the key (`pinAttempts`), so restarting the browser between tries does not
-  reset the cap of 5. The default keeps the cap real. Keys from builds before `PIN_KDF` are re-wrapped on the next unlock.
+  reset the cap of 5. Keys from builds before `PIN_KDF` are re-wrapped on the next unlock.
+- **Items without a key of their own can be mixed by the server.** The official clients create them on Vaultwarden. All
+  their fields share the user key and nothing ties a field to its item, so a hostile server can put one item's password
+  under another's address, or a login's password in a card. Warren gives such an item its own key when it is edited
+  here, not all at once: that would rewrite the vault on the server unasked.
+- **The first sight of an organization key, and a grantor's key, cannot be checked.** Neither is signed on Vaultwarden. A
+  server can show an organization of its own making (nothing goes into it unless the user picks it), or answer an
+  emergency takeover with a key it knows and read what is saved in that account afterwards; the takeover screen says so.
+- **A PIN does not stop someone who uses the locked browser's developer tools.** Even with the master password asked
+  after a restart, the PIN-wrapped key and the count of wrong PINs stay in `storage.session` while locked
+  (`armPin`, `src/background/account-core.ts`): that is what the PIN opens. Pages and content scripts cannot reach them,
+  but the console of Warren's own service worker can, and there PINs can be tried without the cap, at one Argon2id
+  `PIN_KDF` each. Sealing the copy would not help, as the same console could ask for the seal to be opened. So every PIN
+  has at least 6 characters (`PIN_MIN`, `src/background/kdf.ts`; a shorter one set before keeps working until changed),
+  and on a shared computer log out instead of locking, or do without a PIN.
 - **Plain text passes through the service worker and the popup in a few places.** The fill data, a TOTP code and the
   full item for the popup go through the service worker in transit; it does not keep them. A password changed from
   the save bar, a new passkey and an attachment's name are handled in the worker (`preparePassword`,
@@ -579,7 +611,9 @@ short on purpose. Either way the reason is given here or in Known gaps.
   vault are gated in the service worker for the item view (and therefore editing), copy, TOTP, filling
   (popup, inline menu and "fill the first match"), passkey assertions (`passkeyDecision` in
   `src/background/passkey.ts`), attachment downloads and an unsaved editor brought back when the popup opens
-  again (`takeFieldPick` drops a flagged item's draft outside its grant) — see `src/background/reprompt.ts`. Page-load
+  again (`takeFieldPick` drops a flagged item's draft outside its grant) — see `src/background/reprompt.ts`. An open item
+  view or editor goes behind the master password when the grant ends (`watchReprompt`), and the popup keeps no copy of an
+  item once its screen is left. Page-load
   autofill skips flagged items entirely. **Not** covered: an org policy that forces the flag is only
   honored as far as Vaultwarden reports it on each cipher.
 - **`clipboardRead` and `unlimitedStorage`.** The clipboard is read only by the timed clear (invariant 13), to

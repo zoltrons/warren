@@ -42,4 +42,9 @@ export const raiseFloor = (next: KdfParams, floor: KdfParams | undefined): KdfPa
  * profile: it must not be a short number (a 6-digit PIN falls in hours to days).
  */
 export const PIN_ONLY_MIN = 8;
+/**
+ * The other PINs: their wrapped key stays in storage.session while locked, and whoever sits at the locked browser can
+ * read it there with the browser's own developer tools and try PINs past the cap of 5.
+ */
+export const PIN_MIN = 6;
 export const pinOnlyStrong = (pin: string): boolean => Array.from(pin).length >= PIN_ONLY_MIN && /\D/.test(pin);

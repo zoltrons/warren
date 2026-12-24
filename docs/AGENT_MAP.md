@@ -72,7 +72,7 @@ queue on purpose: queued, a server that never answers would hold up every fill a
 |---|---|---|
 | Message types, validation, caps | `src/shared/messages.ts`, `src/shared/validate.ts`, `src/shared/page-limits.ts` | Parse every message, never cast it (invariant 2). |
 | Request routing | `src/background/index.ts` `handle()` | Vault ops go in the unlocked branch. |
-| Login, 2FA, SSO, PIN/biometric unlock | `src/background/account.ts`, `account-core.ts`, `account-extra.ts`, `kdf.ts` | Every path ends in `afterUnlock` (invariant 8b). |
+| Login, 2FA, SSO, PIN/biometric unlock | `src/background/account.ts`, `account-core.ts`, `account-extra.ts`, `kdf.ts`, `account-pins.ts` | Every path ends in `afterUnlock` (invariant 8b) and passes `guardAccountKeys` (10c). |
 | Lock, epochs, auto-lock | `src/background/lock.ts` | Lock only through `lockNow()`. |
 | Sync, save, import/export, attachments, clipboard | `src/background/vault.ts` | |
 | Fill from popup / shortcut / context menu, badge, toolbar icon | `src/background/autofill.ts` | `updateTabUi` for the icon and badge. |

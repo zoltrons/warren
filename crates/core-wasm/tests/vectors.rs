@@ -272,11 +272,11 @@ fn user_vectors_unlock_and_decrypt() {
         let org_key =
             api::auth_request_approve(v["rawCryptographicState"]["publicKey"].as_str().unwrap())
                 .unwrap();
-        assert_eq!(
-            api::set_org_keys(&serde_json::json!({ "org": org_key }).to_string()).unwrap(),
-            1,
-            "{name}: org key"
-        );
+        let pinned: Value = serde_json::from_str(
+            &api::set_org_keys(&serde_json::json!({ "org": org_key }).to_string(), "{}").unwrap(),
+        )
+        .unwrap();
+        assert!(pinned["pins"]["org"].is_string(), "{name}: org key");
         let req: Value = serde_json::from_str(&api::auth_request_create(salt).unwrap()).unwrap();
         let approved = api::auth_request_approve(req["publicKey"].as_str().unwrap()).unwrap();
         api::auth_request_unlock(&approved, Some(&keys))

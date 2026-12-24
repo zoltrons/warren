@@ -51,14 +51,16 @@ export function loadVault(input: {
   folders: unknown[];
   sends: unknown[];
   orgKeys: Record<string, string>;
+  orgPins?: Record<string, string>;
   collections: unknown[];
   orgs: Folder[];
   sendControls?: typeof store.sendControls;
   equivalentDomains?: string[][];
-}): void {
+}): Json {
   const { ciphers: encCiphers, folders: encFolders, sends: encSends, orgKeys, collections: encCollections, orgs } = input;
+  let pinned: Json = {};
   if (Object.keys(orgKeys).length) {
-    try { core.setOrgKeys(JSON.stringify(orgKeys)); } catch { /* org items surface as failed below */ }
+    try { pinned = parseJsonObj(core.setOrgKeys(JSON.stringify(orgKeys), JSON.stringify(input.orgPins ?? {}))); } catch { /* org items surface as failed below */ }
   }
   const r = parseJsonObj(core.decryptCipherList(JSON.stringify(encCiphers)));
   store.ciphers = new Map();
@@ -84,6 +86,7 @@ export function loadVault(input: {
   store.sendControls = input.sendControls;
   store.equivalentDomains = input.equivalentDomains ?? [];
   invalidateCaches();
+  return pinned;
 }
 
 export function upsertCipher(enc: Json): void {
@@ -236,19 +239,6 @@ function itemPermission(c: Json, action: string): boolean {
 
 export const cipherSummary = (id: string): VaultItem => summary(getAnyCipher(id));
 
-export function emergencyView(grantId: string, keyEncrypted: string, encCiphers: unknown[]): VaultItem[] {
-  const r = parseJsonObj(core.emergencyView(keyEncrypted, JSON.stringify(encCiphers)));
-  const items = new Map(jsonList(r.ciphers).map(normalizeObj).filter((c) => !c.deletedDate).map((c) => [s(c.id), c]));
-  store.emergency = { grantId, items };
-  return [...items.values()].map((c) => ({ ...summary(c), readOnly: true, canDelete: false, canRestore: false })).toSorted(byName);
-}
-
-export function emergencyItem(grantId: string, id: string): Json {
-  const c = store.emergency?.grantId === grantId ? store.emergency.items.get(id) : undefined;
-  if (!c) throw new Error("Open the vault again");
-  return withoutPasskeyKeys(c);
-}
-
 function appendPasswordHistory(item: Json, existing: Json): void {
   const now = new Date().toISOString();
   const old: string[] = [];
@@ -270,6 +260,8 @@ function appendPasswordHistory(item: Json, existing: Json): void {
 
 function assertWritableOrg(item: Json, existing: Json | undefined): void {
   if (existing && summary(existing).readOnly) throw new Error("item is read-only");
+  // The worker's copy may have moved to an organization in a sync since the editor opened: never encrypt for it unseen.
+  if (existing && s(existing.organizationId) !== s(item.organizationId)) throw new Error("This item changed owner since it was opened. Open it again.");
   if (existing) item.organizationId = existing.organizationId ?? null;
   else if (item.organizationId && !store.collections.some((c) => c.organizationId === item.organizationId && !c.readOnly))
     throw new Error("You cannot add items to this organization");
@@ -281,7 +273,10 @@ export function prepareSave(input: Json): Json {
   const item = normalizeObj(restoreHiddenPasswords(restorePasskeyKeys(input, existing), existing));
   assertWritableOrg(item, existing);
   if (existing) appendPasswordHistory(item, existing);
-  const enc = parseJsonObj(core.encryptCipher(JSON.stringify(item), !existing));
+  // One another client made without a key of its own gets one here (SECURITY.md 10a). Not with attachments: their keys
+  // are wrapped by the account's key, and would no longer open.
+  const keyless = !s(existing?.key) && !jsonList(existing?.attachments).length;
+  const enc = parseJsonObj(core.encryptCipher(JSON.stringify(item), keyless));
   if (existing) enc.lastKnownRevisionDate = item.revisionDate ?? existing.revisionDate;
   if (existing?.archivedDate) enc.archivedDate = existing.archivedDate;
   return enc;

@@ -62,7 +62,7 @@ await step("lock drops keys; wrong password rejected; unlock works", async () =>
 
 // The "!" is in no id, hash, date or base64 text, so finding this PIN in the storage dump is a leak and not a chance match
 // (four digits turn up in the random ids now and then).
-const PIN = "48!26";
+const PIN = "48!26x";
 
 await step("PIN: set in settings, unlocks the locked vault, wrong PIN refused, never stored in clear", async () => {
   await openSettings("Security");

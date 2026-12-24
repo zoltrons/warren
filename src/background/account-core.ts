@@ -15,6 +15,7 @@ import { verifyPassword } from "../transport/vault.ts";
 import { coreAlive, coreCall } from "./core.ts";
 import { isDeviceSealed, openForDevice, sealForDevice } from "./device-key.ts";
 import { UserError, msg } from "./errors.ts";
+import { forgetOrgPins, guardAccountKeys, rememberKey } from "./account-pins.ts";
 import { ARGON2_MIN, kdfDowngrade, kdfText, PBKDF2_MIN, pinOnlyStrong, raiseFloor, tooWeak } from "./kdf.ts";
 import { assertEpoch, assertOwner, lockEpoch, lockNow, newOwner, ownerEpoch, touchAutoLock } from "./lock.ts";
 import { migratePrivate } from "./private.ts";
@@ -52,9 +53,7 @@ export type Opener =
  * A 2FA "remember me" token is only valid for the server that issued it, so it is stored per server:
  * changing the configured server (or pointing at another one) must never replay it there.
  */
-export const rememberKey = async (serverUrl: string, email: string): Promise<string> =>
-  // Hashed: the token outlives a logout, and the account's email address should not stay on disk with it.
-  new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${serverUrl}|${email}`))).toHex();
+export { rememberKey } from "./account-pins.ts";
 
 /**
  * Whose offline saves (outbox.ts) wait on disk: the server, the account and its user key, hashed so nothing names the
@@ -165,6 +164,7 @@ export async function completeLogin(ctx: LoginContext, t: TokenResponse): Promis
   } catch (e) {
     throw new UserError("badServer", msg("errAccountKeyDecrypt", e instanceof Error ? e.message : String(e)));
   }
+  await guardAccountKeys(ctx.base, ctx.email, ctx.via.kind !== "device");
   const tokens = toTokens(t);
   const account: Account = {
     email: ctx.email, userId: jwtSubject(t.access_token), kdf: accountKdf,
@@ -325,6 +325,8 @@ async function reconcilePinBackground(account: Account, epoch: number): Promise<
 
 /** Shared tail of every unlock path (master password, PIN, biometrics). */
 export async function afterUnlock(account: Account, epoch: number): Promise<void> {
+  // Also the first unlock after an SSO login, whose keys came from the server.
+  await guardAccountKeys(await requireServer(), account.email, true);
   await checkEpoch(epoch, () => updateSession({ unlocked: true }));
   await touchAutoLock(epoch);
   const { pin } = await getSession();
@@ -351,6 +353,7 @@ export async function logout(dropUnsent = false): Promise<void> {
   newOwner();
   stopPush();
   await lockNow();
+  if (dropUnsent) await forgetOrgPins();
   await removeLocal("account", "vault", "outboxIds", "syncedAt", "orgPolicy", "genHistory", "aliasSettings", "biometric", "private", "wordlist");
   if (dropUnsent) await removeLocal("outbox", "outboxOwner");
   await chrome.storage.local.remove("lastUsed"); // clear-text stamps of older builds

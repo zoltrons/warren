@@ -59,7 +59,8 @@ export function repromptView(ctx: Ctx, id: string): HTMLElement {
     { class: "page", onsubmit },
     topBar(
       iconButton("back", t("back"), () =>
-        st.route.kind === "edit" ? ((st.overlay = undefined), (st.error = undefined), ctx.rerender()) : goBack(ctx),
+        // Never back to the draft, which shows the same secrets: unsaved changes go only on a second click.
+        st.route.kind === "edit" ? leaveEditor(ctx, () => open(ctx, { kind: "list" })) : goBack(ctx),
       ),
     ),
     h("div", { class: "brand" }, h("div", { class: "logo" }, icon("lock")), h("h1", {}, t("repromptTitle")), h("p", {}, t("repromptHint"))),
@@ -334,6 +335,13 @@ export async function vaultAction(ctx: Ctx, req: Parameters<typeof send>[0], don
 }
 
 /** Arm a destructive action on the first tap, run it on the second; disarms itself after a while. */
+/** Edits are not dropped on one click: the first says so and offers Discard; a second click within 4 s leaves. */
+export function leaveEditor(ctx: Ctx, exit: () => void) {
+  if (JSON.stringify(st.draft) === st.draftAtOpen) return exit();
+  if (!(st.confirmDelete && st.armed === "discard")) toast(ctx, t("unsavedChanges"), { info: true, action: { label: t("discard"), run: exit, shortcut: false } });
+  twoTap(ctx, exit, "discard");
+}
+
 export function twoTap(ctx: Ctx, run: () => void, key = "item") {
   if (!st.confirmDelete || st.armed !== key) {
     const at = Date.now();

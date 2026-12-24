@@ -321,6 +321,7 @@ function takeoverView(ctx: Ctx, s: State, o: NonNullable<State["takeover"]>): HT
             },
           },
           h("p", {}, t("emTakeoverHint", o.email)),
+          h("p", { class: "caption" }, t("emTakeoverTrust")),
           labelled("em-new-password", t("emNewPassword"), pwInput, revealToggle(pwInput)),
           labelled("em-repeat-password", t("emRepeatPassword"), again, revealToggle(again)),
           h("p", { class: "caption" }, t("emPasswordRule")),

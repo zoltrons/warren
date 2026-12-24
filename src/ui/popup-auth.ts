@@ -188,7 +188,7 @@ const answerLoginRequest = (req: LoginRequest, approve: boolean) => () => {
 
 /** Approval of another device's login: the phrase must match what that device shows. */
 export function loginRequestView(s: Extract<State, { phase: "unlocked" }>): HTMLElement {
-  const r = ui.requests?.[0];
+  const r = ui.requests?.find((x) => x.id === ui.reviewing) ?? ui.requests?.[0];
   if (!ui.requests && !ui.busy) void loadRequests();
   return h(
     "div",

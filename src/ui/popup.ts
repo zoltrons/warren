@@ -136,8 +136,9 @@ const vaultCtx: Ctx = {
     const s = getState();
     return s?.phase === "unlocked" ? { notices: s.notices ?? 0, loginRequests: s.loginRequests ?? 0 } : { notices: 0, loginRequests: 0 };
   },
-  reviewRequests: () => {
+  reviewRequests: (id) => {
     ui.requestsOpen = true;
+    ui.reviewing = id;
     ui.requests = undefined; // asked again: the banner may have answered one since
     render();
   },

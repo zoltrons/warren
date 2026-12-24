@@ -48,14 +48,13 @@ import {
   obj,
   open,
   progress,
-  REPROMPT_CHECK_MS,
   section,
   sectionTitle,
   st,
   str,
   tile,
-  timers,
   topBar,
+  watchReprompt,
   webUrl,
 } from "./vault-shared.ts";
 import { collectionName, writableCollections, writableOrgs } from "./vault-tools.ts";
@@ -340,15 +339,6 @@ function loadingItemView(ctx: Ctx, id: string): HTMLElement {
   return h("div", { class: "page" }, topBar(iconButton("back", t("back"), () => goBack(ctx))), errorBox(), st.error ? null : progress());
 }
 
-function watchReprompt(ctx: Ctx, id: string, item: Json) {
-  if (Number(item.reprompt) !== 1 || timers.reprompt) return;
-  timers.reprompt = setInterval(() => {
-    void send<boolean>({ type: "repromptGranted", id }).then((r) => {
-      if (r.ok && !r.data && st.route.kind === "item" && st.route.id === id) hideForReprompt(ctx, id);
-    });
-  }, REPROMPT_CHECK_MS);
-}
-
 /** Green only for a clean answer: a check that failed or still runs has said nothing about the password. */
 const PWNED_LOOK = { bad: ["warn", "error"], clean: ["info", "check"], unknown: ["", "info"] } as const;
 
@@ -410,7 +400,7 @@ function itemMeta(id: string, item: Json) {
 export function itemView(ctx: Ctx, id: string): HTMLElement {
   const item = st.item?.id === id ? st.item : undefined;
   if (!item) return loadingItemView(ctx, id);
-  watchReprompt(ctx, id, item);
+  watchReprompt(id, item, () => { if (st.route.kind === "item" && st.route.id === id) hideForReprompt(ctx, id); });
   const m = itemMeta(id, item);
   const rows = schemaRows(ctx, id, item, m.type, m.data);
   const fields = jsonList(item.fields);

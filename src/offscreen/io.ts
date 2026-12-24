@@ -200,10 +200,19 @@ export function withAuthType(send: Json, cur?: Json, open = false): Json {
   return { ...Object.fromEntries(Object.entries(send).filter(([k]) => k.toLowerCase() !== "authtype")), authType };
 }
 
+/** A Send's key is in its link and never changes: under another one the server could read what was just typed. */
+function refreshSend(id: string, current: Json): void {
+  const known = store.sends.get(id);
+  upsertSend(current);
+  if (!known || known.failed || s(store.sends.get(id)?.urlKey) === s(known.urlKey)) return;
+  store.sends.set(id, known);
+  throw new Error("The server returned another key for this Send, so nothing was saved");
+}
+
 export function prepareSend(send: Json, current?: Json, open = false): Json {
   const id = s(ci(send, "id"));
   if (current && (!id || s(ci(current, "id")) !== id)) throw new Error("send not found");
-  if (current) upsertSend(current);
+  if (current) refreshSend(id, current);
   const cur = id ? store.sends.get(id) : undefined;
   if (id && (!cur || cur.failed)) throw new Error("send not found");
   const plain = withAuthType(cur ? sendEdit(cur, send) : send, cur, open);

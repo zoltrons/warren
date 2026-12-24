@@ -199,8 +199,14 @@ pub fn auth_request_fingerprint(email: &str, public_key: &str) -> Result<String,
 }
 
 #[wasm_bindgen(js_name = setOrgKeys)]
-pub fn set_org_keys(org_keys_json: &str) -> Result<usize, JsError> {
-    api::set_org_keys(org_keys_json).map_err(js)
+pub fn set_org_keys(org_keys_json: &str, pins_json: &str) -> Result<String, JsError> {
+    api::set_org_keys(org_keys_json, pins_json).map_err(js)
+}
+
+/// `{"key", "version"}` of the unlocked account: see `api::account_identity`.
+#[wasm_bindgen(js_name = accountIdentity)]
+pub fn account_identity() -> Result<String, JsError> {
+    api::account_identity().map_err(js)
 }
 
 #[wasm_bindgen]

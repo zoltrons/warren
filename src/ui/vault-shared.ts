@@ -62,7 +62,7 @@ export interface Ctx {
   /** What the bell counts: in-app notices and other devices' login requests waiting. */
   alerts(): { notices: number; loginRequests: number };
   /** Show the login request screen (it steps aside after "Later"). */
-  reviewRequests(): void;
+  reviewRequests(id?: string): void;
 }
 
 export type Sort = "name" | "nameDesc" | "updated" | "created" | "opened";
@@ -259,11 +259,19 @@ export const st: VaultState = freshState(savedSort());
 export const timers: { totp?: ReturnType<typeof setInterval>; reprompt?: ReturnType<typeof setInterval> } = {};
 /** Seconds left at which the next code is pointed out. */
 export const TOTP_SOON = 10;
-export const REPROMPT_CHECK_MS = 10_000;
+const REPROMPT_CHECK_MS = 10_000;
 
 export function stopRepromptWatch() {
   clearInterval(timers.reprompt);
   timers.reprompt = undefined;
+}
+
+/** While a flagged item's secrets are on screen: `expired` runs once its grant is gone. `open` ends the watch. */
+export function watchReprompt(id: string, item: Json, expired: () => void) {
+  if (Number(item.reprompt) !== 1 || timers.reprompt) return;
+  timers.reprompt = setInterval(() => {
+    void send<boolean>({ type: "repromptGranted", id }).then((r) => { if (r.ok && !r.data) expired(); });
+  }, REPROMPT_CHECK_MS);
 }
 
 export function resetVault(): void {
@@ -401,11 +409,20 @@ export function goBack(ctx: Ctx): void {
 /** Screens that list items: Back from an item returns the focus to its row. */
 const listsItems = (r: Route): boolean => r.kind === "list" || r.kind === "report" || r.kind === "duplicates";
 
+/**
+ * Fetched again next time, so the worker asks for the master password once a flagged item's grant ran out. Only the
+ * organization screen of the item reads it on.
+ */
+function dropItem(to: Route) {
+  if (to.kind !== "org" || to.id !== st.item?.id) st.item = undefined;
+}
+
 export function open(ctx: Ctx, route: Route) {
   clearInterval(timers.totp);
   stopRepromptWatch();
   const from = st.route;
   Object.assign(st, { ...routeReset(), trail: trailTo(from, route), route });
+  dropItem(route);
   if (route.kind !== "edit") {
     // Saved or discarded: a draft the popup stashed must not come back (stashEdits).
     if (from.kind === "edit" && !inPanel) void send({ type: "stashDraft", draft: "" });

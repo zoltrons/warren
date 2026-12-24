@@ -1525,7 +1525,7 @@
     "message": "PIN ile kilidi aç"
   },
   "unlockWithPinHint": {
-    "message": "Ana parola yerine kısa bir PIN ile kilidi aç"
+    "message": "Ana parola yerine en az 6 karakterlik bir PIN ile kilidi aç"
   },
   "pinLockOnRestart": {
     "message": "Tarayıcı yeniden başlayınca ana parolayı sor"
@@ -2862,6 +2862,10 @@
       }
     }
   },
+  "errPinShort": {
+    "message": "PIN en az $p1$ karakter olmalı",
+    "placeholders": { "p1": { "content": "$1" } }
+  },
   "errPinOnlyWeak": {
     "message": "Yeniden başlatmadan sonra ana parola sorulmayacaksa PIN en az $p1$ karakter olmalı ve rakam olmayan bir karakter içermeli",
     "placeholders": {
@@ -3388,6 +3392,22 @@
   },
   "noticeOfflineRefusedSub": {
     "message": "Öğe sunucudaki hâliyle kalıyor; değişikliği yeniden yap."
+  },
+  "errAccountKeysChanged": {
+    "message": "Sunucu, bu tarayıcının bildiğinden farklı hesap anahtarları gönderdi. Hiçbir şey açılmadı."
+  },
+  "errDeviceLoginFirst": {
+    "message": "Burada bir kez ana parolanla giriş yap. Sonrasında bu tarayıcı cihazla girişi denetleyebilir."
+  },
+  "noticeOrgKeySub": {
+    "message": "İlk anahtar kullanılmaya devam ediyor. Kuruluşun bir yöneticisi değişikliği doğrularsa yeni anahtar için çıkış yapıp yeniden gir."
+  },
+  "emTakeoverTrust": {
+    "message": "Anahtarı sunucudan geliyor ve ona ait olduğu kanıtlanamıyor: yalnızca güvendiğin bir sunucuda devral."
+  },
+  "noticeOrgKey": {
+    "message": "$P1$ kuruluşunun anahtarı sunucuda değişti",
+    "placeholders": { "P1": { "content": "$1" } }
   },
   "errNoDeviceKey": {
     "message": "Tarayıcı Warren'ın cihaz anahtarını saklamıyor (tüm siteler için çerezler mi engelli?). Yalnız PIN ile açma bunu gerektirir; \"Tarayıcı yeniden başlayınca ana parolayı sor\" açık kalsın."

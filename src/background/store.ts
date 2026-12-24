@@ -3,6 +3,7 @@
 //   local   (disk):   device id, server, settings, account (encrypted keys + refresh token), 2FA remember tokens,
 //                     and encrypted blobs: vault cache, generator history, alias settings, usage data (private.ts)
 //   session (memory): unlock flag, access token, pending 2FA login, in-app notices. Cleared on browser restart.
+import type { AccountPin } from "./account-pins.ts";
 import { CLEAR_CLIPBOARD_MS } from "../shared/constants.ts";
 import { DEFAULT_SETTINGS } from "../shared/settings.ts";
 import { enforceGeneratorPolicy, extractOrgPolicy, type OrgPolicy } from "../shared/org-policy.ts";
@@ -231,6 +232,7 @@ interface LocalSchema {
   /** SHA-256 hex of `kdf|<serverUrl>|<email>` -> the strongest KDF that account used here (see guardKdf). Kept after
    * logout, like rememberTokens: a downgrade attack comes at the next login. */
   kdfFloors: Record<string, KdfParams>;
+  accountPins: Record<string, AccountPin>;
   /** Copied generator values, encrypted with the user key, newest first. */
   genHistory: HistoryEntry[];
   /** Forwarded email alias settings per service (API tokens), as JSON encrypted with the user key. */

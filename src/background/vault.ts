@@ -1,5 +1,7 @@
 // Vault orchestration in the service worker: encrypted cache in storage.local, sync, and writes.
 // Decryption happens in the offscreen worker; the SW only moves encrypted JSON around.
+import { load } from "./load-vault.ts";
+import { asSent, keepTypes } from "./item-types.ts";
 import { sendAccessChanged, type PreviousAccess, type SendList } from "../shared/send-access.ts";
 import type { CoreRequest, VaultItem, VaultList } from "../shared/messages.ts";
 import { revisionDate } from "../transport/auth.ts";
@@ -42,12 +44,6 @@ export const isUnlocked = async (): Promise<boolean> => (await getSession()).unl
 export async function requireUnlocked(): Promise<void> {
   if (!(await isUnlocked())) throw new UserError("wrongPhase", msg("errTheVaultIsLocked"));
 }
-
-/** Into the worker, only while `epoch` holds: after a lock it would land in a new, keyless worker as undecryptable items. */
-const load = (c: VaultCache, epoch: number) => coreCall({
-  op: "loadVault", ciphers: c.ciphers, folders: c.folders, sends: c.sends ?? [], orgKeys: c.orgKeys,
-  collections: c.collections ?? [], orgs: c.orgs ?? [], sendControls: c.sendControls, equivalentDomains: c.equivalentDomains,
-}, () => assertEpoch(epoch));
 
 /** Changes this browser made on the server, counted as each one is answered: a sync asked before one may lack it. */
 let changes = 0;
@@ -106,7 +102,8 @@ export async function sync(force: boolean): Promise<boolean> {
   if (await sendWaiting(r.ciphers, owner, epoch, { base, token })) return sync(true);
   // shortcut: whole vault in one storage.local key (no quota: unlimitedStorage); move to IndexedDB if one set() of it gets slow.
   const next = vaultCache(r, revision);
-  const again = await commit(epoch, async () => {
+  const again = await commit(epoch, async (current) => {
+    next.ciphers = keepTypes(next.ciphers, current?.ciphers ?? []);
     // A change of ours was answered while this was out, and this answer may predate it: ask again, never undo it.
     if (changes !== seen) return true;
     // A sync that began after this one was stored already: its answer is the newer one.
@@ -147,7 +144,7 @@ function sendWaiting(server: unknown[], owner: number, epoch: number, conn: { ba
     const r = await replay(outbox, server, (enc) => {
       assertEpoch(epoch);
       if (owner !== ownerEpoch()) throw new UserError("sessionExpired", msg("errPleaseLogInAgain"));
-      return saveCipher(conn.base, conn.token, { ...enc, encryptedFor: account.userId });
+      return saveCipher(conn.base, conn.token, { ...enc, encryptedFor: account.userId }).then((answer) => asSent(enc, answer));
     });
     if (!r.done.length && !r.refused.length) return false;
     changes++;
@@ -311,12 +308,13 @@ export async function putCipher(enc: Record<string, unknown>, guard?: () => void
   // Right before the request, with no await in between: a change a lock overtook is never sent.
   assertEpoch(epoch);
   guard?.();
-  const saved = await saveCipher(base, token, { ...enc, encryptedFor: account.userId }, collectionIds).catch(async (e: unknown) => {
+  const answer = await saveCipher(base, token, { ...enc, encryptedFor: account.userId }, collectionIds).catch(async (e: unknown) => {
     if (!(e instanceof ApiError && e.status === 400 && /out of date/i.test(e.message))) throw e;
     // Fetch the newer copy, so the editor can show what it is overwriting and a second save carries its revision.
     await refreshAfter(sync(false));
     throw new UserError("conflict", msg("errThisItemWasChangedOn"));
   });
+  const saved = asSent(enc, answer);
   changes++;
   await refreshAfter(
     commit(epoch, async (cache) => {

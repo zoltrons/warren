@@ -22,6 +22,8 @@ let offscreen = false;
 let wrongPin = false;
 /** A lock closes the worker while it checks the PIN: it answers "locked". */
 let lockMidPin = false;
+/** The keys the worker says it opened (account_identity, api.rs). */
+let identity = { key: "pk-a", version: 0 };
 let holdPinProtect: (() => void) | undefined;
 let pinProtectDeferred = false;
 const coreOps: string[] = [];
@@ -57,6 +59,7 @@ const noop = async () => undefined;
         return { ok: true, value: "2.armed-pin" };
       }
       const mockValue = (): unknown => {
+        if (req.op === "accountIdentity") return identity;
         if (req.op === "prepareKey") return { handle: 1, authHash: "hash" };
         if (req.op === "encryptText" || req.op === "decryptText") return (req as { values?: string[] }).values;
         return req.op === "pinProtect" ? "2.armed-pin" : null;
@@ -419,7 +422,8 @@ test("limited sign-in storage clears every remembered login and rejects persiste
   await setSignInStorage(true);
   assert.deepEqual(local.rememberTokens, {});
   await assert.rejects(setPin("session-test", true), /Limit sign-in storage/);
-  await setPin("1234");
+  await assert.rejects(setPin("12345"), /at least 6/);
+  await setPin("123456");
   assert.equal((local.account as { pinKey?: string }).pinKey, undefined);
   const running = login("a@b.test", "pw");
   await answer("/identity/accounts/prelogin", KDF);
@@ -510,4 +514,50 @@ test("log in with device: a connection lost after the approval keeps the request
   await again;
   const now = session.session as { unlocked?: boolean; deviceLogin?: unknown };
   assert.deepEqual([now.unlocked, now.deviceLogin], [true, undefined]);
+});
+
+test("log in with device: only with the keys a secret of the user's opened here before", async () => {
+  const attempt = async () => {
+    session.session = { unlocked: false, deviceLogin: { email: "a@b.test", id: "req", accessCode: "code", fingerprint: "f", expiresAt: Date.now() + 60_000 } };
+    const checking = checkDeviceLogin();
+    await answer("/api/auth-requests/req/response", { id: "req", publicKey: "k", key: "4.key", creationDate: "2026-12-23", requestApproved: true });
+    await answer("/identity/accounts/prelogin", KDF);
+    await answer("/identity/connect/token", tokens("user-a", "r1"));
+    return checking;
+  };
+  const isOpen = () => (session.session as { unlocked?: boolean }).unlocked === true;
+  try {
+    await logout();
+    const pins = local.accountPins;
+    for (const key of ["pk-server", ""]) {
+      identity = { key, version: 0 };
+      coreOps.length = 0;
+      await assert.rejects(attempt(), /other account keys/);
+      assert.ok(coreOps.includes("lock") && !isOpen(), "the planted key is dropped");
+    }
+    assert.deepEqual(local.accountPins, pins);
+    identity = { key: "pk-a", version: 0 };
+    delete local.accountPins;
+    await assert.rejects(attempt(), /master password here once/);
+    assert.ok(!isOpen());
+  } finally {
+    identity = { key: "pk-a", version: 0 };
+  }
+});
+
+test("an account seen as V2 is not opened as V1 again, not even with the master password", async () => {
+  const email = "v2@b.test";
+  local.account = { email, userId: "user-v2", kdf: { type: 0, iterations: 600_000, memory: 0, parallelism: 0 }, protectedUserKey: "2.k|k|k" };
+  try {
+    identity = { key: "pk-v2", version: 2 };
+    session.session = {};
+    await unlock("pw");
+    await lockNow();
+    identity = { key: "pk-v2", version: 0 }; // the answer the server kept from before the upgrade
+    await assert.rejects(unlock("pw"), /other account keys/);
+    assert.notEqual((session.session as { unlocked?: boolean }).unlocked, true);
+    assert.ok(!JSON.stringify(local.accountPins).includes("b.test"), "no email on disk");
+  } finally {
+    identity = { key: "pk-a", version: 0 };
+  }
 });

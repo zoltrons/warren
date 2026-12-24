@@ -106,6 +106,8 @@ export type NoticeBody =
   /** The server refused a change saved offline: the item stays as the server has it. */
   | { kind: "offlineRefused"; itemId: string }
   | { kind: "exposed"; itemIds: string[] }
+  /** The server sent another key for this organization (its name): the first one stays in use. */
+  | { kind: "orgKeyChanged"; org: string }
   | { kind: "emergency"; who: string; waitDays: number };
 export type Notice = NoticeBody & { id: string; at: number };
 

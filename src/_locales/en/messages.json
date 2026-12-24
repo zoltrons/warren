@@ -1525,7 +1525,7 @@
     "message": "Unlock with PIN"
   },
   "unlockWithPinHint": {
-    "message": "Unlock with a short PIN instead of the master password"
+    "message": "Unlock with a PIN of at least 6 characters instead of the master password"
   },
   "pinLockOnRestart": {
     "message": "Ask for master password after browser restart"
@@ -2862,6 +2862,10 @@
       }
     }
   },
+  "errPinShort": {
+    "message": "The PIN needs at least $p1$ characters",
+    "placeholders": { "p1": { "content": "$1" } }
+  },
   "errPinOnlyWeak": {
     "message": "Without the master password after a restart, the PIN needs at least $p1$ characters and one that is not a digit",
     "placeholders": {
@@ -3389,6 +3393,22 @@
   },
   "noticeOfflineRefusedSub": {
     "message": "The item stays as the server has it; make the change again."
+  },
+  "errAccountKeysChanged": {
+    "message": "The server sent other account keys than the ones this browser knows. Nothing was opened."
+  },
+  "errDeviceLoginFirst": {
+    "message": "Log in with your master password here once. After that, logging in with a device can be checked on this browser."
+  },
+  "noticeOrgKeySub": {
+    "message": "The first key stays in use. If an admin of the organization confirms the change, log out and in again to take the new one."
+  },
+  "emTakeoverTrust": {
+    "message": "Their key comes from the server, and nothing can prove it is theirs: take over only on a server you trust."
+  },
+  "noticeOrgKey": {
+    "message": "The key of $P1$ changed on the server",
+    "placeholders": { "P1": { "content": "$1" } }
   },
   "errNoDeviceKey": {
     "message": "The browser does not keep Warren's device key (are cookies blocked for every site?). PIN-only unlock needs it; keep \"Ask for master password after browser restart\" on."

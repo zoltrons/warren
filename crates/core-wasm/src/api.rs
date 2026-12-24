@@ -17,6 +17,7 @@ use bitwarden_crypto::{
 };
 use serde::Deserialize;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::blob::Ids;
 
@@ -402,16 +403,41 @@ fn open_session(user: SymmetricCryptoKey, account_keys: Option<&str>) -> Result<
     Ok(())
 }
 
+/// What tells this account's keys from ones a server made up, with no secret in it: `{"key", "version"}`, the SHA-256
+/// of the RSA public key (its private half opened with the user key; empty for an account without one) and the
+/// verified security version, 0 for a V1 account. A V1 user key rotation and the upgrade to V2 keep the RSA key.
+pub fn account_identity() -> Result<String> {
+    with_session(|s| {
+        let key = match &s.private {
+            Some(private) => {
+                let der = private.to_public_key().to_der().map_err(err)?;
+                STANDARD.encode(Sha256::digest(der.as_ref()))
+            }
+            None => String::new(),
+        };
+        let v2 = matches!(s.user, SymmetricCryptoKey::XAes256GcmKey(_));
+        let version = if v2 { s.security_version } else { 0 };
+        Ok(serde_json::json!({ "key": key, "version": version }).to_string())
+    })
+}
+
 /// `org_keys`: JSON object `{ "<orgId>": "<type-4 UnsignedSharedKey>" }` from sync profile.organizations.
+/// `pins`: `{ "<orgId>": <the key it had before, wrapped by the user key> }`.
+///
+/// Anyone who knows the account's public key can make such a key (it is unsigned), so an organization keeps the first
+/// one it was seen with: another one is not used, and what is saved there still goes to the first.
 ///
 /// A key that cannot be opened is skipped, never fatal: organization keys are an extra on top of the
 /// personal vault, and one bad entry (an unknown key format, an account without its RSA private key)
 /// must not make the whole vault unloadable. Items under a skipped key are reported as undecryptable
-/// by `cipher_keys`. Returns the number of keys that loaded.
-pub fn set_org_keys(org_keys: &str) -> Result<usize> {
+/// by `cipher_keys`. Returns `{"pins", "changed"}`: a pin for each key in use, and the organizations whose key differs.
+pub fn set_org_keys(org_keys: &str, pins: &str) -> Result<String> {
     let map: HashMap<String, String> = serde_json::from_str(org_keys).map_err(err)?;
+    let pins: HashMap<String, String> = serde_json::from_str(pins).map_err(err)?;
     with_session_mut(|s| {
         let mut orgs = HashMap::with_capacity(map.len());
+        let mut kept = HashMap::with_capacity(map.len());
+        let mut changed = Vec::new();
         if let Some(private) = s.private.as_ref() {
             for (id, enc) in map {
                 let Ok(shared) = UnsignedSharedKey::from_str(&enc) else {
@@ -421,12 +447,26 @@ pub fn set_org_keys(org_keys: &str) -> Result<usize> {
                 let Ok(key) = shared.decapsulate_key_unsigned(private) else {
                     continue;
                 };
-                orgs.insert(id.to_ascii_lowercase(), key);
+                let id = id.to_ascii_lowercase();
+                // One that does not open was made under an earlier user key: this browser never writes others.
+                let pinned = pins
+                    .get(&id)
+                    .and_then(|pin| Some((pin.clone(), decrypt_symmetric_key(&s.user, pin).ok()?)));
+                let (pin, key) = match pinned {
+                    Some((pin, first)) => {
+                        if first != key {
+                            changed.push(id.clone());
+                        }
+                        (pin, first)
+                    }
+                    None => (wrap_symmetric_key(&s.user, &key)?, key),
+                };
+                kept.insert(id.clone(), pin);
+                orgs.insert(id, key);
             }
         }
-        let n = orgs.len();
         s.orgs = orgs;
-        Ok(n)
+        Ok(serde_json::json!({ "pins": kept, "changed": changed }).to_string())
     })
 }
 
@@ -775,9 +815,78 @@ mod tests {
             .unwrap();
         open_session(user, Some(&pair.private.to_string())).unwrap();
         // A key the server got wrong is skipped; the session and the personal vault stay usable.
-        assert_eq!(set_org_keys(r#"{"org":"2.bogus|bogus|bogus"}"#).unwrap(), 0);
+        let none = r#"{"changed":[],"pins":{}}"#;
+        assert_eq!(
+            set_org_keys(r#"{"org":"2.bogus|bogus|bogus"}"#, "{}").unwrap(),
+            none
+        );
         assert!(is_unlocked());
         assert!(with_session(|s| Ok(s.orgs.is_empty())).unwrap());
+    }
+
+    #[cfg(feature = "register")]
+    #[test]
+    fn an_organization_keeps_the_key_it_was_first_seen_with() {
+        let make = || SymmetricCryptoKey::make(SymmetricKeyAlgorithm::Aes256CbcHmac);
+        let user = make();
+        let pair = bitwarden_crypto::UserKey::new(user.clone())
+            .make_key_pair()
+            .unwrap();
+        let private = pair.private.to_string();
+        open_session(user, Some(&private)).unwrap();
+        // As any server can: wrapped for the account's public key.
+        let hand_out = |key: &SymmetricCryptoKey| {
+            let public = with_session(|s| Ok(s.private.as_ref().unwrap().to_public_key())).unwrap();
+            #[allow(deprecated)]
+            let shared = UnsignedSharedKey::encapsulate_key_unsigned(key, &public).unwrap();
+            serde_json::json!({ "ORG": shared.to_string() }).to_string()
+        };
+        let load = |key: &SymmetricCryptoKey, pins: &Value| -> Value {
+            serde_json::from_str(&set_org_keys(&hand_out(key), &pins.to_string()).unwrap()).unwrap()
+        };
+        let in_use = || with_session(|s| Ok(s.orgs["org"].clone())).unwrap();
+        let (real, forged) = (make(), make());
+        let first = load(&real, &serde_json::json!({}));
+        assert_eq!(first["changed"], serde_json::json!([]));
+        assert!(in_use() == real);
+        let swapped = load(&forged, &first["pins"]);
+        assert_eq!(swapped["changed"], serde_json::json!(["org"]));
+        assert_eq!(swapped["pins"], first["pins"]);
+        assert!(
+            in_use() == real,
+            "what is saved still goes to the first key"
+        );
+        assert_eq!(
+            load(&real, &first["pins"])["changed"],
+            serde_json::json!([])
+        );
+        // Without the pin (the user logged out) the new key counts.
+        load(&forged, &serde_json::json!({}));
+        assert!(in_use() == forged);
+    }
+
+    #[cfg(feature = "register")]
+    #[test]
+    fn the_account_identity_follows_the_rsa_key_not_the_user_key() {
+        let open = |user: &SymmetricCryptoKey, private: Option<&str>| {
+            open_session(user.clone(), private).unwrap();
+            let v: Value = serde_json::from_str(&account_identity().unwrap()).unwrap();
+            assert_eq!(v["version"], 0);
+            v["key"].as_str().unwrap().to_owned()
+        };
+        let make = || SymmetricCryptoKey::make(SymmetricKeyAlgorithm::Aes256CbcHmac);
+        let pair = |user: &SymmetricCryptoKey| {
+            bitwarden_crypto::UserKey::new(user.clone())
+                .make_key_pair()
+                .unwrap()
+                .private
+                .to_string()
+        };
+        let (user, planted) = (make(), make());
+        let mine = open(&user, Some(&pair(&user)));
+        assert_eq!(mine.len(), 44);
+        assert_ne!(mine, open(&planted, Some(&pair(&planted))));
+        assert_eq!(open(&planted, None), "");
     }
 
     #[test]
@@ -788,7 +897,10 @@ mod tests {
         )
         .unwrap();
         // No RSA private key at all (not every account has one): nothing loads, nothing fails.
-        assert_eq!(set_org_keys(r#"{"org":"2.x|y|z"}"#).unwrap(), 0);
+        assert_eq!(
+            set_org_keys(r#"{"org":"2.x|y|z"}"#, "{}").unwrap(),
+            r#"{"changed":[],"pins":{}}"#
+        );
         assert!(is_unlocked());
     }
 

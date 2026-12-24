@@ -6,7 +6,7 @@ import { ApiError } from "../transport/http.ts";
 import { CoreError, coreAlive, coreCall } from "./core.ts";
 import { openForDevice, sealForDevice } from "./device-key.ts";
 import { UserError, msg } from "./errors.ts";
-import { PIN_ONLY_MIN, pinOnlyStrong, sameKdf } from "./kdf.ts";
+import { PIN_MIN, PIN_ONLY_MIN, pinOnlyStrong, sameKdf } from "./kdf.ts";
 import { assertEpoch, assertOwner, lockEpoch, ownerEpoch } from "./lock.ts";
 import { BLOCK, seal } from "./seal.ts";
 import { type Account, getDeviceId, getLocal, getSession, getSettings, setLocal, updateSession, updateSettings } from "./store.ts";
@@ -207,6 +207,12 @@ const noDeviceKey = (): never => {
   throw new UserError("invalid", msg("errNoDeviceKey"));
 };
 
+/** PIN-only keeps the PIN-wrapped key on disk, where the 5-try cap does not hold: only a strong PIN may open alone. */
+function requireStrong(pin: string, pinOnly: boolean): void {
+  if (pinOnly && !pinOnlyStrong(pin)) throw new UserError("invalid", msg("errPinOnlyWeak", String(PIN_ONLY_MIN)));
+  if (Array.from(pin).length < PIN_MIN) throw new UserError("invalid", msg("errPinShort", String(PIN_MIN)));
+}
+
 /** Turns PIN unlock on, or off without `pin`. Needs the unlocked vault. */
 export async function setPin(pin?: string, pinOnly = false): Promise<void> {
   const epoch = lockEpoch();
@@ -218,9 +224,8 @@ export async function setPin(pin?: string, pinOnly = false): Promise<void> {
     await updateSession({ pin: undefined });
     return;
   }
-  // PIN-only keeps the PIN-wrapped key on disk, where the 5-try cap does not hold: only a strong PIN may open alone.
   if (pinOnly && (await getSettings()).limitSignInStorage) throw new UserError("invalid", msg("limitSignInStorage"));
-  if (pinOnly && !pinOnlyStrong(pin)) throw new UserError("invalid", msg("errPinOnlyWeak", String(PIN_ONLY_MIN)));
+  requireStrong(pin, pinOnly);
   const [protectedPin] = await seal([pin], BLOCK.secret);
   if (!protectedPin) throw new Error("PIN could not be encrypted");
   // PIN-only: on disk only under the OS-held device key, so a copied profile cannot try PINs offline. Checked before
