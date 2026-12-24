@@ -1,3 +1,4 @@
+import "../shared/uint8-polyfill.ts"; // Node 24 in CI
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { i18n } from "./i18n-stub.test.ts";

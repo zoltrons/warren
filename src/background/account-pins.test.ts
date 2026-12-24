@@ -1,4 +1,5 @@
 // Organization keys from the server: the first one stays, and the user hears of another one once.
+import "../shared/uint8-polyfill.ts"; // Node 24 in CI
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { i18n } from "./i18n-stub.test.ts";
