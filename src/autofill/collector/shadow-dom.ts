@@ -84,12 +84,20 @@ export function deepFieldsAndButtons(root: ParentNode, buttonSel: string): { fie
 
 // Not `root.host`: on a document that is whatever element the page named "host".
 export const hostOf = (el: Element): Element | null => {
-  const root = el.getRootNode();
+  const root = Node.prototype.getRootNode.call(el);
   return root instanceof ShadowRoot ? root.host : null;
 };
 
-/** The parent, stepping out of a shadow root at its host. */
-export const up = (el: Element): Element | null => el.parentElement ?? hostOf(el);
+const parentDesc = typeof Node === "undefined" ? undefined : Object.getOwnPropertyDescriptor(Node.prototype, "parentElement");
+
+/**
+ * The parent, stepping out of a shadow root at its host. Through the prototype: a control named "parentElement" stands
+ * in for its form's own, and the walk would circle in the form and never reach the box that hides it.
+ */
+export const up = (el: Element): Element | null => {
+  const parent: unknown = parentDesc?.get?.call(el);
+  return parent instanceof Element ? parent : hostOf(el);
+};
 
 let next = 1;
 const ids = new WeakMap<Element, number>();

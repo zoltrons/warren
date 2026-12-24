@@ -88,13 +88,16 @@ function readIdentifier(form?: HTMLFormElement | null): PageLogin | null {
 }
 
 export const api = {
-  /** Refuses a frame on another origin before it reads a single field. */
+  /**
+   * Refuses a frame on another origin before it reads a single field. A sandboxed document (`sandbox` on its iframe or
+   * in its CSP) still has the site's address, but its real origin, `self.origin`, is "null".
+   */
   collect(req: { origin: string; mode: CollectMode }): CollectedPageDetails | FillResult {
-    if (location.origin !== req.origin) return { filled: false, reason: "origin" };
+    if (location.origin !== req.origin || self.origin !== req.origin) return { filled: false, reason: "origin" };
     return collectFrame(focused?.isConnected ? focused : undefined, req.mode);
   },
   /** The frame's own origin (isolated world), used to scope cross-origin HTTPS payment iframes on explicit card fills. */
-  frameOrigin: () => location.origin,
+  frameOrigin: () => (self.origin === location.origin ? location.origin : "null"),
   /** What a focused field looks like to the engine. Only the content script calls this. */
   collectActive: (el: Element) => collectFrame(el, "ActiveFieldOnly"),
   setFocused(el: Element) {

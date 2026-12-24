@@ -168,6 +168,8 @@ function handleTabPage(req: Exclude<PageRequest, { type: "pageLoad" }>, url: str
 
 /** Content script: `rows` tells it how tall the menu is, 0 = do not show one; `kind` what the field is. */
 export async function handlePage(req: PageRequest, sender: chrome.runtime.MessageSender): Promise<unknown> {
+  // A sandboxed document: the site's address on content the site itself does not trust.
+  if (sender.origin === "null") return { rows: 0 };
   if (req.type === "pageLoad") return pageLoadFill(sender);
   const url = httpUrl(sender)?.href;
   const tabId = sender.tab?.id;

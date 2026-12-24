@@ -2,6 +2,7 @@
 // The engine decides, from what the frame reports, which field takes which value; it only ever sees names, never values.
 import { type AnalyzedField, analyzePage } from "../autofill/classify.ts";
 import { type InlineTarget, inlineScope, type FillIntent, type FillPlan, planFill } from "../autofill/plan.ts";
+import { isPaymentOrigin } from "../autofill/payment-frames.ts";
 import type { ExecuteFill, FillResult, PageLogin } from "../autofill/types.ts";
 import type { PageApi } from "../autofill/page.ts";
 import { asObject } from "../shared/validate.ts";
@@ -17,9 +18,8 @@ import { type TextRules, textRules } from "../shared/password-text.ts";
 async function focusActionWarning(details: CollectedPageDetails, formId: number | undefined, menu: FieldKind | undefined, pageUrl: string | undefined): Promise<string | undefined> {
   if (menu !== "login" || !pageUrl || formId === undefined) return undefined;
   const form = details.forms.find((x) => x.formId === formId);
-  const action = form?.target ?? form?.action;
-  if (!action?.trim()) return undefined;
-  return suspiciousFormAction(pageUrl, action, await publicSuffixes().catch(() => undefined));
+  if (!form?.targets?.length && !form?.action?.trim()) return undefined;
+  return foreignTarget(pageUrl, form, await publicSuffixes().catch(() => undefined));
 }
 
 /** What the focused field of `details` is. Anything the engine cannot make sense of gets no menu. */
@@ -228,17 +228,28 @@ type FramePlan =
 const broadcastOrigin = (req: FillRequest): string | undefined =>
   req.mode === "form" && req.crossOriginCard === true ? (req.topOrigin ?? req.origin) : undefined;
 
-/** The tab's own origin, the frame the user picked in (`picked`), or an HTTPS payment frame. */
+/** The tab's own origin, the frame the user picked in (`picked`), or a known payment provider's frame. */
 const safeCardOrigin = (origin: string, topOrigin: string, picked: string): boolean =>
-  origin === topOrigin || origin === picked || URL.parse(origin)?.protocol === "https:";
+  origin === topOrigin || origin === picked || isPaymentOrigin(origin);
 
-/** Page-load fill (login, only empty fields) never writes into a form that submits to another site. */
-function planHasSuspiciousAction(page: CollectedPageDetails, plan: FillPlan, req: FillRequest, psl: Psl | undefined): boolean {
-  if (req.mode !== "login" || !req.onlyEmpty) return false;
-  const origin = req.origin;
+/** The first host a form can submit to that is another site's, or this one's in clear text. */
+const foreignTarget = (pageUrl: string, form: CollectedPageDetails["forms"][number], psl: Psl | undefined): string | undefined =>
+  (form.targets ?? [form.action]).map((t) => suspiciousFormAction(pageUrl, t, psl)).find(Boolean);
+
+/** The login plan writes into a form that submits to another site, or into one the frame did not report (MAX_FORMS). */
+function submitsElsewhere(page: CollectedPageDetails, plan: FillPlan, origin: string, psl: Psl | undefined): boolean {
   const fieldForm = new Map(page.fields.map((f) => [f.fieldId, f.formId]));
   const formIds = new Set(plan.ops.map((op) => fieldForm.get(op.fieldId)).filter((id): id is number => id !== undefined));
-  return page.forms.some((f) => formIds.has(f.formId) && Boolean(suspiciousFormAction(origin, f.target ?? f.action, psl)));
+  return [...formIds].some((id) => {
+    const form = page.forms.find((f) => f.formId === id);
+    return !form || Boolean(foreignTarget(origin, form, psl));
+  });
+}
+
+/** Undefined: a page-load fill, which nobody asked for, into a form that submits elsewhere. One the user asked for is written, but sending it stays their click. */
+function safePlan(page: CollectedPageDetails, plan: FillPlan, req: FillRequest, psl: Psl | undefined): FillPlan | undefined {
+  if (req.mode !== "login" || !(req.onlyEmpty || plan.submit) || !submitsElsewhere(page, plan, req.origin, psl)) return plan;
+  return req.onlyEmpty ? undefined : { ops: plan.ops };
 }
 
 function planFrame(
@@ -253,10 +264,8 @@ function planFrame(
     const scoped = req.inline?.frameId === frameId ? inlineScope(page, req.inline) : page;
     // Only a card broadcast is limited in frames off the tab's origin; an identity keeps its own frame's fill.
     const top = broadcastOrigin(req);
-    const plan = scoped ? planFill(scoped, intentOf(req, top !== undefined && frameOrigin !== top)) : { ops: [] };
-    if (planHasSuspiciousAction(page, plan, req, psl)) {
-      return { frameId, documentId, frameOrigin, ok: false, result: { filled: false, reason: "origin" } };
-    }
+    const plan = safePlan(page, scoped ? planFill(scoped, intentOf(req, top !== undefined && frameOrigin !== top)) : { ops: [] }, req, psl);
+    if (!plan) return { frameId, documentId, frameOrigin, ok: false, result: { filled: false, reason: "origin" } };
     return plan.ops.length
       ? { frameId, documentId, frameOrigin, ok: true, plan }
       : { frameId, documentId, frameOrigin, ok: false, result: { filled: false, reason: "noFields" } };
@@ -294,7 +303,7 @@ async function collectTargetFrames(
 export async function fillInFrames(tabId: number, target: Target, req: FillRequest): Promise<{ frameId: number; result: FillResult }[]> {
   const [collected, psl] = await Promise.all([
     collectTargetFrames(tabId, target, req),
-    req.mode === "login" && req.onlyEmpty ? publicSuffixes().catch(() => undefined) : Promise.resolve(undefined),
+    req.mode === "login" && (req.onlyEmpty || req.autosubmit) ? publicSuffixes().catch(() => undefined) : Promise.resolve(undefined),
   ]);
   const plans: FramePlan[] = collected.map((entry) => planFrame(entry, req, psl));
   // A split checkout needs its sibling frames, but never after the original field disappeared.

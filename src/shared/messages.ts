@@ -4,7 +4,7 @@ import { ALIAS_VENDORS } from "./alias.ts";
 import { SSO_PROVIDERS } from "../autofill/sso-detect.ts";
 import { sendControlsSchema, validRecipients } from "./send-access.ts";
 import { AUTO_LOCK_CHOICES, CLEAR_CLIPBOARD_CHOICES, EXPORT_FORMATS, MAX_UPLOAD_BYTES, URI_MATCH_CHOICES } from "./constants.ts";
-import { MAX_BLOCK_PATH, MAX_BUTTONS, MAX_DATA_ATTRS, MAX_FIELDS, MAX_FORM_TEXT, MAX_FORMS, MAX_PAGE_STRING, MAX_USERNAME_CHOICES } from "./page-limits.ts";
+import { MAX_BLOCK_PATH, MAX_BUTTONS, MAX_DATA_ATTRS, MAX_FIELDS, MAX_FORM_TARGETS, MAX_FORM_TEXT, MAX_FORMS, MAX_PAGE_STRING, MAX_USERNAME_CHOICES } from "./page-limits.ts";
 import {
   arr, bool, bounded, capped, type Infer, literal, num, obj, opt, record, refine, str, strRecord, taggedUnion, u32,
   unknownValue, type Validator, ValidationError,
@@ -390,7 +390,7 @@ const fieldDetails = obj({
   label: pageString, labelAria: pageString, labelData: pageString, labelBefore: pageString, labelAfter: pageString,
   blockPath: blockPathField,
 });
-const formDetails = obj({ formId: num, htmlId: pageString, htmlName: pageString, action: pageString, target: opt(pageString), text: opt(capped(MAX_FORM_TEXT)) });
+const formDetails = obj({ formId: num, htmlId: pageString, htmlName: pageString, action: pageString, targets: opt(bounded(MAX_FORM_TARGETS, pageString)), text: opt(capped(MAX_FORM_TEXT)) });
 const buttonDetails = obj({ fieldId: num, formId: opt(num), text: pageString, isSubmit: opt(bool), isHidden: opt(bool), blockPath: blockPathField });
 const collectedPageDetails = obj({
   origin: field, forms: bounded(MAX_FORMS, formDetails), fields: bounded(MAX_FIELDS, fieldDetails),

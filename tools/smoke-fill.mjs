@@ -30,7 +30,15 @@ const [bundle, contentBundle] = await Promise.all(
   ).outputFiles[0].text),
 );
 
+const LOGIN = `<input id="u" name="username"><input id="p" type="password" name="password">`;
 const fixtures = {
+  clobbered: `<div style="width:0;height:0;overflow:hidden"><form onsubmit="return false">${LOGIN}<input name="parentElement"><input name="assignedSlot"><input name="getRootNode"></form></div>`,
+  clobberedShown: `<form onsubmit="return false">${LOGIN}<input name="parentElement"><input name="assignedSlot"><input name="getRootNode"></form>`,
+  filteredOut: `<div style="filter:opacity(0)"><form onsubmit="return false">${LOGIN}</form></div>`,
+  clippedBox: `<div style="clip-path:inset(0 0 100% 0)"><form onsubmit="return false">${LOGIN}</form></div>`,
+  clippedRow: `<div style="clip-path:inset(0 0 60px 0);width:300px"><form onsubmit="return false"><input id="u" name="username" style="display:block;height:30px"><div style="height:60px"><input id="p" type="password" name="password"></div></form></div>`,
+  targets: `<form id="login" action="/in" onsubmit="return false">${LOGIN}<input name="action"><button formaction="https://sso.example.org/x">SSO</button></form>
+    <button form="login" formaction="https://bank.example:0${"0".repeat(400)}@evil.example/">Sign in</button><button formaction="https://other.example/">Unrelated</button>`,
   decoy: `<input id="decoy" type="password" style="position:absolute;width:0;height:0;opacity:0;border:0">
     <form onsubmit="return false"><input id="u" name="username"><input id="p" type="password" name="password"><button>Sign in</button></form>`,
   signup: `<form onsubmit="return false"><input id="su-email" autocomplete="email"><input id="su-pass" type="password" autocomplete="new-password"><button>Create account</button></form>
@@ -110,6 +118,7 @@ const fixtures = {
 
 const server = createServer((req, res) => {
   res.setHeader("content-type", "text/html; charset=utf-8");
+  if (req.url === "/sandboxed") res.setHeader("content-security-policy", "sandbox allow-scripts");
   res.end("<!doctype html><meta charset='utf-8'><title>smoke</title><body></body>", "utf8");
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -272,6 +281,35 @@ scenario("a page details oversized string is truncated before it leaves the fram
   const details = await collect(page);
   assert.equal(details.fields[0].htmlName.length, 300);
   assert.equal(details.forms[0].text.length, 2000);
+});
+
+scenario("a control named like a DOM property neither unhides a clipped form nor hangs the walk", "clobbered", async (page) => {
+  assert.equal((await fill(page)).filled, false);
+});
+scenario("the same controls in a form that shows do not stop a fill", "clobberedShown", async (page) => {
+  assert.deepEqual(await fill(page), { filled: true });
+  assert.equal((await values(page)).p, "pa55word");
+});
+for (const key of ["filteredOut", "clippedBox"])
+  scenario(`fields an ancestor hides get nothing: ${key}`, key, async (page) => {
+    assert.equal((await fill(page)).filled, false);
+  });
+scenario("an ancestor's clip-path hides only the field it cuts off", "clippedRow", async (page) => {
+  await fill(page);
+  const v = await values(page);
+  assert.deepEqual([v.u, v.p], ["user@example.com", ""]);
+});
+scenario("a form reports every origin it can submit to, whole, buttons outside it included", "targets", async (page) => {
+  const { forms } = await collect(page);
+  assert.deepEqual(forms.find((f) => f.htmlId === "login").targets, [new URL(page.url()).origin, "https://sso.example.org", "https://evil.example"]);
+});
+scenario("a sandboxed document with the site's address is refused", "", async () => {
+  const page = await context.newPage();
+  await page.goto(`${base}/sandboxed`);
+  await page.evaluate(bundle);
+  const refused = { filled: false, reason: "origin" };
+  assert.deepEqual(await page.evaluate((o) => [location.origin, warren.frameOrigin(), warren.collect({ origin: o, mode: "FullPage" }), warren.execute({ origin: o, ops: [] })], base), [base, "null", refused, refused]);
+  await page.close();
 });
 
 // CSS visibility, clip-path, -webkit-text-security, dark background marking.

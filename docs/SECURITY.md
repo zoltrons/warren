@@ -41,12 +41,16 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
    `executor/fill.ts`). An inline pick rechecks the active field id, form owner, menu kind and
    registration and code status. Login and identity fills stay in that frame and form. For fields
    without a form, the planner uses shared ancestor blocks. Split card checkouts (explicit user-initiated
-   card fills only, never logins, identities or custom fields) may fill HTTPS sibling payment iframes
-   (e.g. Stripe/Adyen/Braintree) scoped to `cc-*` fields only, binding each frame's `collect` and
-   `execute` to its own `documentId` and `location.origin`; non-HTTPS cross-origin frames are refused, except the
-   frame the user picked the card in (still `cc-*` fields only).
-   Page-load autofill also refuses any login form whose `action` targets another site or downgrades
-   `https:` to `http:`.
+   card fills only, never logins, identities or custom fields) may fill the iframes of a known payment provider
+   (`src/autofill/payment-frames.ts`: Stripe, Adyen, Braintree, ...) scoped to `cc-*` fields only, binding each frame's
+   `collect` and `execute` to its own `documentId` and `location.origin`; every other cross-origin frame is refused,
+   except those of the origin the user picked the card in (still `cc-*` fields only).
+   A sandboxed document keeps the site's address but not its origin (`self.origin` is "null"): it gets no menu and no
+   fill. Page-load autofill also refuses any login form that can submit to another site or downgrades `https:` to
+   `http:`. The frame reports every origin a form can submit to, its `action` and the `formaction` of each button that
+   belongs to it wherever it stands, and a form missing from the report counts as foreign (`submitsElsewhere`,
+   `src/background/engine.ts`). A fill the user asked for writes into such a form but never submits it, whatever
+   "Submit after filling" says.
    A same-tab navigation or a tab switch between the click and the fill therefore cannot fill another
    site. Popup and gesture fills try the top frame first and, only when it has no form, every frame of the
    tab: the same origin check runs in each one, so a cross-origin iframe returns before it reads a single
@@ -604,6 +608,12 @@ short on purpose. Either way the reason is given here or in Known gaps.
   after a press elsewhere gets no menu.
 - **Cards and identities are listed on every site**, as in the official clients, and fill only on a click in the
   inline menu or the popup. A page cannot get that click by covering or hiding the menu (`guardClicks`, invariant 4).
+- **A field covered by another element still counts as visible.** The visibility check (`isElementVisible`,
+  `src/autofill/collector/collect-frame.ts`) reads styles: size, position, opacity, `filter: opacity(0)`, and the
+  overflow and `clip-path` of every ancestor. It does not see an element drawn over a field, a CSS mask or a partial
+  `circle()`/`polygon()` clip, so a page can still get more of a picked identity or card than its visible fields ask
+  for. Hit-testing would not close it (an overlay with `pointer-events: none` is skipped), and IntersectionObserver v2
+  reports a field as covered by the floating labels and icons real forms draw over it.
 - **RUSTSEC-2023-0071 (Marvin timing attack on `rsa`) is ignored in `deny.toml`.** The crate arrives through
   `bitwarden-crypto` and still had no patched release when checked on 2026-11-06. Its RSA decryptions run only in
   the offscreen worker, but the ciphertexts come from the server, which is the attacker this file assumes:

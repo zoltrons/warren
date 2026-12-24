@@ -1,4 +1,4 @@
-// Cross-origin split payment iframes: HTTPS frames receive cc-* card fields only (never custom fields); HTTP cross-origin frames are refused.
+// Cross-origin split payment iframes: a payment provider's frames receive cc-* card fields only (never custom fields); any other cross-origin frame is refused.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -6,11 +6,13 @@ import { i18n } from "./i18n-stub.test.ts";
 
 const pslJson = readFileSync(new URL("../../dist/psl.json", import.meta.url), "utf8");
 
-const executed: { docId: string; origin: string; ops: { fieldId: number; value: string }[] }[] = [];
+const executed: { docId: string; origin: string; ops: { fieldId: number; value: string }[]; submit?: unknown }[] = [];
 const frames = [
   { frameId: 0, documentId: "top", origin: "https://shop.test", field: { fieldId: 1, formId: 1, type: "text", autocompleteType: "cc-name", dataAttributes: {}, blockPath: [1] } },
   { frameId: 1, documentId: "stripe", origin: "https://js.stripe.com", field: { fieldId: 2, formId: 1, type: "text", autocompleteType: "cc-number", htmlName: "secretCustom", dataAttributes: {}, blockPath: [1] } },
   { frameId: 2, documentId: "insecure", origin: "http://evil.test", field: { fieldId: 3, formId: 1, type: "text", autocompleteType: "cc-csc", dataAttributes: {}, blockPath: [1] } },
+  { frameId: 3, documentId: "ad", origin: "https://ads.test", field: { fieldId: 4, formId: 1, type: "text", autocompleteType: "cc-number", dataAttributes: {}, blockPath: [1] } },
+  { frameId: 4, documentId: "lookalike", origin: "https://notstripe.com", field: { fieldId: 5, formId: 1, type: "text", autocompleteType: "cc-csc", dataAttributes: {}, blockPath: [1] } },
 ];
 let customCollect: (() => unknown[]) | undefined;
 
@@ -34,7 +36,7 @@ const noop = async () => undefined;
         return [{ frameId: f.frameId, documentId: f.documentId, result: { value: { origin: f.origin, forms: [{ formId: 1 }], fields: [f.field], buttons: [] } } }];
       }
       if (name === "execute") {
-        executed.push({ docId: f.documentId, origin: String(arg.origin), ops: arg.ops as { fieldId: number; value: string }[] });
+        executed.push({ docId: f.documentId, origin: String(arg.origin), ops: arg.ops as { fieldId: number; value: string }[], submit: arg.submit });
         return [{ frameId: f.frameId, documentId: f.documentId, result: { value: { filled: true } } }];
       }
       return [];
@@ -45,7 +47,7 @@ const noop = async () => undefined;
 const { fillInFrames } = await import("./engine.ts");
 const { lockEpoch } = await import("./lock.ts");
 
-test("cross-origin split card fill writes HTTPS card frames with cc-* only and skips HTTP cross-origin frames", async () => {
+test("cross-origin split card fill writes payment providers' frames with cc-* only and skips every other cross-origin frame", async () => {
   executed.length = 0;
   const results = await fillInFrames(1, { allFrames: true }, {
     mode: "form",
@@ -75,6 +77,15 @@ test("inline card fill opened inside a third-party iframe still withholds custom
   const stripe = executed.find((e) => e.docId === "stripe");
   assert.ok(stripe);
   assert.deepEqual(stripe.ops.map(({ fieldId, value }) => ({ fieldId, value })), [{ fieldId: 2, value: "4111111111111111" }]);
+});
+
+test("a card picked inside a frame fills that origin's frames, provider or not", async () => {
+  executed.length = 0;
+  await fillInFrames(1, { allFrames: true }, {
+    mode: "form", origin: "https://ads.test", topOrigin: "https://shop.test", crossOriginCard: true,
+    values: { "cc-name": "Ada", "cc-number": "4111111111111111", "cc-csc": "123" }, epoch: lockEpoch(),
+  });
+  assert.deepEqual(executed.map((e) => e.docId), ["top", "stripe", "ad"]);
 });
 
 test("cross-origin card fill aborts when frame 0 navigated to another HTTPS origin", async () => {
@@ -132,6 +143,29 @@ test("page-load login autofill blocks a cross-site form action (including .co.uk
     });
     assert.equal(ok[0]?.result.filled, true);
     assert.equal(executed.length, 1);
+
+    // Any one of the form's targets counts, wherever it stands; so does a form the frame's report left out (MAX_FORMS).
+    const page = (forms: object[]) => () => [{
+      frameId: 0, documentId: "top", result: { value: { origin: "https://bank.co.uk", forms, fields: loginFields, buttons: [{ fieldId: 3, formId: 1, text: "Sign in", isSubmit: true, blockPath: [1] }] } },
+    }];
+    const foreign = [
+      [{ formId: 1, targets: ["https://sso.bank.co.uk", "https://bank.co.uk", "https://evil.co.uk"] }],
+      [{ formId: 1, targets: ["https://bank.co.uk", "http://bank.co.uk"] }],
+      [{ formId: 2, targets: ["https://bank.co.uk"] }],
+    ];
+    const login = { mode: "login", origin: "https://bank.co.uk", username: "ada", password: "pw", epoch: lockEpoch() } as const;
+    executed.length = 0;
+    for (const forms of foreign) {
+      customCollect = page(forms);
+      assert.deepEqual((await fillInFrames(1, { frameIds: [0] }, { ...login, onlyEmpty: true }))[0]?.result, { filled: false, reason: "origin" });
+      assert.equal(executed.length, 0);
+      // Asked for by the user: filled, but never sent there by autosubmit.
+      assert.equal((await fillInFrames(1, { frameIds: [0] }, { ...login, autosubmit: true }))[0]?.result.filled, true);
+      assert.equal(executed.pop()?.submit, undefined);
+    }
+    customCollect = page([{ formId: 1, targets: ["https://bank.co.uk", "https://sso.bank.co.uk"] }]);
+    await fillInFrames(1, { frameIds: [0] }, { ...login, autosubmit: true });
+    assert.ok(executed.pop()?.submit, "control: the site's own form is submitted");
   } finally {
     customCollect = undefined;
     globalThis.fetch = realFetch;

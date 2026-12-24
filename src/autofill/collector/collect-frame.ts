@@ -28,29 +28,39 @@ function expandBox(parts: string[]): [string, string, string, string] | undefine
   return [a, b, parts[2] ?? a, parts[3] ?? b];
 }
 
-function isInsetClipped(raw: string, width: number, height: number): boolean {
+type Edges = { left: number; top: number; right: number; bottom: number };
+
+/** What `clip-path: inset(…)` leaves of a box; undefined for a length it cannot read. */
+function insetBox(raw: string, r: DOMRect): Edges | undefined {
   const [head = ""] = raw.split(/\bround\b/i);
   const box = expandBox(head.trim().split(/\s+/).filter(Boolean));
-  if (!box) return false;
-  const dims = [height, width, height, width];
-  const nums = box.map((tok, i) => parseInsetDim(tok, dims[i] ?? 0));
-  if (nums.some((v) => v === undefined)) return false;
-  return width - (nums[3] ?? 0) - (nums[1] ?? 0) < 1 || height - (nums[0] ?? 0) - (nums[2] ?? 0) < 1;
+  const [top, right, bottom, left] = box?.map((tok, i) => parseInsetDim(tok, i % 2 ? r.width : r.height)) ?? [];
+  if (top === undefined || right === undefined || bottom === undefined || left === undefined) return undefined;
+  return { left: r.left + left, top: r.top + top, right: r.right - right, bottom: r.bottom - bottom };
 }
 
-/** True when a CSS `clip-path` collapses the element's painted area to nothing (while keeping `inset(0)` visible). */
-function isClippedAway(clip: string, width: number, height: number): boolean {
-  if (!clip || clip === "none") return false;
+/** What a CSS `clip-path` leaves of an element's box `r`: undefined when it does not limit it (or in a way not read here). */
+function clippedBox(clip: string, r: DOMRect): Edges | undefined {
+  if (!clip || clip === "none") return undefined;
   const inset = /^inset\(\s*([^)]+)\)/i.exec(clip);
-  return inset?.[1] ? isInsetClipped(inset[1], width, height) : ZERO_CLIP_SHAPE.test(clip);
+  if (inset?.[1]) return insetBox(inset[1], r);
+  return ZERO_CLIP_SHAPE.test(clip) ? { left: r.left, top: r.top, right: r.left, bottom: r.top } : undefined;
 }
 
 const cap = (s: string | null | undefined, max = MAX_PAGE_STRING) => (s ? s.slice(0, max) : undefined) || undefined;
 
+const slotDesc = typeof Element === "undefined" ? undefined : Object.getOwnPropertyDescriptor(Element.prototype, "assignedSlot");
+
 /** The parent in the flat tree: through slots and out of shadow roots. */
-const flatParent = (el: Element): Element | null => el.assignedSlot ?? el.parentElement ?? (el.parentNode instanceof ShadowRoot ? el.parentNode.host : null);
+const flatParent = (el: Element): Element | null => {
+  const slot: unknown = slotDesc?.get?.call(el);
+  return slot instanceof Element ? slot : up(el);
+};
 
 const CLIPS = ["hidden", "clip"];
+
+/** `filter: opacity(0)` hides the element and all in it; checkVisibility() knows only `opacity`. */
+const filteredOut = (s: CSSStyleDeclaration) => s.filter.includes("opacity(0)");
 
 /** Holds fixed-position descendants itself (a transform, a filter, containment): its overflow clips them. */
 const holdsFixed = (s: CSSStyleDeclaration) =>
@@ -77,27 +87,39 @@ const rectOf = (el: Element, cache?: Map<Element, DOMRect>): DOMRect => {
   return r;
 };
 
+/** The sides on which `p` hides what overflows it. */
+function overflowBox(p: Element, s: CSSStyleDeclaration, rects?: Map<Element, DOMRect>): Partial<Edges> | undefined {
+  const [x, y] = [CLIPS.includes(s.overflowX), CLIPS.includes(s.overflowY)];
+  if (!x && !y) return undefined;
+  const c = rectOf(p, rects);
+  return { ...(x ? { left: c.left, right: c.right } : {}), ...(y ? { top: c.top, bottom: c.bottom } : {}) };
+}
+
 /**
  * What of `r` is left after the ancestors that hide their overflow: a normal-size input in a zero-size
  * `overflow: hidden` box is a decoy too. Scrolling boxes are not clips (the user can scroll the field in).
- * Above a fixed box only the ancestor that holds it (holdsFixed) clips again.
+ * Above a fixed box only the ancestor that holds it (holdsFixed) clips again; a clip-path or an opacity filter takes
+ * everything inside with it, fixed or not. An element drawn over the field is not seen here (SECURITY.md Known gaps).
  * shortcut: an absolutely positioned field that escapes a clipping ancestor without being its containing block is
  * judged by that ancestor too. Upgrade if a real form trips it.
  */
 function visibleRect(el: Element, r: DOMRect, styles?: Map<Element, CSSStyleDeclaration>, rects?: Map<Element, DOMRect>): { width: number; height: number } {
-  let { left, top, right, bottom } = r;
+  let left = r.left, top = r.top, right = r.right, bottom = r.bottom;
+  const within = (c: Partial<Edges> = {}) => {
+    left = Math.max(left, c.left ?? left);
+    right = Math.min(right, c.right ?? right);
+    top = Math.max(top, c.top ?? top);
+    bottom = Math.min(bottom, c.bottom ?? bottom);
+  };
+  within(clippedBox(styleOf(el, styles).clipPath, r));
   let fixed = false;
   for (let p = flatParent(el); p && p !== document.body && p !== document.documentElement; p = flatParent(p)) {
     const s = styleOf(p, styles);
+    if (filteredOut(s)) return { width: 0, height: 0 };
+    if (s.clipPath !== "none") within(clippedBox(s.clipPath, rectOf(p, rects)));
     if (fixed && !holdsFixed(s)) continue;
     fixed = false;
-    const x = CLIPS.includes(s.overflowX);
-    const y = CLIPS.includes(s.overflowY);
-    if (x || y) {
-      const c = rectOf(p, rects);
-      if (x) [left, right] = [Math.max(left, c.left), Math.min(right, c.right)];
-      if (y) [top, bottom] = [Math.max(top, c.top), Math.min(bottom, c.bottom)];
-    }
+    within(overflowBox(p, s, rects));
     if (s.position === "fixed") fixed = true;
   }
   return { width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
@@ -120,7 +142,7 @@ export function isElementVisible(el: Field, styles?: Map<Element, CSSStyleDeclar
   const box = el.getBoundingClientRect();
   const toggle = el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio");
   if (!hasVisibleSize(box.width, box.height, toggle) || isOffscreen(box)) return false;
-  if (isClippedAway(styleOf(el, styles).clipPath, box.width, box.height)) return false;
+  if (filteredOut(styleOf(el, styles))) return false;
   const r = visibleRect(el, box, styles, rects);
   return hasVisibleSize(r.width, r.height, toggle);
 }
@@ -244,23 +266,29 @@ const urlOf = (desc: PropertyDescriptor | undefined, el: Element): string => {
   const v: unknown = desc?.get ? desc.get.call(el) : "";
   return typeof v === "string" ? v : "";
 };
-const leavesHost = (u: string) => URL.parse(u)?.hostname !== location.hostname;
 
-/** Where the form really submits: its resolved action, or a submit button's `formaction` that leaves this host. */
-function formTarget(form: HTMLFormElement): string {
-  const own = urlOf(formActionDesc, form);
-  if (leavesHost(own)) return own;
-  for (const b of Element.prototype.querySelectorAll.call(form, "button[formaction],input[formaction]")) {
-    const u = urlOf(b instanceof HTMLButtonElement ? buttonActionDesc : inputActionDesc, b);
-    if (leavesHost(u)) return u;
+/** The elements of `form`'s tree with a `formaction`: a button anywhere in it can name the form (`form="id"`). */
+function formactionsAround(form: HTMLFormElement): Iterable<Element> {
+  const root = Node.prototype.getRootNode.call(form);
+  if (root instanceof Document) return Document.prototype.querySelectorAll.call(root, "[formaction]");
+  return root instanceof ShadowRoot ? root.querySelectorAll("[formaction]") : [];
+}
+
+/** Every origin the form can submit to: its resolved action's and each of its buttons' `formaction`'s, never cut short. */
+function formTargets(form: HTMLFormElement): string[] {
+  const urls = [urlOf(formActionDesc, form)];
+  for (const b of formactionsAround(form)) {
+    if (b instanceof HTMLButtonElement && b.form === form) urls.push(urlOf(buttonActionDesc, b));
+    if (b instanceof HTMLInputElement && b.form === form) urls.push(urlOf(inputActionDesc, b));
   }
-  return own;
+  const origins = urls.map((u) => URL.parse(u)).filter((u) => u?.protocol === "https:" || u?.protocol === "http:").map((u) => u?.origin ?? "");
+  return [...new Set(origins)];
 }
 
 function extractForm(form: HTMLFormElement): FormDetails {
   // Named inputs clobber form.id, form.innerText and the like: read attributes via prototypes and visible text via TreeWalker.
   const attr = (name: string) => cap(Element.prototype.getAttribute.call(form, name));
-  return { formId: idOf(form), htmlId: attr("id"), htmlName: attr("name"), action: attr("action"), target: cap(formTarget(form)), text: visibleFormText(form, MAX_FORM_TEXT) };
+  return { formId: idOf(form), htmlId: attr("id"), htmlName: attr("name"), action: attr("action"), targets: formTargets(form), text: visibleFormText(form, MAX_FORM_TEXT) };
 }
 
 function extractButton(el: HTMLElement): ButtonDetails {

@@ -165,7 +165,7 @@ function applyOp(el: Field | undefined, op: ExecuteFill["ops"][number], req: Exe
 }
 
 export function executeFill(req: ExecuteFill): FillResult {
-  if (location.origin !== req.origin) return { filled: false, reason: "origin" };
+  if (location.origin !== req.origin || self.origin !== req.origin) return { filled: false, reason: "origin" };
   const byId = new Map(deepFields().map((el) => [idOf(el), el]));
   const filled = new Set<number>();
   if (req.pasteCode && req.ops.length > 1) tryPasteSplitCode(byId.get(req.ops[0]?.fieldId ?? -1), req.pasteCode);
