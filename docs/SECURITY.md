@@ -104,7 +104,10 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
 4. **An iframe of ours is not an authority.** `menu.html`/`bar.html` are web-accessible, so any site can
    frame them. Each menu opening gets a fresh nonce from `content.js` in the URL fragment inside a
    closed shadow root. A previous menu cannot act on the next field. Each save bar has its own
-   token from `showBar`. The worker rejects requests without the current secret.
+   token from `showBar`. The worker rejects requests without the current secret. The shadow root's host is a `<div>`
+   (`overlayHost`, `src/autofill/inline-trigger.ts`): a page can define a custom element of any other name first, and
+   its class would reach the closed root. Resource Timing, which shows a page the full URL of an http frame even there,
+   does not list extension frames (checked by hand in Helium, 2026-12-24).
 
    A frame too small for the menu (a payment form's one-field iframe) has the top frame draw it (`inlineRemote`,
    `src/background/inline.ts`). The nonce goes from the worker to the top frame's content script over
@@ -117,9 +120,11 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
    menu, or make the menu transparent, and have the user click "through" it into a fill. `guardClicks`
    (`src/ui/dom.ts`) watches each frame with IntersectionObserver v2 (`trackVisibility`): the browser itself reports
    whether the frame is covered, transparent or transformed, also from a cross-origin parent. A click counts only
-   after the frame has been really visible for 300 ms, and the wait starts again whenever `content.js` moves the menu (a
-   page that only translates an ancestor sends no such signal, and IntersectionObserver v2 counts a 2D translation as
-   visible). This is
+   after the frame has been really visible for 300 ms, and the wait starts again whenever `content.js` moves the menu.
+   IntersectionObserver v2 does not see everything: a mask, a clip-path, a narrower host or a 2D translation still count
+   as visible. So the host answers for its own shape (`mountOverlay`): any change the page makes to its `style` or
+   `popover` closes the menu or the bar, and out of the top layer, where an ancestor could move or cut it, the frame is
+   not displayed at all. `tools/smoke-fill.mjs` tries each of these. This is
    what makes listing cards and identities on every site safe (Known gaps).
 
 5. **Only the service worker may talk to the offscreen document.** `sender.url === background.js`,
@@ -604,8 +609,13 @@ short on purpose. Either way the reason is given here or in Known gaps.
   shows (up to 5, `show` in `src/autofill/content.ts`), on a login field or, with cards in the inline menu on, on a card
   or identity field. No names or values. A fixed-size host would not hide it: hit-testing the area finds the frame's
   edges just as well. The menu opens only on a focus the user caused: a press on the field, its label or its box
-  (a floating label drawn over it), or Tab, in the last second (`userFocused`); a page focusing a field from script
-  after a press elsewhere gets no menu.
+  (a floating label drawn over it), or Tab, in the last second (`userFocused`, `src/autofill/gestures.ts`); a page
+  focusing a field from script after a press elsewhere gets no menu. Emptying a field brings the menu back only right
+  after a key press or click in it (`userEdited`), as `document.execCommand` makes trusted input events too. ArrowDown on
+  a field the page focused opens a login menu, never one of cards or identities.
+- **The save bar tells a page whether a submitted card or address is in the vault**: it appears only for one that is
+  not. A page gets one such answer per real press (pointer, Enter or Space, `submitPresses`), at most one a second,
+  and has to guess the whole card number, or the name with the address.
 - **Cards and identities are listed on every site**, as in the official clients, and fill only on a click in the
   inline menu or the popup. A page cannot get that click by covering or hiding the menu (`guardClicks`, invariant 4).
 - **A field covered by another element still counts as visible.** The visibility check (`isElementVisible`,

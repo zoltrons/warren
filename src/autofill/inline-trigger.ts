@@ -50,8 +50,26 @@ export function fadeRemove(h: HTMLElement | undefined, f: HTMLIFrameElement | un
   );
 }
 
-export function mountOverlay(opts: { tag: string; hostCss: string; src: string; frameCss: string; container: Element; allow?: string }) {
-  const el = document.createElement(opts.tag);
+/**
+ * Our element in the page's DOM. A div, never a name of our own: a page may define a custom element of any name first,
+ * and its class then reaches even a closed shadow root (ElementInternals.shadowRoot), the frame in it and the secret in
+ * that frame's URL.
+ */
+export function overlayHost(name: "menu" | "bar" | "icon" | "picker"): HTMLElement {
+  const el = document.createElement("div");
+  el.dataset.warren = name;
+  return el;
+}
+
+/** Out of the top layer the host hangs in the page, where any ancestor can cut it down or carry it off: nothing shows then. */
+const TOP_LAYER_ONLY = ":host(:not(:popover-open)) iframe { display: none !important }";
+
+/**
+ * `onTampered`: the page changed the host. It may slide it under the cursor, or show a harmless-looking part of it, and
+ * the browser still calls the frame visible (guardClicks), so the overlay must go.
+ */
+export function mountOverlay(opts: { name: "menu" | "bar"; hostCss: string; src: string; frameCss: string; container: Element; allow?: string; onTampered: () => void }) {
+  const el = overlayHost(opts.name);
   el.popover = "manual";
   el.style.cssText = HOST_BASE_CSS + opts.hostCss;
   const f = document.createElement("iframe");
@@ -59,11 +77,25 @@ export function mountOverlay(opts: { tag: string; hostCss: string; src: string; 
   if (opts.allow) f.allow = opts.allow;
   f.style.cssText = opts.frameCss;
   const shadow = el.attachShadow({ mode: "closed" });
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(TOP_LAYER_ONLY);
+  shadow.adoptedStyleSheets = [sheet];
   shadow.append(f);
   opts.container.append(el);
   raise(el);
   appear(f);
-  return { host: el, frame: f, shadow };
+  let ours = el.style.cssText;
+  const untouched = () => el.style.cssText === ours && el.popover === "manual";
+  // The host's `all:initial!important` outranks the page's style sheets: only its own attributes can restyle it.
+  new MutationObserver(() => { if (el.isConnected && !untouched()) opts.onTampered(); }).observe(el, { attributeFilter: ["style", "popover"] });
+  /** Sets our own styles; false when the page got there first. */
+  const restyle = (props: Record<string, string>): boolean => {
+    if (!untouched()) return false;
+    for (const [k, v] of Object.entries(props)) el.style.setProperty(k, v, "important");
+    ours = el.style.cssText;
+    return true;
+  };
+  return { host: el, frame: f, shadow, restyle };
 }
 
 export interface TriggerIcon {
@@ -75,7 +107,7 @@ export interface TriggerIcon {
 }
 
 export function mountTriggerIcon(el: HTMLInputElement, container: Element, onClick: () => void): TriggerIcon {
-  const host = document.createElement("warren-icon");
+  const host = overlayHost("icon");
   host.popover = "manual";
   host.style.cssText = `${HOST_BASE_CSS}margin:0!important;padding:0!important;border:0!important;background:transparent!important;overflow:visible!important;`;
   const root = host.attachShadow({ mode: "closed" });

@@ -7,7 +7,8 @@ import { clickedSubmitForm, readSubmittedForm } from "./form-capture.ts";
 import { detectSsoClick } from "./sso-detect.ts";
 import { containerOf, fadeRemove, mountOverlay, mountTriggerIcon, type TriggerIcon } from "./inline-trigger.ts";
 import { watchForPasswordField } from "./collector/field-watcher.ts";
-import { deepAll, shadowOf, up } from "./collector/shadow-dom.ts";
+import { deepAll, shadowOf } from "./collector/shadow-dom.ts";
+import { eventElement, submitPresses, userEdited, userFocused } from "./gestures.ts";
 import type { PageApi } from "./page.ts";
 import { fieldAt, fieldName, fieldOf, picking, startPicker, stopPicker } from "./picker.ts";
 
@@ -35,11 +36,6 @@ const askable = (el: Element | undefined): el is HTMLInputElement =>
 const isDeferredReadOnly = (el: Element | undefined): el is HTMLInputElement =>
   el instanceof HTMLInputElement && el.readOnly && !el.disabled && MENU_TYPES.includes(el.type) && !isPlainSearch(el);
 
-const eventElement = (e: Event): Element | undefined => {
-  const first = e.composedPath()[0];
-  return first instanceof Element ? first : undefined;
-};
-
 /** The focused element, looking inside shadow roots (closed ones too). */
 function active(): Element | null {
   let a = document.activeElement;
@@ -57,6 +53,9 @@ function targetOf(e: Event): Element | undefined {
 
 let host: HTMLElement | undefined;
 let frame: HTMLIFrameElement | undefined;
+let restyle: ReturnType<typeof mountOverlay>["restyle"] | undefined;
+/** Where the menu was put last (noteMove). */
+let placed = "";
 let triggerIcon: TriggerIcon | undefined;
 /** The field the menu is under; in the top frame, for a menu drawn for a child frame, that frame's <iframe>. */
 let anchor: HTMLElement | undefined;
@@ -107,7 +106,13 @@ function menuLayout(r: Box, f: HTMLIFrameElement | undefined) {
 }
 
 const isBoxOffscreen = (r: Box) => !r.width || r.bottom < 0 || r.top > innerHeight;
-const hostMoved = (h: HTMLElement, top: string, left: string) => Boolean(h.style.top && (h.style.top !== top || h.style.left !== left));
+
+/** A page can move the menu under the cursor, also by zooming an ancestor: the frame restarts its click guard (guardClicks) on every move. */
+function noteMove(h: HTMLElement, top: string, left: string): void {
+  const before = placed;
+  placed = `${top} ${left} ${String(Reflect.get(h, "currentCSSZoom"))}`;
+  if (before && before !== placed) frame?.contentWindow?.postMessage("moved", "*");
+}
 
 function place() {
   if (triggerIcon && !triggerIcon.reposition()) return close();
@@ -118,12 +123,8 @@ function place() {
   const r = anchorBox(a);
   if (isBoxOffscreen(r)) return close();
   const { top, left, width, maxHeight } = menuLayout(r, frame);
-  // A page can move the menu under the cursor: the frame restarts its click guard (guardClicks) on every move.
-  if (hostMoved(h, top, left)) frame?.contentWindow?.postMessage("moved", "*");
-  // The host's `all:initial!important` outranks anything set here without !important.
-  h.style.setProperty("top", top, "important");
-  h.style.setProperty("left", left, "important");
-  h.style.setProperty("width", width, "important");
+  noteMove(h, top, left);
+  if (!restyle?.({ top, left, width })) return close();
   if (frame) frame.style.maxHeight = maxHeight;
 }
 
@@ -155,7 +156,8 @@ function close() {
   if (drawnAbove) void toTop({ op: "hide" });
   drawnAbove = undefined;
   fadeRemove(host, frame);
-  host = frame = anchor = remote = undefined;
+  host = frame = restyle = anchor = remote = undefined;
+  placed = "";
   follow.disconnect();
   removeEventListener("scroll", place, true);
   removeEventListener("resize", place);
@@ -166,9 +168,10 @@ function draw(a: HTMLElement, height: number, secret: string) {
   anchor = a;
   // Concentric radius (8 px row + 4 px frame padding = 12 px) and Material elevation 2 shadow.
   const frameCss = `all:initial;display:block;width:100%;height:${height}px;border:0;border-radius:12px;box-shadow:0 0 0 1px rgba(128,128,128,.16),0 1px 2px rgba(0,0,0,.3),0 2px 6px 2px rgba(0,0,0,.15);color-scheme:normal`;
-  const ui = mountOverlay({ tag: "warren-menu", hostCss: "", src: `${chrome.runtime.getURL("menu.html")}#${secret}`, frameCss, container: containerOf(a), allow: "clipboard-write" });
+  const ui = mountOverlay({ name: "menu", onTampered: close, hostCss: "", src: `${chrome.runtime.getURL("menu.html")}#${secret}`, frameCss, container: containerOf(a), allow: "clipboard-write" });
   host = ui.host;
   frame = ui.frame;
+  restyle = ui.restyle;
   // Screen readers stay in the page's field: a live region tells them the menu is there and how to reach it. Filled
   // after insertion, since a live region announces changes, not its first text.
   const say = document.createElement("span");
@@ -228,6 +231,13 @@ async function showInTopFrame(el: HTMLInputElement, height: number): Promise<boo
   return true;
 }
 
+/**
+ * rows = 0: nothing to offer (no matches, not logged in, not a field we fill), so stay out of the way. Cards and
+ * identities are offered on every site: never on a field the page moved the user to, where the ArrowDown and Enter of a
+ * game would fill one.
+ */
+const offers = (r: { rows: number; kind?: string }, el: Element) => r.rows > 0 && (r.kind === "login" || entered === el);
+
 async function show(el: HTMLInputElement, mine: number, details: ReturnType<typeof api.collectActive>) {
   // A fading frame must not act on the next field, even in the same document.
   const nonce = crypto.getRandomValues(new Uint8Array(16)).toHex();
@@ -237,8 +247,7 @@ async function show(el: HTMLInputElement, mine: number, details: ReturnType<type
     api.setFocused(el);
     if (r.kind === "login") focusedLogin = el;
   }
-  // rows = 0: nothing to offer (no matches, not logged in, not a field we fill), so stay out of the way.
-  if (!r?.rows) {
+  if (!r || !offers(r, el)) {
     if (el !== anchor) close();
     return;
   }
@@ -263,37 +272,19 @@ async function show(el: HTMLInputElement, mine: number, details: ReturnType<type
   await present();
 }
 
-/**
- * The user's own last pointer press or Tab. A page can focus a field from script and measure the menu it gets
- * (how many cards, locked or not): only a focus the user caused opens one.
- */
-let gesture: { target: Element | undefined; at: number; x?: number; y?: number } = { target: undefined, at: 0 };
-addEventListener("pointerdown", (e) => e.isTrusted && (gesture = { target: eventElement(e), at: Date.now(), x: e.clientX, y: e.clientY }), true);
-addEventListener("keydown", (e) => e.isTrusted && e.key === "Tab" && (gesture = { target: undefined, at: Date.now() }), true);
-/** The press landed on the field's box: a floating label or icon drawn over it took the press, the page focused it. */
-const pressedOn = (el: Element) => {
-  const r = el.getBoundingClientRect();
-  return gesture.x !== undefined && gesture.y !== undefined && gesture.x >= r.left && gesture.x <= r.right && gesture.y >= r.top && gesture.y <= r.bottom;
-};
-/** A press on a closed shadow root reports only its host: it counts for the fields inside that root. */
-const closedHostOf = (a: Element, el: Element) => {
-  if (a.shadowRoot || !shadowOf(a)) return false;
-  for (let n: Element | null = el; n; n = up(n)) if (n === a) return true;
-  return false;
-};
-const userFocused = (el: HTMLInputElement) => {
-  const t = gesture.target;
-  return Date.now() - gesture.at < 1000 && (!t || el.contains(t) || pressedOn(el) || closedHostOf(t, el) || [...(el.labels ?? [])].some((l) => l.contains(t)));
-};
+/** The last field the user went to themself (userFocused), or clicked. */
+let entered: Element | undefined;
 
 addEventListener("focusin", (e) => {
   const el = targetOf(e); // fields inside shadow roots too
   if (!el || el === host || picking()) return; // focus moved into our menu, or the user is pointing at fields
   if (el !== dismissed) dismissed = undefined; // Escape holds for this visit to the field, as Chrome's dropdown does
-  if (askable(el) && userFocused(el)) return void open(el);
+  const byUser = el instanceof HTMLInputElement && userFocused(el);
+  if (byUser) entered = el;
+  if (askable(el) && byUser) return void open(el);
   if (el !== anchor) close();
   // Anti-autofill trick: `<input readonly onfocus="this.removeAttribute('readonly')">` clears readOnly after capture.
-  if (isDeferredReadOnly(el) && userFocused(el)) setTimeout(() => active() === el && askable(el) && void open(el), 0);
+  if (isDeferredReadOnly(el) && byUser) setTimeout(() => active() === el && askable(el) && void open(el), 0);
 }, true);
 
 addEventListener("focusout", () =>
@@ -311,7 +302,7 @@ function focusOpenMenu(e: KeyboardEvent, field: Element | undefined): boolean {
 }
 
 function handleArrowDown(e: KeyboardEvent, field: Element | undefined): boolean {
-  if (!e.isTrusted || e.altKey) return false;
+  if (!e.isTrusted || e.altKey || e.repeat) return false;
   if (focusOpenMenu(e, field)) return true;
   if (host || drawnAbove || !askable(field) || active() !== field) return false;
   dismissed = undefined;
@@ -334,7 +325,8 @@ addEventListener("keydown", (e) => {
 }, true);
 
 // Typing hides the menu so it does not cover the form, as Bitwarden's does; emptying the field brings it back. Only the
-// user's own typing: a fill's input events are not trusted. (No filtering by what was typed: a page could measure the
+// user's own typing: a fill's input events are not trusted, and those of a page's document.execCommand are, so a key
+// press or a click in the field must come just before. (No filtering by what was typed: a page could measure the
 // menu shrink letter by letter and spell out a saved username.)
 let typedPass: { el: HTMLInputElement; at: number } | undefined;
 const hasOpenUi = (el: HTMLInputElement) => el === anchor || el === drawnAbove || el === triggerIcon?.el;
@@ -345,7 +337,7 @@ addEventListener("input", (e) => {
   if (el instanceof HTMLInputElement && api.isPasswordField(el) && el.value) typedPass = { el, at: Date.now() };
   if (!askable(el) || el === dismissed) return;
   if (el.value) { if (hasOpenUi(el)) close(); }
-  else if (active() === el) void open(el);
+  else if (active() === el && userEdited(el)) void open(el);
 }, true);
 
 /** The save bar (bar.ts) and the menu's generator panel (menu-generator.ts) report their content's height. */
@@ -371,6 +363,7 @@ addEventListener("message", (e) => {
 });
 
 function reopenOnClick(el: Element): void {
+  entered = el;
   if (!askable(el) || triggerIcon?.el === el) return;
   if (el === dismissed) { dismissed = undefined; void open(el); }
   else if ((el !== anchor || !host?.isConnected) && active() === el) void open(el);
@@ -413,6 +406,7 @@ addEventListener("pageshow", (e) => { if (e.persisted && api.hasPasswordField())
 const REPORT_GAP_MS = 1000;
 let reported = "";
 let lastReport = 0;
+let reportedPress = 0;
 
 function report(form?: HTMLFormElement | null) {
   if (!navigator.userActivation.isActive) return;
@@ -424,8 +418,10 @@ function report(form?: HTMLFormElement | null) {
     lastReport = Date.now();
     return notify({ type: "loginSubmitted", username: login.username, password: login.password, usernames: login.usernames ?? [] });
   }
-  const payload = Date.now() - lastReport >= REPORT_GAP_MS ? readSubmittedForm(form) : undefined;
-  if (payload) { lastReport = Date.now(); return notify(payload); }
+  // One per press: the bar shows only for a card or address the vault lacks, so each report answers a page's guess.
+  const press = submitPresses();
+  const payload = press !== reportedPress && Date.now() - lastReport >= REPORT_GAP_MS ? readSubmittedForm(form) : undefined;
+  if (payload) { lastReport = Date.now(); reportedPress = press; return notify(payload); }
   const ident = api.readIdentifier(form);
   if (ident) notify({ type: "loginSubmitted", username: ident.username, password: "", usernames: [] });
 }
@@ -474,7 +470,8 @@ function showBar(token: string): void {
   bar?.remove();
   // Chrome's bubble: 12 px radius, Material elevation 3; the height follows the content (bar.ts).
   const ui = mountOverlay({
-    tag: "warren-bar",
+    name: "bar",
+    onTampered: hideBar,
     hostCss: "top:12px!important;right:12px!important;width:380px!important;max-width:calc(100vw - 24px)!important",
     src: `${chrome.runtime.getURL("bar.html")}#${token}`,
     frameCss: "all:initial;display:block;width:100%;height:208px;border:0;border-radius:12px;box-shadow:0 0 0 1px rgba(128,128,128,.16),0 1px 3px rgba(0,0,0,.3),0 4px 8px 3px rgba(0,0,0,.15);color-scheme:normal",

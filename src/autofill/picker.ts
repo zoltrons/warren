@@ -3,6 +3,7 @@
 import type { CollectedPageDetails } from "../shared/messages.ts";
 import type { PageApi } from "./page.ts";
 import { deepAll, shadowOf } from "./collector/shadow-dom.ts";
+import { overlayHost } from "./inline-trigger.ts";
 
 export interface PickedField {
   name: string;
@@ -103,7 +104,7 @@ const BLOCKED_EVENTS = [
 const TOUCH_EVENTS = ["touchstart", "touchmove", "touchend"];
 
 function createOverlay(): { host: HTMLElement; ocean: SVGPathElement; island: SVGPathElement } {
-  const host = document.createElement("warren-picker");
+  const host = overlayHost("picker");
   host.style.cssText = "all:initial!important;display:block!important";
   const shadow = host.attachShadow({ mode: "closed" });
   // Like uBlock Origin's picker: the page goes dark, with a lit hole where the pick would land.

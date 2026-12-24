@@ -20,9 +20,9 @@ await step("inline menu: focusing the username lists site matches; picking one f
   await menu.getByRole("option", { name: /, Local app$/ }).click();
   await loginPage.waitForFunction(() => (document.getElementById("p") as HTMLInputElement).value !== "");
   assert.deepEqual(await fieldValues(), ["local-user", "local-pass-2"]);
-  await loginPage.locator("warren-menu").waitFor({ state: "detached" });
+  await loginPage.locator("[data-warren=menu]").waitFor({ state: "detached" });
   await loginPage.waitForTimeout(100);
-  assert.equal(await loginPage.locator("warren-menu").count(), 0, "menu reopened after the fill");
+  assert.equal(await loginPage.locator("[data-warren=menu]").count(), 0, "menu reopened after the fill");
 });
 
 await step("inline menu: an email-first sign-in does not fill a different login form", async () => {
@@ -40,14 +40,14 @@ await step("inline menu: ArrowDown enters the list, ArrowUp returns to the field
   // Only the menu's own frame can send it back: the page posting the same text changes nothing.
   await loginPage.evaluate(() => postMessage("warren:back", "*"));
   await loginPage.waitForTimeout(200);
-  assert.equal(await loginPage.locator("warren-menu").count(), 1, "a page message closed the menu");
+  assert.equal(await loginPage.locator("[data-warren=menu]").count(), 1, "a page message closed the menu");
   // The menu gives its first row focus whenever its frame gets focus (menu.ts). The page must not be able to give
   // it that focus and put a row under the user's Enter: the closed shadow root keeps the frame out of window.frames.
   assert.equal(await loginPage.evaluate(() => frames.length), 0, "the page can reach the menu's frame");
   await loginPage.keyboard.press("ArrowDown");
   await menu.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.endsWith(", Local app"));
   await loginPage.keyboard.press("ArrowUp"); // above the first row: back to the field, menu closed
-  await loginPage.waitForFunction(() => document.activeElement?.id === "u" && !document.querySelector("warren-menu"));
+  await loginPage.waitForFunction(() => document.activeElement?.id === "u" && !document.querySelector("[data-warren=menu]"));
   await loginPage.click("#u"); // a click reopens a dismissed menu
   await frameOf(loginPage, "menu.html");
   await loginPage.keyboard.press("ArrowDown");
@@ -70,7 +70,7 @@ await step("blocked websites: no inline menu there until unblocked", async () =>
   await loginPage.goto(`${SITE}/login`);
   await loginPage.click("#u");
   await loginPage.waitForTimeout(250);
-  assert.equal(await loginPage.locator("warren-menu").count(), 0, "menu on a blocked site");
+  assert.equal(await loginPage.locator("[data-warren=menu]").count(), 0, "menu on a blocked site");
   await page.getByRole("button", { name: "Unblock localhost" }).click();
   await page.getByRole("button", { name: "Unblock localhost" }).waitFor({ state: "detached" });
   await page.getByRole("button", { name: "Vault", exact: true }).click();
@@ -104,7 +104,7 @@ await step("popup fill: reaches a login form inside a same-origin iframe", async
   assert.deepEqual(await values(inner, ["u", "p"]), ["local-user", "local-pass-2"]);
   // The fill focuses the fields it writes; the inline menu must not open over the fill.
   await loginPage.waitForTimeout(100);
-  assert.equal(await loginPage.locator("warren-menu").count(), 0, "menu opened after the popup fill");
+  assert.equal(await loginPage.locator("[data-warren=menu]").count(), 0, "menu opened after the popup fill");
 });
 
 await step("inline menu: card fields list cards and fill name, number, expiry and code", async () => {
@@ -120,15 +120,15 @@ await step("inline menu: a field in a tiny iframe gets its menu drawn by the top
   await loginPage.frameLocator("#f").locator("#cc").click();
   const option = (await frameOf(loginPage, "menu.html")).getByRole("option", { name: /^Visa/ });
   await option.waitFor();
-  assert.equal(await loginPage.locator("warren-menu").count(), 1, "the top page drew no menu");
-  const box = await loginPage.evaluate(() => [document.getElementById("f")!.getBoundingClientRect().bottom, document.querySelector("warren-menu")!.getBoundingClientRect().top]);
+  assert.equal(await loginPage.locator("[data-warren=menu]").count(), 1, "the top page drew no menu");
+  const box = await loginPage.evaluate(() => [document.getElementById("f")!.getBoundingClientRect().bottom, document.querySelector("[data-warren=menu]")!.getBoundingClientRect().top]);
   assert.ok(box[1]! >= box[0]! - 44 && box[1]! <= box[0]! + 8, `menu not under the frame's field: ${JSON.stringify(box)}`);
   await option.click();
   const f = loginPage.frames().find((x) => x.url().endsWith("/card-number"))!;
   await f.waitForFunction(() => (document.getElementById("cc") as HTMLInputElement).value !== "");
   assert.equal((await values(f, ["cc"]))[0], "4111111111111111");
-  await loginPage.locator("warren-menu").waitFor({ state: "detached" });
-  assert.equal(await loginPage.locator("warren-menu").count(), 0, "the top page's menu stayed after the fill");
+  await loginPage.locator("[data-warren=menu]").waitFor({ state: "detached" });
+  assert.equal(await loginPage.locator("[data-warren=menu]").count(), 0, "the top page's menu stayed after the fill");
 });
 
 await step("inline menu: a card form split over one frame per field is filled by one pick", async () => {
@@ -227,7 +227,7 @@ await step("inline menu: unlocking leaves the form empty until an account is pic
   await loginPage.click("#u");
   const locked = await frameOf(loginPage, "menu.html");
   await locked.getByRole("button", { name: /Unlock/ }).click();
-  await loginPage.locator("warren-menu").waitFor({ state: "detached" });
+  await loginPage.locator("[data-warren=menu]").waitFor({ state: "detached" });
   assert.equal(await sw.evaluate(async () => !!(await chrome.storage.session.get("session")).session.resume), false);
   await unlockIfLocked();
   await loginPage.bringToFront();
@@ -293,7 +293,7 @@ await step("inline menu: it opens right under its field, also on a page taller t
   await loginPage.evaluate(() => { document.body.style.minHeight = "3000px"; });
   await loginPage.click("#u");
   await (await frameOf(loginPage, "menu.html")).getByRole("option", { name: /, Local app$/ }).waitFor();
-  const [field, menu] = await loginPage.evaluate(() => ["#u", "warren-menu"].map((s) => { const r = document.querySelector(s)!.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left }; }));
+  const [field, menu] = await loginPage.evaluate(() => ["#u", "[data-warren=menu]"].map((s) => { const r = document.querySelector(s)!.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left }; }));
   assert.ok(Math.abs(menu!.top - field!.bottom - 4) < 1, JSON.stringify({ field, menu }));
   assert.ok(Math.abs(menu!.left - field!.left) < 1, JSON.stringify({ field, menu }));
   await loginPage.keyboard.press("Escape");
@@ -305,22 +305,22 @@ await step("inline menu: Escape closes it for this visit to the field; coming ba
   const initialUrl = (await frameOf(loginPage, "menu.html")).url();
   await (await frameOf(loginPage, "menu.html")).getByRole("option", { name: /, Local app$/ }).waitFor();
   await loginPage.keyboard.press("Escape");
-  await loginPage.locator("warren-menu").waitFor({ state: "detached" });
+  await loginPage.locator("[data-warren=menu]").waitFor({ state: "detached" });
   // ArrowDown brings it back from the keyboard; a second one enters it.
   await loginPage.keyboard.press("ArrowDown");
   const reopened = await frameOf(loginPage, "menu.html");
   assert.ok(reopened.url() !== initialUrl, "a new menu must have a fresh nonce");
   await reopened.getByRole("option", { name: /, Local app$/ }).waitFor();
   await loginPage.keyboard.press("Escape");
-  await loginPage.locator("warren-menu").waitFor({ state: "detached" });
+  await loginPage.locator("[data-warren=menu]").waitFor({ state: "detached" });
   await loginPage.keyboard.type("x");
   await loginPage.waitForTimeout(100);
-  assert.equal(await loginPage.locator("warren-menu").count(), 0, "a dismissed menu came back while typing");
+  assert.equal(await loginPage.locator("[data-warren=menu]").count(), 0, "a dismissed menu came back while typing");
   // Tab to the next field: its menu opens (the field left behind must not cancel it).
   await loginPage.keyboard.press("Tab");
-  await loginPage.waitForFunction(() => document.activeElement?.id === "p" && !!document.querySelector("warren-menu"));
+  await loginPage.waitForFunction(() => document.activeElement?.id === "p" && !!document.querySelector("[data-warren=menu]"));
   await loginPage.waitForTimeout(250);
-  assert.ok(await loginPage.evaluate(() => !!document.querySelector("warren-menu")), "the password field's menu went away");
+  assert.ok(await loginPage.evaluate(() => !!document.querySelector("[data-warren=menu]")), "the password field's menu went away");
   const pwMenu = await frameOf(loginPage, "menu.html");
   await loginPage.keyboard.press("Shift+Tab");
   await poll("password menu closed", async () => pwMenu.isDetached());
@@ -333,7 +333,7 @@ await step("inline menu: typing hides it, emptying the field brings it back", as
   await loginPage.click("#u");
   await (await frameOf(loginPage, "menu.html")).getByRole("option", { name: /, Local app$/ }).waitFor();
   await loginPage.keyboard.type("lo");
-  await loginPage.locator("warren-menu").waitFor({ state: "detached" });
+  await loginPage.locator("[data-warren=menu]").waitFor({ state: "detached" });
   await loginPage.keyboard.press("Backspace");
   await loginPage.keyboard.press("Backspace");
   await (await frameOf(loginPage, "menu.html")).getByRole("option", { name: /, Local app$/ }).waitFor();
@@ -346,7 +346,7 @@ await step("inline menu: a login inside a modal dialog gets a menu above it that
   await loginPage.click("#u");
   const option = (await frameOf(loginPage, "menu.html")).getByRole("option", { name: /, Local app$/ });
   await option.waitFor();
-  assert.equal(await loginPage.evaluate(() => !!document.querySelector("dialog warren-menu:popover-open")), true, "menu not in the dialog's top layer");
+  assert.equal(await loginPage.evaluate(() => !!document.querySelector("dialog [data-warren=menu]:popover-open")), true, "menu not in the dialog's top layer");
   await option.click();
   await loginPage.waitForFunction(() => (document.getElementById("p") as HTMLInputElement).value !== "");
 });
@@ -355,7 +355,7 @@ await step("inline menu: a focus-trapping modal keeps the menu usable from the k
   await loginPage.goto(`${SITE}/trap`);
   await loginPage.click("#u");
   await (await frameOf(loginPage, "menu.html")).getByRole("option", { name: /, Local app$/ }).waitFor();
-  assert.equal(await loginPage.evaluate(() => !!document.querySelector("#m warren-menu")), true, "menu outside the modal");
+  assert.equal(await loginPage.evaluate(() => !!document.querySelector("#m [data-warren=menu]")), true, "menu outside the modal");
   await loginPage.keyboard.press("ArrowDown");
   await loginPage.keyboard.press("Enter");
   await loginPage.waitForFunction(() => (document.getElementById("p") as HTMLInputElement).value !== "");
@@ -365,7 +365,7 @@ await step("inline menu: at the bottom of the window it opens above its field, a
   await loginPage.goto(`${SITE}/bottom`);
   await loginPage.click("#u");
   await (await frameOf(loginPage, "menu.html")).getByRole("option", { name: /, Local app$/ }).waitFor();
-  const boxes = () => loginPage.evaluate(() => ["#u", "warren-menu"].map((s) => { const r = document.querySelector(s)!.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, right: r.right }; }));
+  const boxes = () => loginPage.evaluate(() => ["#u", "[data-warren=menu]"].map((s) => { const r = document.querySelector(s)!.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, right: r.right }; }));
   let [field, menu] = await boxes();
   assert.ok(Math.abs(menu!.bottom - (field!.top - 4)) < 1, JSON.stringify({ field, menu }));
   assert.ok(menu!.right <= (await loginPage.evaluate(() => innerWidth)), "menu past the right edge");
@@ -396,16 +396,16 @@ await step("inline menu: a floating label that focuses its field on the user's p
   await loginPage.evaluate(() => document.body.addEventListener("mousedown", (e) => { if (e.target === document.body) { e.preventDefault(); setTimeout(() => document.getElementById("u")!.focus(), 50); } }));
   await loginPage.mouse.click(600, 400);
   await loginPage.waitForTimeout(200);
-  assert.equal(await loginPage.locator("warren-menu").count(), 0);
+  assert.equal(await loginPage.locator("[data-warren=menu]").count(), 0);
 });
 
 await step("inline menu: a page that removes the menu does not leave its field without one", async () => {
   await loginPage.goto(`${SITE}/login`);
   await loginPage.click("#u");
   await (await frameOf(loginPage, "menu.html")).getByRole("option", { name: /, Local app$/ }).waitFor();
-  await loginPage.evaluate(() => document.querySelector("warren-menu")!.remove());
+  await loginPage.evaluate(() => document.querySelector("[data-warren=menu]")!.remove());
   await loginPage.click("#u");
-  await loginPage.waitForFunction(() => !!document.querySelector("warren-menu"));
+  await loginPage.waitForFunction(() => !!document.querySelector("[data-warren=menu]"));
   await (await frameOf(loginPage, "menu.html")).getByRole("option", { name: /, Local app$/ }).click();
   await loginPage.waitForFunction(() => (document.getElementById("p") as HTMLInputElement).value !== "");
 });
@@ -523,7 +523,7 @@ await step("custom fields: Pick from page adds the clicked field to the unsaved 
     await loginPage.bringToFront();
     const r = await page.evaluate((d) => chrome.runtime.sendMessage({ type: "startFieldPicker", draft: JSON.stringify(d), panel: true }), draft(name));
     assert.ok(r.ok, JSON.stringify(r));
-    await loginPage.locator("warren-picker").waitFor({ state: "attached" });
+    await loginPage.locator("[data-warren=picker]").waitFor({ state: "attached" });
   };
   await page.waitForTimeout(200); // let the popup settle before starting a pick
   await start("Picked item");
@@ -537,9 +537,9 @@ await step("custom fields: Pick from page adds the clicked field to the unsaved 
   await loginPage.hover("#terms");
   await loginPage.click("#terms", { button: "middle" });
   await loginPage.click("#terms", { button: "right" });
-  assert.equal(await loginPage.locator("warren-picker").count(), 1, "a middle click picked");
+  assert.equal(await loginPage.locator("[data-warren=picker]").count(), 1, "a middle click picked");
   await loginPage.click("#terms");
-  await loginPage.locator("warren-picker").waitFor({ state: "detached" });
+  await loginPage.locator("[data-warren=picker]").waitFor({ state: "detached" });
   assert.equal(await loginPage.isChecked("#terms"), false, "the pick reached the page");
   assert.deepEqual(await pageSaw(), []);
   await reopenPopup();
@@ -558,14 +558,14 @@ await step("custom fields: Pick from page adds the clicked field to the unsaved 
   // A field that holds what the item has links to it; one the engine cannot name stays the user's own text.
   await start("Linked item");
   await loginPage.click("#p");
-  await loginPage.locator("warren-picker").waitFor({ state: "detached" });
+  await loginPage.locator("[data-warren=picker]").waitFor({ state: "detached" });
   await reopenPopup();
   assert.equal(await page.getByLabel("Comes from this item's").inputValue(), "101");
   assert.equal(await page.getByLabel("Type", { exact: true }).inputValue(), "3");
   await page.getByText("with this item's Password").waitFor();
   await start("Own text item");
   await loginPage.click("#member");
-  await loginPage.locator("warren-picker").waitFor({ state: "detached" });
+  await loginPage.locator("[data-warren=picker]").waitFor({ state: "detached" });
   await reopenPopup();
   assert.equal(await page.getByLabel("Type", { exact: true }).inputValue(), "0");
   assert.equal(await page.getByLabel("Value to fill").count(), 1);
@@ -573,14 +573,14 @@ await step("custom fields: Pick from page adds the clicked field to the unsaved 
   // A floating label over the field takes the click: the field under it is the pick.
   await start("Floating item", "/floating");
   await loginPage.click("#fl");
-  await loginPage.locator("warren-picker").waitFor({ state: "detached" });
+  await loginPage.locator("[data-warren=picker]").waitFor({ state: "detached" });
   await reopenPopup();
   assert.equal(await page.getByLabel("Field on the page").inputValue(), "email");
   // A field in a modal dialog opened before the picker: the picker sits above it in the top layer.
   await start("Dialog item", "/floating", () => loginPage.evaluate(() => (document.getElementById("d") as HTMLDialogElement).showModal()));
-  assert.ok(await loginPage.locator("warren-picker").evaluate((el) => el.matches(":popover-open")), "the picker is not in the top layer");
+  assert.ok(await loginPage.locator("[data-warren=picker]").evaluate((el) => el.matches(":popover-open")), "the picker is not in the top layer");
   await loginPage.click("#code");
-  await loginPage.locator("warren-picker").waitFor({ state: "detached" });
+  await loginPage.locator("[data-warren=picker]").waitFor({ state: "detached" });
   await reopenPopup();
   assert.equal(await page.getByLabel("Field on the page").inputValue(), "code");
 
@@ -589,7 +589,7 @@ await step("custom fields: Pick from page adds the clicked field to the unsaved 
   await start("Frame item", "/tiny-frame", () =>
     loginPage.evaluate(() => document.body.insertAdjacentHTML("beforeend", `<iframe id="sd" srcdoc="<p>ad</p>" style="width:300px;height:44px;border:0"></iframe>`)),
   );
-  await loginPage.frameLocator("#f").locator("warren-picker").waitFor({ state: "attached" });
+  await loginPage.frameLocator("#f").locator("[data-warren=picker]").waitFor({ state: "attached" });
   await loginPage.mouse.move(2, 2);
   await loginPage.waitForTimeout(100);
   // Brightness of a white spot under the picker: one dark layer halves it, two would quarter it, none leaves it white.
@@ -610,13 +610,13 @@ await step("custom fields: Pick from page adds the clicked field to the unsaved 
     assert.ok(v > 100 && v < 160, `${sel} is not under exactly one dark layer: ${v}`);
   }
   await loginPage.frameLocator("#f").locator("#cc").click();
-  await loginPage.locator("warren-picker").waitFor({ state: "detached" });
+  await loginPage.locator("[data-warren=picker]").waitFor({ state: "detached" });
   await reopenPopup();
   assert.equal(await page.getByLabel("Field on the page").inputValue(), "cc");
 
   await start("Cancelled item");
   await loginPage.keyboard.press("Escape");
-  await loginPage.locator("warren-picker").waitFor({ state: "detached" });
+  await loginPage.locator("[data-warren=picker]").waitFor({ state: "detached" });
   await reopenPopup();
   assert.equal(await page.getByLabel("Name", { exact: true }).inputValue(), "Cancelled item");
   assert.equal(await page.getByLabel("Field on the page").count(), 0);
@@ -624,7 +624,7 @@ await step("custom fields: Pick from page adds the clicked field to the unsaved 
   await start("Abandoned item");
   await reopenPopup();
   assert.equal(await page.getByLabel("Name", { exact: true }).inputValue(), "Abandoned item");
-  await loginPage.locator("warren-picker").waitFor({ state: "detached" });
+  await loginPage.locator("[data-warren=picker]").waitFor({ state: "detached" });
   await page.getByRole("button", { name: "Cancel" }).click();
 });
 
@@ -662,7 +662,7 @@ await step("save bar: a single-page app's plain Sign in button offers the save",
 await step("save bar: a page's own submit events without a gesture offer nothing", async () => {
   await loginPage.goto(`${SITE}/forge`);
   await loginPage.waitForTimeout(250);
-  assert.equal(await loginPage.locator("warren-bar").count(), 0, "a synthetic submit showed the bar");
+  assert.equal(await loginPage.locator("[data-warren=bar]").count(), 0, "a synthetic submit showed the bar");
 });
 
 await step("save bar: a submitted new login is offered and saved", async () => {
@@ -672,12 +672,12 @@ await step("save bar: a submitted new login is offered and saved", async () => {
   await loginPage.keyboard.press("Escape");
   await loginPage.click("#show"); // type="button": not a submit, must not offer anything
   await loginPage.waitForTimeout(200);
-  assert.equal(await loginPage.locator("warren-bar").count(), 0, "a non-submit button triggered the save bar");
+  assert.equal(await loginPage.locator("[data-warren=bar]").count(), 0, "a non-submit button triggered the save bar");
   await loginPage.getByRole("button", { name: "Sign in" }).click();
   const bar = await frameOf(loginPage, "bar.html");
   await bar.getByText("Save this login in Warren?").waitFor();
   await bar.getByRole("button", { name: "Save", exact: true }).click();
-  await loginPage.waitForFunction(() => !document.querySelector("warren-bar"));
+  await loginPage.waitForFunction(() => !document.querySelector("[data-warren=bar]"));
   const s = await apiSession(vaultUser);
   const c = (await s.ciphers()).find((x) => x.login?.username === "bar-user" && !x.deletedDate);
   s.done();
@@ -703,7 +703,7 @@ await step("inline generator on a sign-up: the save bar asks at once, and the e-
   // No <form>: a box that does not name an account (here the name) is no username choice.
   assert.equal(await bar.locator("datalist option").count(), 0);
   await bar.getByRole("button", { name: "Save", exact: true }).click();
-  await loginPage.waitForFunction(() => !document.querySelector("warren-bar"));
+  await loginPage.waitForFunction(() => !document.querySelector("[data-warren=bar]"));
   const s = await apiSession(vaultUser);
   const c = (await s.ciphers()).find((x) => x.login?.username === "gen-user@signup.test" && !x.deletedDate);
   assert.equal(c?.login.password, shown);
@@ -738,7 +738,7 @@ await step("inline menu: a login form with a sign-up's marks is a login; its gen
   const bar = await frameOf(loginPage, "bar.html");
   await bar.getByText("Save the generated password in Warren?").waitFor();
   await bar.getByRole("button", { name: "Close" }).click();
-  await loginPage.waitForFunction(() => !document.querySelector("warren-bar"));
+  await loginPage.waitForFunction(() => !document.querySelector("[data-warren=bar]"));
 });
 
 await step("save bar: a changed password is offered as an update and keeps history", async () => {
@@ -750,7 +750,7 @@ await step("save bar: a changed password is offered as an update and keeps histo
   const bar = await frameOf(loginPage, "bar.html");
   await bar.getByText("Update the saved password?").waitFor();
   await bar.getByRole("button", { name: "Update" }).click();
-  await loginPage.waitForFunction(() => !document.querySelector("warren-bar"));
+  await loginPage.waitForFunction(() => !document.querySelector("[data-warren=bar]"));
   const s = await apiSession(vaultUser);
   const c = (await s.ciphers()).find((x) => x.login?.username === "bar-user" && !x.deletedDate);
   s.done();
@@ -767,7 +767,7 @@ await step("save bar: a re-prompt item is never offered an update from inside a 
   await loginPage.keyboard.press("Escape");
   await loginPage.getByRole("button", { name: "Sign in" }).click();
   await loginPage.waitForTimeout(300);
-  assert.equal(await loginPage.evaluate(() => !!document.querySelector("warren-bar")), false, "bar offered an update");
+  assert.equal(await loginPage.evaluate(() => !!document.querySelector("[data-warren=bar]")), false, "bar offered an update");
   const s = await apiSession(vaultUser);
   const c = (await s.ciphers()).find((x) => x.name === "Guarded login");
   s.done();
@@ -789,7 +789,7 @@ await step("save bar: change-password form offers the new password, not the curr
   await loginPage.click("button");
   const bar = await frameOf(loginPage, "bar.html");
   await bar.getByRole("button", { name: "Update" }).click();
-  await loginPage.waitForFunction(() => !document.querySelector("warren-bar"));
+  await loginPage.waitForFunction(() => !document.querySelector("[data-warren=bar]"));
   const s = await apiSession(vaultUser);
   const c = (await s.ciphers()).find((x) => x.login?.username === "bar-user" && !x.deletedDate);
   s.done();
@@ -813,7 +813,7 @@ await step("inline generator on a change-password form: the new boxes get it, th
   const bar = await frameOf(loginPage, "bar.html");
   await bar.getByRole("button", { name: "Update" }).waitFor();
   await bar.getByRole("button", { name: "Close" }).click();
-  await loginPage.waitForFunction(() => !document.querySelector("warren-bar"));
+  await loginPage.waitForFunction(() => !document.querySelector("[data-warren=bar]"));
 });
 
 await step("lock does not wait behind a slow server call", async () => {

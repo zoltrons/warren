@@ -183,7 +183,7 @@ stored under the mixed-case hash. Its first SSO login after the update finds no 
 applies, and that login stores the floor under the new key. That one login sends no password hash, so nothing leaks.
 No migration was added for it.
 
-### F2: guardClicks restarts only on moves made by content.js (invariant 4), not reproduced, documented
+### F2: guardClicks restarts only on moves made by content.js (invariant 4), FIXED 2026-12-24
 
 The 300 ms wait restarts on any `message` event in the frame (`dom.ts:59-61`). The only sender is `place()` in
 `content.ts:51`, and only when it changes `top`/`left` itself. A page that moves the menu some other way, for
@@ -194,6 +194,10 @@ not for every move. This was **not reproduced in a browser**. The evidence is th
 the fill still goes only to the frame and site that opened the menu. Not changed in code: the frame cannot see its
 own position in the parent, and polling the host position from `content.js` costs more than the risk is worth.
 SECURITY.md invariant 4 now states the narrower claim.
+
+Fixed: `mountOverlay` (`src/autofill/inline-trigger.ts`) closes the menu or bar on any change the page makes to its host,
+and the frame shows only in the top layer, where no ancestor moves it. Proof: the scenario "a menu the page restyles or
+takes out of the top layer closes or stops showing" in `tools/smoke-fill.mjs`.
 
 ## Bypass attempts that failed (the claim held)
 

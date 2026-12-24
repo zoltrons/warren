@@ -58,11 +58,12 @@ function askSite(item: MenuItem, site: string): void {
     app.replaceChildren(...list);
     parent.postMessage({ menuHeight: height }, "*");
   });
+  const note = h("div", { class: "note", role: "alert" }, icon("error"), t("fillSavedFor", site));
   app.replaceChildren(
-    h("div", { class: "note", role: "alert" }, icon("error"), t("fillSavedFor", site)),
+    note,
     h("div", { class: "group" }, cancel, row(icon("fill"), t("fillAnyway"), item.sub, fire({ type: "inlineFill", id: item.id, nonce }))),
   );
-  parent.postMessage({ menuHeight: app.scrollHeight + 8 }, "*");
+  parent.postMessage({ menuHeight: note.offsetHeight + 2 * 44 + 8 }, "*");
   cancel.focus();
 }
 

@@ -305,7 +305,8 @@ scenario("a form reports every origin it can submit to, whole, buttons outside i
 });
 scenario("a sandboxed document with the site's address is refused", "", async () => {
   const page = await context.newPage();
-  await page.goto(`${base}/sandboxed`);
+  // Helium's built-in blocker aborts loads of its first seconds.
+  for (let i = 0; i < 20 && !page.url().endsWith("/sandboxed"); i++) await page.goto(`${base}/sandboxed`).catch(() => page.waitForTimeout(500));
   await page.evaluate(bundle);
   const refused = { filled: false, reason: "origin" };
   assert.deepEqual(await page.evaluate((o) => [location.origin, warren.frameOrigin(), warren.collect({ origin: o, mode: "FullPage" }), warren.execute({ origin: o, ops: [] })], base), [base, "null", refused, refused]);
@@ -492,16 +493,17 @@ scenario("inline actions require a visible frame and recover after visibility re
 const concurrency = Math.min(6, queue.length);
 // The content script itself, on a page of its own: its listeners would outlive the scenario in a worker's page. Loads
 // nothing: Helium's built-in blocker holds, then aborts, every load of its first seconds.
-async function contentPage(form) {
+async function contentPage(form, menu = { rows: 0 }, before = () => {}) {
   const page = await context.newPage();
   await page.setContent(`<form onsubmit="return false">${form}<button>Sign in</button></form>`);
-  await page.evaluate(() => {
+  await page.evaluate(before);
+  await page.evaluate((menu) => {
     window.sent = [];
     window.chrome = {
-      runtime: { sendMessage: async (m) => (window.sent.push(m), { ok: true, data: { rows: 0 } }), onMessage: { addListener() {} }, getURL: (p) => p },
+      runtime: { sendMessage: async (m) => (window.sent.push(m), { ok: true, data: menu }), onMessage: { addListener() {} }, getURL: (p) => `about:blank?${p}` },
       i18n: { getMessage: (k) => k },
     };
-  });
+  }, menu);
   await page.evaluate(bundle);
   await page.evaluate(contentBundle);
   return page;
@@ -529,6 +531,98 @@ scenario("a captcha is no second address line; an apartment is", "", async () =>
     assert.equal((await sentBy(page, "identitySubmitted"))[0].address2, want);
     await page.close();
   }
+});
+
+scenario("a card or address goes to the save bar once per press, however often a page submits", "", async () => {
+  const page = await contentPage(`<input name="firstname" value="Ada"><input name="address1" value="12 Main St"><input name="zipcode" value="12345">`);
+  await page.click("button");
+  await page.evaluate(async () => {
+    for (let i = 0; i < 3; i++) {
+      await new Promise((r) => setTimeout(r, 1100));
+      document.querySelector("[name=address1]").value = `${i} Guess St`;
+      document.querySelector("form").requestSubmit();
+    }
+  });
+  assert.equal((await sentBy(page, "identitySubmitted")).length, 1);
+  await page.click("button");
+  await page.waitForFunction(() => window.sent.filter((m) => m.type === "identitySubmitted").length === 2);
+  await page.close();
+});
+
+const menuCount = (page) => page.locator("[data-warren=menu]").count();
+const asked = (page, n) => page.waitForFunction((n) => window.sent.filter((m) => m.type === "inlineFocus").length >= n, n);
+scenario("a page's own custom element never holds the menu's frame", "", async () => {
+  const page = await contentPage(`<input id="u" name="username">`, { rows: 1, kind: "login" }, () => {
+    window.roots = [];
+    for (const name of ["warren-menu", "warren-bar"])
+      customElements.define(name, class extends HTMLElement { constructor() { super(); const i = this.attachInternals(); setTimeout(() => window.roots.push(i.shadowRoot)); } });
+  });
+  await page.click("#u");
+  await page.waitForSelector("[data-warren=menu]", { state: "attached" });
+  await page.waitForTimeout(50);
+  assert.deepEqual(await page.evaluate(() => [window.roots.length, document.querySelector("[data-warren=menu]").shadowRoot]), [0, null]);
+  await page.close();
+});
+scenario("a menu the page restyles or takes out of the top layer closes or stops showing", "", async () => {
+  const page = await contentPage(`<input id="u" name="username">`, { rows: 1, kind: "login" });
+  const open = async () => {
+    await page.click("#u");
+    await page.waitForSelector("[data-warren=menu]", { state: "attached" });
+    await page.waitForTimeout(150);
+    assert.equal(await menuCount(page), 1, "an untouched menu stays, scrolled too");
+  };
+  await page.evaluate(() => (document.body.style.height = "3000px"));
+  await open();
+  await page.evaluate(() => scrollBy(0, 2));
+  await page.waitForTimeout(150);
+  assert.equal(await menuCount(page), 1);
+  for (const [k, v] of [["clip-path", "inset(0 80% 0 0)"], ["mask-image", "linear-gradient(transparent, black)"], ["width", "40px"], ["left", "200px"]]) {
+    await page.evaluate(([k, v]) => document.querySelector("[data-warren=menu]").style.setProperty(k, v, "important"), [k, v]);
+    await page.waitForFunction(() => !document.querySelector("[data-warren=menu]"), null, { timeout: 2000 });
+    await open();
+  }
+  // A synchronous resize right after the change must not take it for our own.
+  await page.evaluate(() => { document.querySelector("[data-warren=menu]").style.setProperty("left", "9px", "important"); dispatchEvent(new Event("resize")); });
+  await page.waitForFunction(() => !document.querySelector("[data-warren=menu]"), null, { timeout: 2000 });
+  await open();
+  const height = () => page.evaluate(() => document.querySelector("[data-warren=menu]").getBoundingClientRect().height);
+  assert.ok((await height()) > 0);
+  await page.evaluate(() => document.querySelector("[data-warren=menu]").hidePopover());
+  assert.equal(await height(), 0);
+  await page.close();
+});
+scenario("cards are not offered from the keyboard on a field the page focused; logins are", "", async () => {
+  for (const [kind, want] of [["card", 0], ["login", 1]]) {
+    const page = await contentPage(`<input id="c">`, { rows: 1, kind });
+    await page.evaluate(() => document.getElementById("c").focus());
+    await page.keyboard.press("ArrowDown");
+    await asked(page, 1);
+    await page.waitForTimeout(100);
+    assert.equal(await menuCount(page), want, kind);
+    await page.close();
+  }
+  const page = await contentPage(`<input id="c">`, { rows: 1, kind: "card" });
+  await page.click("#c");
+  await page.waitForSelector("[data-warren=menu]", { state: "attached" });
+  await page.close();
+});
+scenario("a page emptying its field by command asks for no menu; the user's Backspace does", "", async () => {
+  const page = await contentPage(`<input id="u" name="username">`, { rows: 1, kind: "login" });
+  await page.evaluate(() => {
+    const u = document.getElementById("u");
+    window.trusted = [];
+    u.addEventListener("input", (e) => window.trusted.push(e.isTrusted));
+    u.focus();
+    document.execCommand("insertText", false, "x");
+    document.execCommand("delete");
+  });
+  await page.waitForTimeout(100);
+  assert.deepEqual(await page.evaluate(() => window.trusted), [true, true], "Chromium calls these input events trusted");
+  assert.equal((await sentBy(page, "inlineFocus")).length, 0);
+  await page.keyboard.press("y");
+  await page.keyboard.press("Backspace");
+  await asked(page, 1);
+  await page.close();
 });
 
 let cursor = 0;
