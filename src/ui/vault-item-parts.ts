@@ -334,7 +334,6 @@ export async function vaultAction(ctx: Ctx, req: Parameters<typeof send>[0], don
   return true;
 }
 
-/** Arm a destructive action on the first tap, run it on the second; disarms itself after a while. */
 /** Edits are not dropped on one click: the first says so and offers Discard; a second click within 4 s leaves. */
 export function leaveEditor(ctx: Ctx, exit: () => void) {
   if (JSON.stringify(st.draft) === st.draftAtOpen) return exit();
@@ -342,6 +341,7 @@ export function leaveEditor(ctx: Ctx, exit: () => void) {
   twoTap(ctx, exit, "discard");
 }
 
+/** Arm a destructive action on the first tap, run it on the second; disarms itself after a while. */
 export function twoTap(ctx: Ctx, run: () => void, key = "item") {
   if (!st.confirmDelete || st.armed !== key) {
     const at = Date.now();

@@ -2,6 +2,31 @@
 
 All notable changes to Warren. Versions match the `v*` release tags.
 
+## Unreleased
+
+### Security
+
+- A card fill writes only into the page, the frame you picked the card in and the frames of known payment providers.
+  Before, every https frame on the page could get the number and security code.
+- A login that matches a site only through the server's equivalent domains or a regular expression asks before it fills
+  and names the site it was saved for. An address saved without `http://` no longer matches a plain http page.
+- HTTP authentication fills only for the exact host and port a login was saved for, and only for the site's own requests.
+- Page-load fill and "Submit after filling" see every place a form can submit to, and stay away from another site's.
+  Hidden fields and sandboxed pages get nothing.
+- A page can no longer reshape or move the inline menu to catch a click, open it from script, or offer your cards on a
+  field you did not go to yourself.
+- The server's keys are checked against what this browser saw before: "Log in with device" needs one login with the
+  master password here first, an account upgraded to V2 cannot be taken back, and an organization keeps its first key (a
+  notice tells you when the server sends another one).
+- An item without a key of its own gets one at its next edit, so the server can no longer point it at another site.
+- A new PIN needs at least 6 characters. A shorter one you already have keeps working.
+- A site that imitates one of yours brings up a notification instead of the warning page, which told the site that your
+  vault holds the real one.
+- The editor of an item with master password re-prompt asks again after 5 minutes, and a login request you are comparing
+  is not replaced by a newer one.
+- A frozen page no longer holds up a lock, a logout or your other tabs, and syncing no longer puts off the auto-lock.
+- The CSV export says not to open the file in a spreadsheet, and an emergency takeover says it needs a server you trust.
+
 ## 0.1.8.2 — 2026-12-23
 
 ### Fixed
