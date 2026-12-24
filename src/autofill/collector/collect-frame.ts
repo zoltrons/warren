@@ -58,6 +58,11 @@ const flatParent = (el: Element): Element | null => {
 };
 
 const CLIPS = ["hidden", "clip"];
+const SCROLLS = ["auto", "scroll"];
+
+/** `lo`..`hi` once the user scrolled it into `from`..`to`; as it is when it is there already. */
+const scrolledTo = (lo: number, hi: number, from: number, to: number): [number, number] =>
+  lo >= from && hi <= to ? [lo, hi] : [from, Math.min(to, from + hi - lo)];
 
 /** `filter: opacity(0)` hides the element and all in it; checkVisibility() knows only `opacity`. */
 const filteredOut = (s: CSSStyleDeclaration) => s.filter.includes("opacity(0)");
@@ -97,7 +102,8 @@ function overflowBox(p: Element, s: CSSStyleDeclaration, rects?: Map<Element, DO
 
 /**
  * What of `r` is left after the ancestors that hide their overflow: a normal-size input in a zero-size
- * `overflow: hidden` box is a decoy too. Scrolling boxes are not clips (the user can scroll the field in).
+ * `overflow: hidden` box is a decoy too. In a scrolling box the field counts as scrolled into view: what is left is
+ * then judged by the boxes around that one.
  * Above a fixed box only the ancestor that holds it (holdsFixed) clips again; a clip-path or an opacity filter takes
  * everything inside with it, fixed or not. An element drawn over the field is not seen here (SECURITY.md Known gaps).
  * shortcut: an absolutely positioned field that escapes a clipping ancestor without being its containing block is
@@ -116,6 +122,8 @@ function visibleRect(el: Element, r: DOMRect, styles?: Map<Element, CSSStyleDecl
   for (let p = flatParent(el); p && p !== document.body && p !== document.documentElement; p = flatParent(p)) {
     const s = styleOf(p, styles);
     if (filteredOut(s)) return { width: 0, height: 0 };
+    if (SCROLLS.includes(s.overflowX)) [left, right] = scrolledTo(left, right, rectOf(p, rects).left, rectOf(p, rects).right);
+    if (SCROLLS.includes(s.overflowY)) [top, bottom] = scrolledTo(top, bottom, rectOf(p, rects).top, rectOf(p, rects).bottom);
     if (s.clipPath !== "none") within(clippedBox(s.clipPath, rectOf(p, rects)));
     if (fixed && !holdsFixed(s)) continue;
     fixed = false;

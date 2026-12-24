@@ -27,6 +27,10 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - A frozen page no longer holds up a lock, a logout or your other tabs, and syncing no longer puts off the auto-lock.
 - The CSV export says not to open the file in a spreadsheet, and an emergency takeover says it needs a server you trust.
 
+### Fixed
+
+- A long form in a scrolling pop-up gets all its fields filled, not only the ones in view.
+
 ## 0.1.8.2 — 2026-12-23
 
 ### Fixed

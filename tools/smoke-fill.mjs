@@ -37,6 +37,9 @@ const fixtures = {
   filteredOut: `<div style="filter:opacity(0)"><form onsubmit="return false">${LOGIN}</form></div>`,
   clippedBox: `<div style="clip-path:inset(0 0 100% 0)"><form onsubmit="return false">${LOGIN}</form></div>`,
   clippedRow: `<div style="clip-path:inset(0 0 60px 0);width:300px"><form onsubmit="return false"><input id="u" name="username" style="display:block;height:30px"><div style="height:60px"><input id="p" type="password" name="password"></div></form></div>`,
+  scrolledClip: `<div style="height:80px;overflow:auto;clip-path:inset(0 round 12px)"><form onsubmit="return false"><input id="u" name="username" style="display:block;margin-bottom:200px"><input id="p" type="password" name="password"></form></div>`,
+  scrolledWrap: `<div style="overflow:hidden;border-radius:12px"><div style="height:80px;overflow:auto"><form onsubmit="return false"><input id="u" name="username" style="display:block;margin-bottom:200px"><input id="p" type="password" name="password"></form></div></div>`,
+  scrolledOff: `<div style="clip-path:inset(0 0 100% 0)"><div style="height:80px;overflow:auto"><form onsubmit="return false">${LOGIN}</form></div></div>`,
   targets: `<form id="login" action="/in" onsubmit="return false">${LOGIN}<input name="action"><button formaction="https://sso.example.org/x">SSO</button></form>
     <button form="login" formaction="https://bank.example:0${"0".repeat(400)}@evil.example/">Sign in</button><button formaction="https://other.example/">Unrelated</button>`,
   decoy: `<input id="decoy" type="password" style="position:absolute;width:0;height:0;opacity:0;border:0">
@@ -298,6 +301,15 @@ scenario("an ancestor's clip-path hides only the field it cuts off", "clippedRow
   await fill(page);
   const v = await values(page);
   assert.deepEqual([v.u, v.p], ["user@example.com", ""]);
+});
+for (const key of ["scrolledClip", "scrolledWrap"])
+  scenario(`a field further down a scrolling box is still shown: ${key}`, key, async (page) => {
+    await fill(page);
+    const v = await values(page);
+    assert.deepEqual([v.u, v.p], ["user@example.com", "pa55word"]);
+  });
+scenario("a scrolling box that is itself clipped away hides its fields", "scrolledOff", async (page) => {
+  assert.equal((await fill(page)).filled, false);
 });
 scenario("a form reports every origin it can submit to, whole, buttons outside it included", "targets", async (page) => {
   const { forms } = await collect(page);
