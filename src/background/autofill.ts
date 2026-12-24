@@ -8,7 +8,7 @@ import { httpUrl } from "../shared/url.ts";
 import { UserError } from "./account.ts";
 import { msg } from "./errors.ts";
 import { coreCall } from "./core.ts";
-import { customFieldsOf, fillActiveField, type FillRequest, focusClickedField, fillInFrames, pageCall, parsePageLogin } from "./engine.ts";
+import { customFieldsOf, fillActiveField, type FillRequest, focusClickedField, fillInFrames, pageCall, pageDeadline, parsePageLogin } from "./engine.ts";
 import { lockEpoch, touchAutoLock } from "./lock.ts";
 import { applyOrgGenPolicy, getLocal, getSession, getSettings, updateSession } from "./store.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
@@ -129,10 +129,10 @@ async function fillFrames(tabId: number, req: FillRequest): Promise<FillResult> 
 
 /**
  * The fill focuses the fields it writes, which would open the inline menu on top of a fill the user just
- * asked for. `inlineClose` also keeps the menu quiet for a moment (content.ts).
+ * asked for. `inlineClose` also keeps the menu quiet for a moment (content.ts). A page frozen by the fill gets a second.
  */
 function closeInlineMenu(tabId: number, frameId?: number) {
-  return chrome.tabs.sendMessage(tabId, { type: "inlineClose" }, frameId === undefined ? {} : { frameId }).catch(() => undefined);
+  return pageDeadline(chrome.tabs.sendMessage(tabId, { type: "inlineClose" }, frameId === undefined ? {} : { frameId }), 1000).catch(() => undefined);
 }
 
 type FillTarget =

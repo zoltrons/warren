@@ -291,7 +291,8 @@ const msgTypeOf = (m: unknown): unknown => (m !== null && typeof m === "object" 
 const hasTarget = (m: unknown): boolean => m !== null && typeof m === "object" && "target" in m && m.target !== undefined;
 
 let queue: Promise<unknown> = Promise.resolve();
-const submits = new Map<number, { req: PageRequest; sender: chrome.runtime.MessageSender }>();
+/** The newest submit of each kind per tab: a page that reports in a loop holds one place in the queue, not all of it. */
+const submits = new Map<string, { req: PageRequest; sender: chrome.runtime.MessageSender }>();
 
 function parseTabRun(raw: unknown, sender: chrome.runtime.MessageSender, tabId: number, frame: boolean): { run: () => Promise<unknown>; read: boolean } | "coalesced" {
   if (frame) {
@@ -299,15 +300,16 @@ function parseTabRun(raw: unknown, sender: chrome.runtime.MessageSender, tabId: 
     return { run: () => handleFrame(req, tabId), read: req.type === "inlineList" || req.type === "inlineGenerator" || req.type === "barInfo" };
   }
   const req = parsePageRequest(raw);
-  if (req.type !== "loginSubmitted") return { run: () => handlePage(req, sender), read: req.type === "inlineFocus" || req.type === "inlineRemote" };
-  const queued = submits.has(tabId);
-  submits.set(tabId, { req, sender });
+  if (req.type !== "loginSubmitted" && req.type !== "cardSubmitted" && req.type !== "identitySubmitted") return { run: () => handlePage(req, sender), read: req.type === "inlineFocus" || req.type === "inlineRemote" };
+  const key = `${tabId} ${req.type}`;
+  const queued = submits.has(key);
+  submits.set(key, { req, sender });
   if (queued) return "coalesced";
   return {
     read: false,
     run: () => {
-      const latest = submits.get(tabId);
-      submits.delete(tabId);
+      const latest = submits.get(key);
+      submits.delete(key);
       return latest ? handlePage(latest.req, latest.sender) : Promise.resolve(null);
     },
   };

@@ -447,6 +447,52 @@ test("save bar: after a sign-up's redirect to another host of the same site the 
   }
 });
 
+test("save bar: a login sent from another site's frame never replaces the prompt that waits in the tab", async () => {
+  const c = chrome as unknown as { runtime: { getURL?: (p: string) => string } };
+  const realFetch = globalThis.fetch;
+  c.runtime.getURL = (p) => `chrome-extension://framed/${p}`;
+  globalThis.fetch = (async () => new Response(JSON.stringify(["test"]))) as unknown as typeof fetch;
+  const waiting = { kind: "add", url: "https://bank.test/login", username: "u", password: "typed", token: "t", expiresAt: Date.now() + 60_000 };
+  const submit = parsePageRequest({ type: "loginSubmitted", username: "x", password: "y" });
+  const from = (url: string, frameId = 3) => ({ tab: { id: 1, url: "https://bank.test/" }, frameId, url }) as chrome.runtime.MessageSender;
+  session.session = {}; // locked: a submit is kept as it is
+  try {
+    session["save:1"] = { ...waiting };
+    await handlePage(submit, from("https://evil.test/frame"));
+    assert.deepEqual(session["save:1"], waiting);
+    // Control: a frame of the tab's own site, and an expired prompt, give way.
+    await handlePage(submit, from("https://sso.bank.test/frame"));
+    assert.equal((session["save:1"] as { password: string }).password, "y");
+    session["save:1"] = { ...waiting, expiresAt: Date.now() - 1 };
+    await handlePage(submit, from("https://evil.test/frame"));
+    assert.equal((session["save:1"] as { password: string }).password, "y");
+  } finally {
+    globalThis.fetch = realFetch;
+    delete c.runtime.getURL;
+    delete session["save:1"];
+  }
+});
+
+test("a page that never answers holds up neither a lock nor the save bar", async () => {
+  const c = chrome as unknown as { tabs: { query: () => Promise<unknown[]>; sendMessage: unknown } };
+  const real = { ...c.tabs };
+  c.tabs.query = async () => [{ id: 1, url: "https://frozen.test/" }];
+  c.tabs.sendMessage = (_tab: number, m: { type: string }) => (tabMessages.push(m.type), new Promise(() => undefined));
+  const inTime = (p: Promise<unknown>) => Promise.race([p.then(() => "done"), new Promise((r) => setTimeout(r, 200, "stuck"))]);
+  tabMessages.length = 0;
+  try {
+    assert.equal(await inTime(lockNow()), "done");
+    assert.deepEqual(tabMessages, ["inlineClose", "barHide"]);
+    session["save:1"] = { kind: "add", url: "https://evil.test/", username: "u", password: "p", token: "", expiresAt: Date.now() + 60_000 };
+    assert.equal(await inTime(showBar(1)), "done");
+    const { token } = session["save:1"] as { token: string };
+    assert.equal(await inTime(handleFrame(parseFrameRequest({ type: "barAction", token, action: "close" }), 1)), "done");
+    assert.deepEqual(tabMessages.slice(2), ["barShow", "barHide"]);
+  } finally {
+    Object.assign(c.tabs, real);
+  }
+});
+
 test("Use a private username: a sign-up's username field gets one from the generator; an e-mail box no plain word", async () => {
   delete session["save:1"];
   session.session = { unlocked: true };

@@ -11,19 +11,15 @@ export const AUTOLOCK_ALARM = "autolock";
 /**
  * The inline menu and the save bar are extension frames inside web pages, showing decrypted item names
  * and usernames. Locking must tear them down, or a page could keep them on screen after the lock.
+ * Sent, not awaited: a page that never yields never answers, and a logout still has the account to wipe.
  */
 async function closeInPageUi(): Promise<void> {
   const tabs = await chrome.tabs.query({}).catch(() => []);
-  await Promise.allSettled(
-    tabs.flatMap((t) =>
-      t.id === undefined || !httpUrl(t)
-        ? []
-        : [
-            chrome.tabs.sendMessage(t.id, { type: "inlineClose" }).catch(() => undefined),
-            chrome.tabs.sendMessage(t.id, { type: "barHide" }).catch(() => undefined),
-          ],
-    ),
-  );
+  for (const t of tabs) {
+    if (t.id === undefined || !httpUrl(t)) continue;
+    void chrome.tabs.sendMessage(t.id, { type: "inlineClose" }).catch(() => undefined);
+    void chrome.tabs.sendMessage(t.id, { type: "barHide" }).catch(() => undefined);
+  }
 }
 
 /**

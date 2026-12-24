@@ -2,7 +2,7 @@
 import { type BarInfo, type FrameRequest, parsePageRequest, type VaultItem } from "../shared/messages.ts";
 import { coreCall } from "./core.ts";
 import { UserError, msg } from "./errors.ts";
-import { pageCall, pageDeadline, parsePageLogin } from "./engine.ts";
+import { pageCall, parsePageLogin } from "./engine.ts";
 import { lockEpoch } from "./lock.ts";
 import { publicSuffixes } from "./passkey.ts";
 import { getLocal, getSettings, getTabState, setTabState } from "./store.ts";
@@ -65,6 +65,8 @@ export interface Submitted {
   usernames?: string[];
   /** With `beforeSubmit`: the form has an account box (PageLogin.accountBox), so no username yet means a new account. */
   accountBox?: boolean;
+  /** Submitted in a frame: the page it sits in. */
+  framedBy?: string;
 }
 
 const SAVE_TTL_MS = 5 * 60_000;
@@ -95,9 +97,13 @@ async function pendingSave(tabId: number): Promise<PendingSave | undefined> {
   return p;
 }
 
+/** Never awaited: a page that does not yield never answers, and this runs in the queue every tab shares. */
+const tellBar = (tabId: number, message: { type: "barHide" } | { type: "barShow"; token: string }) =>
+  void chrome.tabs.sendMessage(tabId, message, { frameId: 0 }).catch(() => undefined);
+
 async function dropSave(tabId: number): Promise<void> {
   await setTabState("save", tabId, undefined);
-  await chrome.tabs.sendMessage(tabId, { type: "barHide" }, { frameId: 0 }).catch(() => undefined);
+  tellBar(tabId, { type: "barHide" });
 }
 
 async function findUnnamedMatch(matches: VaultItem[], password: string): Promise<VaultItem | undefined> {
@@ -214,7 +220,9 @@ async function resolveSubmittedInputs(tabId: number, origin: string, username: s
   return { username: name, generated, usernames };
 }
 
-async function queueLockedSave(tabId: number, epoch: number, data: { url: string; username: string; password: string; usernames: string[] }): Promise<void> {
+async function queueLockedSave(tabId: number, epoch: number, data: { url: string; username: string; password: string; usernames: string[]; generated: boolean }): Promise<void> {
+  // Logged out: there is nothing to unlock. A generated password, or a lock that overtook this call, keeps nothing.
+  if (epoch !== lockEpoch() || data.generated || !(await getLocal("account"))) return;
   // Kept until it expires or the next lock, like any pending save: the bar asks for an unlock, then decides.
   await setTabState("save", tabId, {
     kind: "locked", url: data.url, username: data.username, password: data.password, token: "",
@@ -228,10 +236,7 @@ async function applyPendingOutcome(tabId: number, epoch: number, outcome: AddSav
   if (outcome === "ignore" || epoch !== lockEpoch()) return;
   await setTabState("save", tabId, outcome);
   // A bar still up from an earlier prompt would now act on this one and fail (its token is gone): it goes.
-  if (outcome.kind === "update" && outcome.untilSubmit) {
-    await chrome.tabs.sendMessage(tabId, { type: "barHide" }, { frameId: 0 }).catch(() => undefined);
-    return;
-  }
+  if (outcome.kind === "update" && outcome.untilSubmit) return tellBar(tabId, { type: "barHide" });
   await showBar(tabId, epoch);
 }
 
@@ -254,22 +259,24 @@ export async function awaitChangeSubmit(tabId: number, url: string, item: VaultI
   await applyPendingOutcome(tabId, lockEpoch(), update);
 }
 
+/** A frame of another site never replaces or drops the login prompt that waits: showBar could not even show its own here. */
+async function keepsWaiting(tabId: number, url: string, framedBy: string | undefined): Promise<boolean> {
+  const p = framedBy ? await pendingSave(tabId) : undefined;
+  if (!framedBy || !p || p.kind === "card" || p.kind === "identity" || new URL(p.url).origin === new URL(url).origin) return false;
+  return !(await sameSite(new URL(framedBy), new URL(url)));
+}
+
 export async function loginSubmitted(tabId: number, url: string, username: string, password: string, opts: Submitted = {}): Promise<void> {
   const epoch = lockEpoch();
   const settings = await getSettings();
-  if (!settings.savePrompt) return;
+  if (!settings.savePrompt || (await keepsWaiting(tabId, url, opts.framedBy))) return;
   const origin = new URL(url).origin;
   // The first page of a two-step sign-in (Google, Microsoft, Okta): only an account name. Its password page,
   // on the same origin, names none: the account comes from here.
-  if (!password) {
-    if (username) await setTabState("ident", tabId, { origin, username, at: Date.now() });
-    return;
-  }
+  if (!password) return username ? setTabState("ident", tabId, { origin, username, at: Date.now() }) : undefined;
   const input = await resolveSubmittedInputs(tabId, origin, username, password, opts);
   if (!(await isUnlocked())) {
-    // Logged out: there is nothing to unlock. A replay, generated password, or lock that overtook this call keeps nothing.
-    if (epoch !== lockEpoch() || opts.resumed || input.generated || !(await getLocal("account"))) return;
-    return queueLockedSave(tabId, epoch, { url, password, ...input });
+    return opts.resumed ? undefined : queueLockedSave(tabId, epoch, { url, password, ...input });
   }
   if ((await readPrivate()).neverSave.includes(pageHost(url) ?? "")) return;
   const outcome = await resolveSubmittedSave(
@@ -322,7 +329,10 @@ async function onSameSite(tabId: number, url: string): Promise<boolean> {
   } catch {
     return false; // no such tab, or a page we cannot read (chrome://, the web store)
   }
-  const then = new URL(url);
+  return sameSite(now, new URL(url));
+}
+
+async function sameSite(now: URL, then: URL): Promise<boolean> {
   if (now.origin === then.origin) return true;
   if (now.protocol !== then.protocol || now.port !== then.port) return false;
   const psl = await publicSuffixes().catch(() => undefined);
@@ -346,7 +356,7 @@ export async function showBar(tabId: number, epoch = lockEpoch()): Promise<void>
   // Written back only if no lock cleared it meanwhile (checked in the tick the write goes out).
   if (epoch !== lockEpoch()) return;
   await setTabState("save", tabId, { ...p, token });
-  await pageDeadline(chrome.tabs.sendMessage(tabId, { type: "barShow", token }, { frameId: 0 })).catch(() => undefined);
+  tellBar(tabId, { type: "barShow", token });
 }
 
 function barInfoOf(p: PendingSave): BarInfo {

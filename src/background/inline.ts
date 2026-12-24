@@ -159,7 +159,7 @@ function handleTabPage(req: Exclude<PageRequest, { type: "pageLoad" }>, url: str
     case "cardSubmitted": return cardSubmitted(tabId, topHref, req, showBar).then(() => null);
     case "identitySubmitted": return identitySubmitted(tabId, topHref, req, showBar).then(() => null);
     case "ssoClicked": return recordSsoClick(topHref, req.provider);
-    case "loginSubmitted": return loginSubmitted(tabId, url, req.username, req.password, { usernames: req.usernames ?? [] }).then(() => null);
+    case "loginSubmitted": return loginSubmitted(tabId, url, req.username, req.password, { usernames: req.usernames ?? [], ...(frameId === 0 ? {} : { framedBy: topHref }) }).then(() => null);
   }
 }
 
@@ -173,8 +173,9 @@ export async function handlePage(req: PageRequest, sender: chrome.runtime.Messag
   return handleTabPage(req, url, httpUrl(sender.tab), tabId, frameId);
 }
 
+/** Awaited so a menu is closed before a fill focuses its fields, but not for long: a frozen page never answers. */
 const sendToFrame = (tabId: number, payload: Record<string, unknown>, to: number) =>
-  chrome.tabs.sendMessage(tabId, payload, { frameId: to }).catch(() => undefined);
+  pageDeadline(chrome.tabs.sendMessage(tabId, payload, { frameId: to }), 1000).catch(() => undefined);
 
 const validRemoteShow = (req: Extract<PageRequest, { type: "inlineRemote" }>): req is Extract<PageRequest, { type: "inlineRemote" }> & { rect: NonNullable<typeof req.rect>; token: string; height: number } =>
   Boolean(req.rect && req.token && req.height && req.height > 0 && req.height <= 400);
