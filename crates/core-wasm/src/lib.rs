@@ -290,6 +290,12 @@ pub(crate) fn clear_regex_cache() {
 #[wasm_bindgen(js_name = regexTest)]
 pub fn regex_test(pattern: &str, text: &str) -> bool {
     const CAP: usize = 64;
+    // Linear time still multiplies the program by the text, and another member's shared item brings the pattern.
+    const MAX_PATTERN: usize = 1024;
+    const MAX_TEXT: usize = 8192;
+    if pattern.len() > MAX_PATTERN || text.len() > MAX_TEXT {
+        return false;
+    }
     REGEX_CACHE.with_borrow_mut(|cache| {
         if let Some(pos) = cache.iter().position(|(p, _)| p == pattern) {
             let entry = cache.remove(pos);
@@ -299,7 +305,7 @@ pub fn regex_test(pattern: &str, text: &str) -> bool {
         }
         let compiled = regex_lite::RegexBuilder::new(pattern)
             .case_insensitive(true)
-            .size_limit(1 << 20)
+            .size_limit(1 << 16)
             .build()
             .ok();
         let matched = compiled.as_ref().is_some_and(|r| r.is_match(text));
@@ -336,5 +342,9 @@ mod tests {
         // Exponential for a backtracking engine; regex-lite answers at once.
         let url = format!("https://example.com/{}!", "a".repeat(5000));
         assert!(!regex_test("^https://example.com/(a+)+$", &url));
+        // Too long a pattern or text, or too large a program, matches nothing.
+        assert!(!regex_test(&"a?".repeat(600), "a"));
+        assert!(!regex_test("a", &"a".repeat(8193)));
+        assert!(!regex_test("(a{100}){100}", &"a".repeat(8000)));
     }
 }

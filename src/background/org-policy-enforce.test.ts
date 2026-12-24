@@ -24,7 +24,7 @@ const area = (data: Record<string, unknown>) => ({
   offscreen: { hasDocument: async () => false },
 };
 
-const { touchAutoLock } = await import("./lock.ts");
+const { lockEpoch, tightenAutoLock, touchAutoLock } = await import("./lock.ts");
 const { effectiveTimeoutAction } = await import("./store.ts");
 
 test("touchAutoLock clamps autoLockMinutes (including -1 restart) to org maxTimeoutMinutes and effectiveTimeoutAction honors org logout", async () => {
@@ -41,4 +41,21 @@ test("touchAutoLock clamps autoLockMinutes (including -1 restart) to org maxTime
   await touchAutoLock();
   assert.equal(lastAlarm?.delayInMinutes, 0.5);
   assert.equal(await effectiveTimeoutAction(), "lock");
+});
+
+test("a sync under a policy never moves the lock further away, only closer", async () => {
+  local.settings = { autoLockMinutes: 60, timeoutAction: "lock" };
+  local.orgPolicy = { maxTimeoutMinutes: 10, timeoutAction: "lock" };
+  const until = () => (session.session as { unlockedUntil?: number }).unlockedUntil;
+  const soon = Date.now() + 60_000;
+  session.session = { unlocked: true, unlockedUntil: soon };
+  await tightenAutoLock(lockEpoch());
+  assert.equal(until(), soon, "someone else's edit is no activity");
+  session.session = { unlocked: true, unlockedUntil: Date.now() + 60 * 60_000 };
+  await tightenAutoLock(lockEpoch());
+  assert.ok((until() ?? Infinity) <= Date.now() + 10 * 60_000);
+  local.orgPolicy = {};
+  session.session = { unlocked: true };
+  await tightenAutoLock(lockEpoch());
+  assert.equal(until(), undefined);
 });

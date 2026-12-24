@@ -62,6 +62,11 @@ test("safe-regex rejects unsupported or malformed syntax and finishes ReDoS patt
   assert.equal(compileSafeRegex("a{999}"), null);
   assert.equal(compileSafeRegex("(a{20}){20}"), null);
 
+  // Nested repeats of nothing add no state, and must not add work either.
+  const began = performance.now();
+  assert.equal(compileSafeRegex(`${"(".repeat(12)}x{0}${"){32}".repeat(12)}a`)?.test("a"), true);
+  assert.ok(performance.now() - began < 500);
+
   const hostile = compileSafeRegex("(a+)+$");
   assert.ok(hostile);
   const start = performance.now();

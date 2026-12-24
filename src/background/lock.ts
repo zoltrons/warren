@@ -4,7 +4,7 @@ import { httpUrl } from "../shared/url.ts";
 import { coreShutdown } from "./core.ts";
 import { UserError, msg } from "./errors.ts";
 import { revokeReprompts } from "./reprompt.ts";
-import { clearPendingSaves, getLocal, getSettings, updateSession } from "./store.ts";
+import { clearPendingSaves, getLocal, getSession, getSettings, updateSession } from "./store.ts";
 
 export const AUTOLOCK_ALARM = "autolock";
 
@@ -86,7 +86,19 @@ export async function touchAutoLock(e = epoch): Promise<void> {
     await Promise.all([chrome.alarms.clear(AUTOLOCK_ALARM), updateSession({ unlockedUntil: undefined })]);
     return;
   }
+  await lockIn(effective);
+}
+
+/** Both sent in the caller's tick, so a lock after its epoch check clears them again. */
+function lockIn(effective: number): Promise<unknown> {
   const minutes = Math.max(effective, 0.5);
-  // Both sent in this tick, so a lock after the check above clears them again.
-  await Promise.all([updateSession({ unlockedUntil: Date.now() + minutes * 60_000 }), chrome.alarms.create(AUTOLOCK_ALARM, { delayInMinutes: minutes })]);
+  return Promise.all([updateSession({ unlockedUntil: Date.now() + minutes * 60_000 }), chrome.alarms.create(AUTOLOCK_ALARM, { delayInMinutes: minutes })]);
+}
+
+/** After a sync: a policy it made stricter brings the lock closer. Never further: someone else's edit is no activity here. */
+export async function tightenAutoLock(e: number): Promise<void> {
+  const [policy, { unlockedUntil }] = await Promise.all([getLocal("orgPolicy"), getSession()]);
+  const cap = policy?.maxTimeoutMinutes;
+  if (cap === undefined || e !== epoch) return;
+  if (unlockedUntil === undefined || unlockedUntil > Date.now() + Math.max(cap, 0.5) * 60_000) await lockIn(cap);
 }

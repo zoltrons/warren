@@ -222,12 +222,25 @@ function compileNode(node: Node, states: State[], next: number): number {
   }
 }
 
+function pushesNothing(node: Node): boolean {
+  switch (node.kind) {
+    case "empty": return true;
+    case "seq": return node.items.every(pushesNothing);
+    case "rep": return node.max === 0 || pushesNothing(node.inner);
+    case "alt": return node.branches.length === 1 && node.branches.every(pushesNothing);
+    case "pred":
+    case "assert": return false;
+  }
+}
+
 function compileRepeat(
   node: Extract<Node, { kind: "rep" }>,
   states: State[],
   next: number,
   push: (st: State) => number,
 ): number {
+  // A repeat of nothing is nothing. MAX_STATES cannot stop nested ones: they add no state, yet each multiplies the work.
+  if (pushesNothing(node)) return next;
   let cur = next;
   if (node.max === null) {
     const loop = push({ kind: "split", a: -1, b: next });

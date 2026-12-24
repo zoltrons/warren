@@ -36,3 +36,9 @@ test("text rules: English phrasings, and text that states no password rule", () 
     {},
   );
 });
+
+test("a page's long run of white space costs no time, and rules next to it are still read", () => {
+  const started = performance.now();
+  assert.deepEqual(textRules([`5${" ".repeat(300_000)}`, "8 - 20 karakter"]), { minLength: 8, maxLength: 20 });
+  assert.ok(performance.now() - started < 500);
+});

@@ -353,8 +353,11 @@ export async function matchUri(url: string, defaultMatch: number): Promise<Vault
   const candidates = new Set<Json>([...(idx.byBase.get(pageBase) ?? []), ...idx.always]);
   if (equiv) for (const eq of equiv) for (const c of idx.byBase.get(eq) ?? []) candidates.add(c);
   const out: VaultItem[] = [];
+  // Shared items can bring any number of patterns: past half a second the rest match nothing on this page.
+  const until = performance.now() + 500;
+  const regexTest = (pattern: string, text: string) => performance.now() < until && core.regexTest(pattern, text);
   for (const c of candidates) {
-    const hit = loginMatch(c, page, p, defaultMatch, { regexTest: core.regexTest, pageBase, equiv });
+    const hit = loginMatch(c, page, p, defaultMatch, { regexTest, pageBase, equiv });
     if (hit) out.push(hit);
   }
   return out.toSorted(byName);

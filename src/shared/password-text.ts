@@ -74,13 +74,16 @@ const PATTERNS: readonly (readonly [RegExp, Handler])[] = [
   [new RegExp(String.raw`${START}${CLASS}\S*\s+(?:içermeli|bulunmali|olmali|zorunlu|gerekli)`, "g"), (m, out) => setCount(out, m[1], 1)],
 ];
 
+const MAX_TEXT = 8000;
+
 /** Lower-cased, Turkish dotted/dotless i folded to "i", so one spelling covers "SAYI", "sayı" and "İçermeli". */
 const fold = (s: string) => s.toLowerCase().replaceAll("\u0307", "").replaceAll("ı", "i");
 
 /** What the page's own words ask of a password; empty when it says nothing recognisable. */
 export function textRules(texts: readonly string[]): TextRules {
   const out: TextRules = {};
-  let text = fold(texts.join(" \n "));
+  // One space for any run of them, and a cap: some patterns take quadratic time over a long run of white space.
+  let text = fold(texts.join(" ").replace(/\s+/g, " ").slice(0, MAX_TEXT));
   for (const [re, handle] of PATTERNS) {
     // The callback gets the match, its groups, then the offset and the whole string.
     text = text.replace(re, (...args: unknown[]) => {

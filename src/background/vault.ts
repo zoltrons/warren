@@ -30,7 +30,7 @@ import { asObject, asString, ci } from "../shared/validate.ts";
 import { auth, endIfKdfChanged, outboxOwnerOf, relocateRefreshToken, requireServer, UserError } from "./account.ts";
 import { msg } from "./errors.ts";
 import { coreAlive, coreCall, coreGeneration } from "./core.ts";
-import { assertEpoch, lockEpoch, ownerEpoch, touchAutoLock } from "./lock.ts";
+import { assertEpoch, lockEpoch, ownerEpoch, tightenAutoLock } from "./lock.ts";
 import { readPrivate, updatePrivate } from "./private.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
 import { getLocal, getSession, setLocal, vaultCache, type VaultCache } from "./store.ts";
@@ -130,7 +130,7 @@ export async function sync(force: boolean): Promise<boolean> {
   const keep = <T>(m: Record<string, T>) => Object.fromEntries(Object.entries(m).filter(([id]) => ids.has(id)));
   // Any policy re-applies on each full sync: a failed worker load stores it without ever reaching this line.
   const policy = Boolean(cache?.orgPolicy || next.orgPolicy);
-  if (await isUnlocked()) await Promise.all([updatePrivate((d) => ((d.lastUsed = keep(d.lastUsed)), (d.opened = keep(d.opened)))), ...(policy ? [touchAutoLock(epoch), relocateRefreshToken()] : [])]).catch(() => undefined);
+  if (await isUnlocked()) await Promise.all([updatePrivate((d) => ((d.lastUsed = keep(d.lastUsed)), (d.opened = keep(d.opened)))), ...(policy ? [tightenAutoLock(epoch), relocateRefreshToken()] : [])]).catch(() => undefined);
   return true;
 }
 
