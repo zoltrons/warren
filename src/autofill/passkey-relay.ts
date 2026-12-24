@@ -83,6 +83,7 @@ function startRelayCall(id: string, rawId: unknown, payload: Record<string, unkn
     clearTimeout(retryTimer);
     document.removeEventListener("visibilitychange", onVisible);
     calls.delete(id);
+    if (payload.kind === "get" && !conditionalGet && payload.immediate !== true) lastModal = Date.now();
   };
   const reply = (result: unknown) => {
     if (done) return;
@@ -134,7 +135,7 @@ function startRelayCall(id: string, rawId: unknown, payload: Record<string, unkn
   connect();
 }
 
-/** When this document last asked for our window without a gesture being needed. */
+/** When this document's last sign-in in our window ended. While one is open the worker refuses the next, not the browser: that would open a second prompt. */
 let lastModal = 0;
 /**
  * A sign-in that would open (and focus) our window over what the user is doing: in a page out of focus, or again within
@@ -169,7 +170,6 @@ function handleRequest(d: Record<string, unknown>): void {
     ...(inFrame ? { ancestors: [...location.ancestorOrigins] } : {}),
   };
   startRelayCall(id, d.id, payload, d.kind === "get" && d.conditional === true);
-  if (d.kind === "get" && d.conditional !== true && d.immediate !== true) lastModal = Date.now();
 }
 
 function init(): void {

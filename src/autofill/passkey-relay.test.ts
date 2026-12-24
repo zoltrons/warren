@@ -20,12 +20,12 @@ await import("./passkey-relay.ts");
 
 let n = 0;
 /** Whether the call reached the worker; otherwise the browser got it at once. Aborted after, as a nagging page does. */
-const asks = (kind: string, over: object = {}) => {
+const asks = (kind: string, over: object = {}, abort = true) => {
   const id = `c${n++}`;
   const before = sent.length;
   receive({ source: globalThis, data: { warren: "req", id, kind, options: {}, ...over } });
   assert.equal(sent.length > before, !answered.includes(id));
-  receive({ source: globalThis, data: { warren: "abort", id } });
+  if (abort) receive({ source: globalThis, data: { warren: "abort", id } });
   return sent.length > before;
 };
 
@@ -45,5 +45,8 @@ test("a sign-in opens our window only for a page in focus, and not again at once
   page.active = false;
   mock.timers.tick(10_000);
   assert.equal(asks("get"), true);
+  mock.timers.tick(10_000);
+  assert.equal(asks("get", {}, false), true);
+  assert.equal(asks("get", {}, false), true, "the worker answers a second one while the first is open");
   assert.equal(asks("create"), false, "a new passkey always takes a gesture");
 });
