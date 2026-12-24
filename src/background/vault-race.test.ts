@@ -242,6 +242,48 @@ test("collections_v2 revocation drops the cipher from disk and the worker even i
   }
 });
 
+test("a stored vault reaches the worker with nothing read in between: the popup asks for the list on the store", async () => {
+  const { local: disk } = chrome.storage as unknown as { local: ReturnType<typeof area> };
+  const real = { ...disk };
+  const order: string[] = [];
+  disk.get = (key) => (order.push("read"), real.get(key));
+  disk.set = async (values) => (await real.set(values), "vault" in values ? void order.push("stored") : undefined);
+  const stopped = { push: (op: string) => (op === "loadVault" ? order.push("sent") : 0) };
+  const push = ops.push.bind(ops);
+  ops.push = (op: string) => (stopped.push(op), push(op));
+  local.vault = cache(5);
+  try {
+    const syncing = sync(true);
+    await answer("/api/accounts/revision-date", 6);
+    await answer("/api/sync", syncBody([{ id: "a", type: 1, key: "2.a" }]));
+    await syncing;
+    assert.equal(order[order.indexOf("stored") + 1], "sent", order.join(" "));
+  } finally {
+    Object.assign(disk, real);
+    ops.push = push;
+  }
+});
+
+test("a save the server took is no failure when remembering its key fails: a retry would save it twice", async () => {
+  const { rememberKey } = await import("./account-pins.ts");
+  const { local: disk } = chrome.storage as unknown as { local: ReturnType<typeof area> };
+  const real = disk.set;
+  local.vault = cache(5);
+  local.accountPins = { [await rememberKey("keys|https://vault.test", "a@b.test")]: { key: "pk", version: 0 } };
+  let refused = 0;
+  disk.set = async (values) => { if ("accountPins" in values) { refused++; throw new Error("disk full"); } return real(values); };
+  try {
+    const saving = putCipher({ type: 1, name: "n", key: "2.fresh" });
+    await answer("/api/ciphers", { id: "new", type: 1, key: "2.fresh" });
+    assert.equal((await saving).id, "new");
+    assert.equal(refused, 1);
+    assert.deepEqual((local.vault as { ciphers: { id: string }[] }).ciphers.map((c) => c.id), ["new"]);
+  } finally {
+    disk.set = real;
+    delete local.accountPins;
+  }
+});
+
 test("a sync a lock overtook while the server answered writes no cache", async () => {
   local.vault = cache(5);
   session.session = { ...(session.session as object), unlocked: true };

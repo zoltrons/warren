@@ -285,9 +285,9 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
     unless it has attachments: their keys would have to be wrapped again. Until then its fields stay unbound (Known gaps).
     An edit is refused when the item's owner changed since the editor opened it (`assertWritableOrg`,
     `src/offscreen/vault.ts`), so a personal item is never encrypted for an organization a sync put it in. An item's type
-    is not encrypted either: a synced item whose type changed, or that carries the wrapped key of an item of another
-    type, is not taken (`keepTypes`, `src/background/item-types.ts`), so a login cannot come back as a card, which is
-    offered on every site. An edited Send keeps its key: the server's copy under another one is refused
+    is not encrypted either: the type each wrapped key was first seen with is kept per account, also over a logout, and
+    an item that carries the key with another type is not taken (`dropRetyped`, `src/background/item-types.ts`), so a
+    login with a key of its own cannot come back as a card, which is offered on every site. An edited Send keeps its key: the server's copy under another one is refused
     (`refreshSend`, `src/offscreen/io.ts`).
     A URI's match type is not encrypted in the protocol, and the checksum covers only the URI, so a server can turn
     `https://bank.test` into an unanchored regular expression that matches any page containing that text. A login

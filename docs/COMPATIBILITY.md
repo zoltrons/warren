@@ -242,8 +242,8 @@ the e2e `vectors` group (registration, login, list, edit) on every server that c
   `v2-*-blob` test vectors (`tests/vectors.rs`) and the SDK's recorded envelopes (`blob.rs` tests). Warren writes them
   by the SDK's rule too (`cipher.rs` `encrypt`): a personal item with its own key, on an account whose verified security
   version is 2 or higher, goes out as `data` (the blob) with `name: null` and no typed fields; Vaultwarden then stores
-  only the blob. Organization items, folder names and older keyless items stay field-encrypted (the SDK would give a
-  keyless item a key first). Cipher keys are wrapped and unwrapped through the SDK's key store, so under a V2 user key
+  only the blob. Organization items and folder names stay field-encrypted, and so does a keyless item with
+  attachments; any other keyless item gets a key at its next edit, as in the SDK. Cipher keys are wrapped and unwrapped through the SDK's key store, so under a V2 user key
   they carry the content format its clients expect (`7.` with `legacy-key`). e2e `vectors` edits each V2 vector's
   items in the popup and checks that the server still holds blobs. (Cipher key encryption, a `key` on new, cloned and imported items,
   is covered by the e2e suite.)

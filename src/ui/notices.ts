@@ -1,5 +1,6 @@
 // The bell's screen: in-app notices from the service worker (background/notices.ts) and other devices' login
 // requests. A notice carries item ids only; names come from the list this popup already holds.
+import { type Card, nextCard } from "./request-card.ts";
 import type { LoginRequest, Notice, VaultItem } from "../shared/messages.ts";
 import { ago, type Child, h, plural, send, setUiPref, t, uiPref } from "./dom.ts";
 import { openEmergency } from "./emergency.ts";
@@ -51,11 +52,11 @@ export function openNotices(ctx: Ctx): void {
 
 const itemName = (id: string): string | undefined => st.list?.items.find((i: VaultItem) => i.id === id)?.name;
 
-/** Title, subtitle, icon and what a click does, per kind. */
 const withName = (id: string, key: string) => [itemName(id), t(key)].filter(Boolean).join(" · ");
 /** Only an item still in the list opens. */
 const toItem = (ctx: Ctx, id: string) => (itemName(id) ? { go: () => open(ctx, { kind: "item", id }) } : {});
 
+/** Title, subtitle, icon and what a click does, per kind. */
 function describe(ctx: Ctx, n: Notice): { ic: IconName; title: string; sub: string; go?: () => void } {
   switch (n.kind) {
     case "passkeyUpgraded": return { ic: "fingerprint", title: t("noticePasskey", itemName(n.itemId) ?? n.rpId), sub: n.rpId, ...toItem(ctx, n.itemId) };
@@ -212,10 +213,7 @@ function noticeBanner(ctx: Ctx, n: Notice): HTMLElement {
 let requestList: LoginRequest[] | undefined;
 let requestsFor = 0;
 let answering = false;
-/** The request on the card. It stays there whatever the server lists before it: the user is comparing its phrase. */
-let onCard: string | undefined;
-/** Another request took the card's place without the user answering the one they were reading: only Review is offered. */
-let replaced = false;
+let card: Card = { replaced: false };
 /** Requests whose banner was closed: they wait under the bell, unanswered. */
 const closed = new Set<string>();
 
@@ -235,23 +233,13 @@ async function approve(ctx: Ctx, r: LoginRequest): Promise<void> {
   ctx.rerender();
   const res = await send<LoginRequest[]>({ type: "answerLoginRequest", id: r.id, approve: true, fingerprint: r.fingerprint });
   answering = false;
-  onCard = undefined;
+  card = { replaced: false };
   if (res.ok) requestList = res.data;
   else {
     st.error = res.error;
     requestsFor = 0; // the list may be stale (expired, answered elsewhere): the next render asks again
   }
   ctx.rerender(); // the session change brings the new count
-}
-
-function cardRequest(): LoginRequest | undefined {
-  const waiting = requestList?.filter((x) => !closed.has(x.id)) ?? [];
-  const r = waiting.find((x) => x.id === onCard) ?? waiting[0];
-  if (r && r.id !== onCard) {
-    replaced = onCard !== undefined;
-    onCard = r.id;
-  }
-  return r;
 }
 
 /**
@@ -263,13 +251,15 @@ function requestBanner(ctx: Ctx, requests: number): Child {
     requestsFor = requests;
     void loadRequests(ctx);
   }
-  const r = cardRequest();
+  const shows = nextCard(card, requestList?.filter((x) => !closed.has(x.id)) ?? []);
+  card = shows.card;
+  const r = shows.request;
   if (!r && requestList?.length) return null; // all closed
   clearTimeout(hideTimer); // a notice's timer would slide this card away
   if (!r) return banner(ctx, "requests", { ic: "phone", title: plural("noticeLoginRequests", requests), sub: "" }, { go: () => ctx.reviewRequests() });
   const meta = [r.ip, ago(r.createdAt), requests > 1 ? t("headsUpOneOf", String(requests)) : ""].filter(Boolean).join(" · ");
   return banner(ctx, `request:${r.id}`, { ic: "phone", title: t("headsUpRequest", r.device), sub: meta }, {
-    close: () => (closed.add(r.id), (onCard = undefined), ctx.rerender()),
+    close: () => (closed.add(r.id), (card = { replaced: false }), ctx.rerender()),
     say: `${t("headsUpLoginSub")}: ${r.fingerprint}`,
     body: [
       h("span", { class: "heads-hint" }, t("headsUpLoginSub")),
@@ -277,7 +267,7 @@ function requestBanner(ctx: Ctx, requests: number): Child {
       h(
         "div",
         { class: "heads-actions" },
-        replaced ? null : h("button", { type: "button", class: "btn filled", disabled: answering, onclick: () => void approve(ctx, r) }, t("headsUpApprove")),
+        card.replaced ? null : h("button", { type: "button", class: "btn filled", disabled: answering, onclick: () => void approve(ctx, r) }, t("headsUpApprove")),
         h("button", { type: "button", class: "btn neutral", disabled: answering, onclick: () => ctx.reviewRequests(r.id) }, t("headsUpReview")),
       ),
     ],

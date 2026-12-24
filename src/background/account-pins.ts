@@ -5,7 +5,7 @@ import type { VaultCache } from "./store.ts";
 import { coreCall } from "./core.ts";
 import { msg, UserError } from "./errors.ts";
 import { addNotice } from "./notices.ts";
-import { getLocal, getSession, setLocal } from "./store.ts";
+import { getLocal, setLocal } from "./store.ts";
 
 /** SHA-256 over `<server>|<email>`: names an account on disk without leaving its email there after a logout. */
 export const rememberKey = async (serverUrl: string, email: string): Promise<string> =>
@@ -17,6 +17,10 @@ export interface AccountPin {
   version: number;
   /** Organization keys as first seen, wrapped by the user key; dropped by the user's own logout, which accepts new ones. */
   orgs?: Record<string, string>;
+  /** Organizations whose changed key the user was told of. */
+  toldOrgs?: string[];
+  /** The type each wrapped item key was first seen with (item-types.ts). */
+  types?: Record<string, number>;
 }
 
 const pinId = (base: string, email: string) => rememberKey(`keys|${base}`, email);
@@ -42,17 +46,35 @@ export async function guardAccountKeys(base: string, email: string, proven: bool
     await coreCall({ op: "lock" }).catch(() => undefined);
     throw new UserError("badServer", msg(refusal));
   }
-  if (pin?.key !== now.key || pin.version !== now.version) await setLocal("accountPins", { ...pins, [id]: { ...pin, ...now } });
+  if (pin?.key !== now.key || pin.version !== now.version) await change(id, (old) => ({ ...old, ...now }));
 }
 
-async function mine(): Promise<{ id: string; pins: Record<string, AccountPin> } | undefined> {
+let writes: Promise<unknown> = Promise.resolve();
+/** One read-modify-write at a time: a sync and a worker that loads again may both have something to add. */
+function change(id: string, next: (pin: AccountPin | undefined) => AccountPin | undefined): Promise<void> {
+  const done = writes.then(async () => {
+    const pins = (await getLocal("accountPins")) ?? {};
+    const pin = next(pins[id]);
+    if (pin && pin !== pins[id]) await setLocal("accountPins", { ...pins, [id]: pin });
+  });
+  writes = done.catch(() => undefined);
+  return done;
+}
+
+async function ownId(): Promise<string | undefined> {
   const [server, account] = await Promise.all([getLocal("server"), getLocal("account")]);
-  return server && account ? { id: await pinId(server.url, account.email), pins: (await getLocal("accountPins")) ?? {} } : undefined;
+  return server && account ? pinId(server.url, account.email) : undefined;
+}
+
+/** Changes what is kept for the signed-in account; `next` returns its argument to leave it. */
+export async function changeOwnPin(next: (pin: AccountPin) => AccountPin): Promise<void> {
+  const id = await ownId();
+  if (id) await change(id, (pin) => pin && next(pin));
 }
 
 export async function orgPins(): Promise<Record<string, string>> {
-  const own = await mine();
-  return own?.pins[own.id]?.orgs ?? {};
+  const id = await ownId();
+  return (id && (await getLocal("accountPins"))?.[id]?.orgs) || {};
 }
 
 export interface LoadedOrgKeys {
@@ -60,28 +82,20 @@ export interface LoadedOrgKeys {
   changed?: string[];
 }
 
-async function rememberOrgKeys(orgs: Record<string, string>): Promise<void> {
-  const own = await mine();
-  const pin = own?.pins[own.id];
-  if (!own || !pin || Object.entries(orgs).every(([id, p]) => pin.orgs?.[id] === p)) return;
-  await setLocal("accountPins", { ...own.pins, [own.id]: { ...pin, orgs: { ...pin.orgs, ...orgs } } });
-}
-
 /** `r`: what the worker's loadVault answered. A changed key is not used (`set_org_keys`, api.rs); the user hears of it once. */
 export async function noteOrgKeys(r: LoadedOrgKeys | null, orgs: VaultCache["orgs"] = []): Promise<void> {
   const { pins = {}, changed = [] } = r ?? {};
-  await rememberOrgKeys(pins);
-  if (!changed.length) return;
-  const told = (await getSession()).notices ?? [];
-  for (const id of changed) {
-    const org = orgs.find((o) => o.id.toLowerCase() === id)?.name || id;
-    if (!told.some((n) => n.kind === "orgKeyChanged" && n.org === org)) await addNotice({ kind: "orgKeyChanged", org });
-  }
+  let news: string[] = [];
+  await changeOwnPin((pin) => {
+    news = changed.filter((id) => !pin.toldOrgs?.includes(id));
+    if (!news.length && Object.entries(pins).every(([id, p]) => pin.orgs?.[id] === p)) return pin;
+    return { ...pin, orgs: { ...pin.orgs, ...pins }, toldOrgs: [...(pin.toldOrgs ?? []), ...news] };
+  });
+  for (const id of news) await addNotice({ kind: "orgKeyChanged", org: orgs.find((o) => o.id.toLowerCase() === id)?.name || id });
 }
 
 /** The user's own logout: at the next login the organizations' keys are taken as they come. */
-export async function forgetOrgPins(): Promise<void> {
-  const own = await mine();
-  const pin = own?.pins[own.id];
-  if (own && pin?.orgs) await setLocal("accountPins", { ...own.pins, [own.id]: { key: pin.key, version: pin.version } });
-}
+export const forgetOrgPins = (): Promise<void> => changeOwnPin((pin) => {
+  const { orgs: _, toldOrgs: __, ...rest } = pin;
+  return rest;
+});

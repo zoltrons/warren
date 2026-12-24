@@ -66,7 +66,7 @@ const M = [
   // 10a, 10c keys and types from the server
   ["pins-device", "src/background/account-pins.ts", "proven || (now.key && now.key === pin.key)", "true", unit, "log in with device: only with the keys a secret of the user's opened here before"],
   ["pins-version", "src/background/account-pins.ts", "if (now.version < pin.version) return", "if (false) return", unit, "an account seen as V2 is not opened as V1 again"],
-  ["types-kept", "src/background/item-types.ts", "if (old !== undefined && !Object.is(typeOf(old), typeOf(c))) return [old];", "", unit, "a login the server sends again as a card"],
+  ["types-kept", "src/background/item-types.ts", "return !tag || types.get(tag) === typeOf(c);", "return true;", unit, "a login the server sends again as a card"],
   // 11 checkRpId
   ["rp-noSuffix", "src/offscreen/fido2.ts", "|| (isPublicSuffix(id) && !isLoopback(id))", "", unit],
   ["rp-noSecure", "src/offscreen/fido2.ts", "if (!secure ||", "if (", unit],

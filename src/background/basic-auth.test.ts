@@ -26,6 +26,7 @@ const noop = async () => undefined;
   permissions: { contains: async () => true, remove: async () => true },
   offscreen: { hasDocument: async () => unlocked },
   runtime: {
+    id: "warren",
     sendMessage: async (msg: { req?: { op: string; id?: string } }) => {
       const op = msg.req?.op;
       if (op === "vaultLoaded") return { ok: true, value: true };
@@ -105,6 +106,8 @@ test("only the saved host and port, never another site's navigation, nor a frame
   matched = [item({ id: "1" })];
   assert.deepEqual(await ask({}), answered);
   assert.deepEqual(await ask({ initiator: "https://nas.local" }), answered);
+  assert.deepEqual(await ask({ initiator: "chrome-extension://warren" }), answered);
+  assert.deepEqual(await ask({ initiator: "chrome-extension://other" }), {});
   assert.deepEqual(await ask({ initiator: "https://evil.test" }), {});
   assert.deepEqual(await ask({ initiator: "null" }), {});
 

@@ -1,7 +1,8 @@
 // Vault orchestration in the service worker: encrypted cache in storage.local, sync, and writes.
 // Decryption happens in the offscreen worker; the SW only moves encrypted JSON around.
-import { load } from "./load-vault.ts";
-import { asSent, keepTypes } from "./item-types.ts";
+import { orgPins } from "./account-pins.ts";
+import { load, storeAndLoad } from "./load-vault.ts";
+import { asSent, dropRetyped } from "./item-types.ts";
 import { sendAccessChanged, type PreviousAccess, type SendList } from "../shared/send-access.ts";
 import type { CoreRequest, VaultItem, VaultList } from "../shared/messages.ts";
 import { revisionDate } from "../transport/auth.ts";
@@ -102,8 +103,9 @@ export async function sync(force: boolean): Promise<boolean> {
   if (await sendWaiting(r.ciphers, owner, epoch, { base, token })) return sync(true);
   // shortcut: whole vault in one storage.local key (no quota: unlimitedStorage); move to IndexedDB if one set() of it gets slow.
   const next = vaultCache(r, revision);
-  const again = await commit(epoch, async (current) => {
-    next.ciphers = keepTypes(next.ciphers, current?.ciphers ?? []);
+  const again = await commit(epoch, async () => {
+    next.ciphers = await dropRetyped(next.ciphers);
+    const known = await orgPins();
     // A change of ours was answered while this was out, and this answer may predate it: ask again, never undo it.
     if (changes !== seen) return true;
     // A sync that began after this one was stored already: its answer is the newer one.
@@ -112,10 +114,11 @@ export async function sync(force: boolean): Promise<boolean> {
     // Saves still waiting stay on show over the server's copy.
     const outbox = (await getLocal("outbox")) ?? [];
     const shown = outbox.length ? { ...next, ciphers: withOutbox(next.ciphers, outbox) } : next;
+    assertEpoch(epoch);
     await chrome.storage.local.set({ vault: shown, syncedAt: Date.now(), orgPolicy: next.orgPolicy ?? {} });
     // Locked, the worker cannot load (no key) and the next unlock does. Unlocked, a failed load must not leave the
     // cache claiming this revision, or every later sync would stop at it while the worker keeps the old vault.
-    await load(shown, epoch).catch(async (e: unknown) => {
+    await load(shown, epoch, known).catch(async (e: unknown) => {
       if (epoch === lockEpoch() && (await isUnlocked())) await setLocal("vault", { ...shown, revision: 0 });
       throw e;
     });
@@ -168,8 +171,7 @@ async function forgetSent(cache: VaultCache | undefined, r: Replayed, epoch: num
   if (!cache || (!r.created.length && !r.refused.length)) return;
   // A refused save still shows: revision 0 makes the next sync fetch the server's copy even if the one after this fails.
   const next = { ...cache, ...(r.refused.length ? { revision: 0 } : {}), ciphers: cache.ciphers.map((c) => r.created.find((x) => x.id === ci(c, "id"))?.saved ?? c) };
-  await setLocal("vault", next);
-  await load(next, epoch).catch(() => undefined);
+  await storeAndLoad(next, epoch).catch(() => undefined);
 }
 
 /** The server's id of an item made offline and sent since (`id` itself otherwise). */
@@ -222,7 +224,7 @@ export function ensureLoaded(): Promise<void> {
       return;
     }
     const cache = await getLocal("vault");
-    if (cache) await load(cache, e);
+    if (cache) await load(cache, e, await orgPins());
     else await sync(true);
     if (e === lockEpoch()) [loadedEpoch, loadedGen] = [e, coreGeneration()];
   })().finally(() => (loading = undefined)));
@@ -285,8 +287,7 @@ export async function setCollections(given: string, collectionIds: string[]): Pr
   if (unavailable) await commit(epoch, async (cache) => {
     if (!cache) return;
     const next = { ...cache, revision: 0, ciphers: cache.ciphers.filter((c) => ci(c, "id") !== id) };
-    await setLocal("vault", next);
-    await load(next, epoch);
+    await storeAndLoad(next, epoch);
   });
   await refreshAfter(sync(true));
   return unavailable ? { ...await list(), collectionUnavailable: true } : list();
@@ -314,12 +315,13 @@ export async function putCipher(enc: Record<string, unknown>, guard?: () => void
     await refreshAfter(sync(false));
     throw new UserError("conflict", msg("errThisItemWasChangedOn"));
   });
-  const saved = asSent(enc, answer);
   changes++;
+  const saved = asSent(enc, answer);
   await refreshAfter(
     commit(epoch, async (cache) => {
       if (cache) await setLocal("vault", { ...cache, ciphers: [...cache.ciphers.filter((c) => asObject(c)?.id !== saved.id), saved] });
       await coreCall({ op: "upsertCipher", cipher: saved }, () => assertEpoch(epoch));
+      await dropRetyped([enc]); // remembers its key and type before a sync could send them otherwise
     }),
   );
   return saved;

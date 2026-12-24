@@ -699,6 +699,18 @@ await step("re-prompt: a flagged item's secrets need the master password again, 
   assert.equal((await ask({ type: "getItem", id })).data.notes, "guarded secret");
   // The open item view polls this to hide the item again once the grant is gone.
   assert.equal((await ask({ type: "repromptGranted", id })).data, true);
+  // On screen: an editor whose grant ran out goes behind the password, and leaving it never shows the item again.
+  await page.reload();
+  await rows().filter({ hasText: "Guarded note" }).first().click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByLabel("Notes").waitFor();
+  await sw.evaluate(() => (globalThis as any).warrenTest.revokeReprompts());
+  await page.locator("#reprompt-password").waitFor({ timeout: 15_000 });
+  assert.equal(await page.getByLabel("Notes").count(), 0);
+  await page.getByRole("button", { name: "Back" }).click();
+  await rows().filter({ hasText: "Guarded note" }).first().click();
+  await page.locator("#reprompt-password").waitFor();
+  assert.ok(!(await page.locator("body").innerText()).includes("guarded secret"));
   await ask({ type: "lock" });
   await unlockIfLocked();
   assert.equal((await ask({ type: "repromptGranted", id })).data, false, "grant survived a lock");

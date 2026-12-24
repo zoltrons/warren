@@ -42,11 +42,13 @@ const allowedUrl = (raw: string): URL | undefined => {
 };
 
 /**
- * Only the site's own requests, or a top-level navigation no page started (address bar, bookmark). One another site
+ * Only the site's own requests, or a top-level navigation no page started (address bar, bookmark, Warren's own search
+ * in the address bar, whose tabs.update names this extension). One another site
  * started gets the browser's own dialog: answered silently, its link or form post would act on the device as the user.
  */
 const sameOriginInitiator = (details: AuthChallenge, origin: string): boolean =>
-  details.initiator === origin || (details.type === "main_frame" && details.initiator === undefined);
+  details.initiator === origin ||
+  (details.type === "main_frame" && (details.initiator === undefined || details.initiator === `chrome-extension://${chrome.runtime.id}`));
 
 /** Nobody asked for this fill, so as on page load a frame gets it only in a page of its own origin. */
 const inOwnPage = async (details: AuthChallenge, origin: string): Promise<boolean> =>

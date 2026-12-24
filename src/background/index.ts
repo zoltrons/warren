@@ -21,7 +21,7 @@ import { replyToRequest, requestMode, toError } from "./reply.ts";
 import { msg } from "./errors.ts";
 import { emergencyAction, emergencyConfirm, emergencyFingerprint, emergencyInvite, emergencyItem, emergencyList, emergencyTakeover, emergencyView } from "./emergency.ts";
 import { clearLoginNote, ensurePush, LOGIN_REQUEST_NOTE, PUSH_ALARM, setPushQueue, syncIfStale } from "./push.ts";
-import { repromptGranted } from "./reprompt.ts";
+import { repromptGranted, revokeReprompts } from "./reprompt.ts";
 import { coreAlive, coreCall } from "./core.ts";
 import { safeKdf } from "./kdf.ts";
 import { AUTOLOCK_ALARM, assertEpoch, lockEpoch, lockNow, touchAutoLock } from "./lock.ts";
@@ -408,7 +408,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => void onContextMenu(info
 const refreshServer = () => void refreshServerInfo().catch(() => undefined); // offline: keep the stored one
 chrome.runtime.onInstalled.addListener(() => { void restrictStorageAccess(); void ensurePasskeyScripts(); void updateTabUi(); refreshServer(); });
 declare const E2E: boolean;
-if (E2E) Object.assign(globalThis, { warrenTest: { autofillFromGesture, onContextMenu } });
+if (E2E) Object.assign(globalThis, { warrenTest: { autofillFromGesture, onContextMenu, revokeReprompts } });
 chrome.runtime.onStartup.addListener(() => { void restrictStorageAccess(); void ensurePasskeyScripts(); void timeout(); refreshServer(); });
 registerBasicAuthEarly();
 void ensurePush().catch((e: unknown) => console.error(e));

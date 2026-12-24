@@ -172,6 +172,40 @@ await step("new item: the form starts on the active tab's site, other types star
   await page.getByRole("button", { name: "Cancel" }).click();
 });
 
+await step("inline menu: a login only the server ties to this site says where it was saved before it fills", async () => {
+  const s = await apiSession(vaultUser);
+  const equivalent = (groups: string[][]) => call(BASE, "POST", "/api/settings/domains", { token: s.token, json: { equivalentDomains: groups, excludedGlobalEquivalentDomains: [] } });
+  // The domains first: the item's own push starts a sync, which must not come back without them.
+  await equivalent([["127.0.0.1", "other.test"]]);
+  const { id } = await s.create({ type: 1, name: "Other site", login: { username: "elsewhere", password: "other-pw", uris: [{ uri: "http://other.test" }] } });
+  const sync = () => page.evaluate(() => chrome.runtime.sendMessage({ type: "sync" }));
+  const held = () => sw.evaluate(async (id) => {
+    const { vault } = await chrome.storage.local.get<Record<string, any>>("vault");
+    return JSON.stringify(vault.equivalentDomains ?? []).includes("other.test") && vault.ciphers.some((c: { id: string }) => c.id === id);
+  }, id);
+  await poll("the item and the domains to arrive", async () => (await sync(), held()));
+  const other = await ctx.newPage();
+  try {
+    await other.goto("http://127.0.0.1:8099/login");
+    await other.bringToFront();
+    await other.click("#u");
+    const menu = await frameOf(other, "menu.html");
+    await menu.getByRole("option", { name: /Other site/ }).click();
+    await menu.getByRole("alert").filter({ hasText: "saved for other.test" }).waitFor();
+    assert.deepEqual(await values(other, ["u", "p"]), ["", ""]);
+    await menu.getByRole("button", { name: "Cancel" }).click();
+    await menu.getByRole("option", { name: /Other site/ }).click();
+    await menu.getByRole("button", { name: "Fill anyway" }).click();
+    await other.waitForFunction(() => (document.getElementById("p") as HTMLInputElement).value === "other-pw");
+  } finally {
+    await other.close();
+    await equivalent([]);
+    await call(BASE, "DELETE", `/api/ciphers/${id}`, { token: s.token });
+    s.done();
+    await poll("the item to go again", async () => (await sync(), !(await held())));
+  }
+});
+
 await step("inline menu: a site without a login offers to add one, which opens the form for that site", async () => {
   const other = await ctx.newPage();
   await other.goto("http://127.0.0.1:8099/login");
