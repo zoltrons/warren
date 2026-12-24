@@ -134,17 +134,29 @@ function startRelayCall(id: string, rawId: unknown, payload: Record<string, unkn
   connect();
 }
 
-function handleRequest(d: Record<string, unknown>): void {
-  const id = typeof d.id === "string" ? d.id : "";
+/** When this document last asked for our window without a gesture being needed. */
+let lastModal = 0;
+/**
+ * A sign-in that would open (and focus) our window over what the user is doing: in a page out of focus, or again within
+ * seconds with no click or key press, which a page that aborts each call could repeat forever.
+ */
+const nagging = () => document.hidden || !document.hasFocus() || (!navigator.userActivation.isActive && Date.now() - lastModal < 10_000);
+
+function refused(id: string, d: Record<string, unknown>): boolean {
   // Any page script can forge this message: a create without a real click or key press (and any call
   // with a flood of open ports) is handled by the browser itself. A get needs no gesture, like the
   // browser's own: sign-in pages (Google's "Verify it's you") ask on load, and the service worker allows
-  // one window per tab.
+  // one window per tab. It needs the user to be there, though (nagging).
   // A conditional create and a signal (only "details": a new account name for the page's own RP ID) need no gesture
   // either (WebAuthn); the worker saves a conditional create only right after it filled that sign-in.
-  if (!id || (d.kind === "create" && d.conditional !== true && !navigator.userActivation.isActive) || calls.size >= 8) {
-    return sendFallback(d.id);
-  }
+  if (!id || calls.size >= 8) return true;
+  if (d.conditional === true) return false;
+  return d.kind === "create" ? !navigator.userActivation.isActive : d.kind === "get" && nagging();
+}
+
+function handleRequest(d: Record<string, unknown>): void {
+  const id = typeof d.id === "string" ? d.id : "";
+  if (refused(id, d)) return sendFallback(d.id);
   // In a frame, only what the page lets it do (allow="publickey-credentials-get …"): the browser refuses the rest, so
   // it gets the call. The ancestors decide crossOrigin / topOrigin in clientDataJSON (the worker checks the top one).
   const inFrame = window !== top;
@@ -157,6 +169,7 @@ function handleRequest(d: Record<string, unknown>): void {
     ...(inFrame ? { ancestors: [...location.ancestorOrigins] } : {}),
   };
   startRelayCall(id, d.id, payload, d.kind === "get" && d.conditional === true);
+  if (d.kind === "get" && d.conditional !== true && d.immediate !== true) lastModal = Date.now();
 }
 
 function init(): void {

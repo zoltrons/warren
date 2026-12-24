@@ -38,9 +38,13 @@ const ROR_FAIL_TTL_MS = 60_000;
 const ROR_MAX_LABELS = 5;
 const ROR_MAX_CACHE = 64;
 
-/** Rebuildable cache of parsed `.well-known/webauthn` allowed origins per RP ID (includes negative entries). */
+/**
+ * Rebuildable cache of parsed `.well-known/webauthn` allowed origins (includes negative entries), by asking origin and
+ * RP ID (`rorKey`): shared between sites, a quick answer would tell one that another had just asked for that RP ID.
+ */
 const rorCache = new Map<string, { at: number; ttl: number; origins: Set<string> }>();
-/** Deduplicates concurrent `.well-known/webauthn` fetches for the same RP ID. */
+const rorKey = (rpId: string, origin: string) => `${origin} ${rpId}`;
+/** Deduplicates concurrent `.well-known/webauthn` fetches of one origin for the same RP ID. */
 const rorInflight = new Map<string, Promise<Set<string>>>();
 
 /** The suffix list shipped with the extension (a rebuildable cache: read again after a worker restart). */
@@ -83,16 +87,17 @@ export function parseRelatedOrigins(body: string, list: Psl): Set<string> {
   return allowed;
 }
 
-function rememberRor(rpId: string, origins: Set<string>, ttl: number): Set<string> {
+function rememberRor(key: string, origins: Set<string>, ttl: number): Set<string> {
   if (rorCache.size >= ROR_MAX_CACHE) rorCache.clear();
-  rorCache.set(rpId, { at: Date.now(), ttl, origins });
+  rorCache.set(key, { at: Date.now(), ttl, origins });
   return origins;
 }
 
-async function fetchRelatedOrigins(rpId: string, list: Psl): Promise<Set<string>> {
-  const hit = rorCache.get(rpId);
+async function fetchRelatedOrigins(rpId: string, origin: string, list: Psl): Promise<Set<string>> {
+  const key = rorKey(rpId, origin);
+  const hit = rorCache.get(key);
   if (hit && Date.now() - hit.at < hit.ttl) return hit.origins;
-  const active = rorInflight.get(rpId);
+  const active = rorInflight.get(key);
   if (active) return active;
   const run = (async (): Promise<Set<string>> => {
     const empty = new Set<string>();
@@ -101,21 +106,22 @@ async function fetchRelatedOrigins(rpId: string, list: Psl): Promise<Set<string>
       const res = await fetch(`https://${rpId}/.well-known/webauthn`, {
         credentials: "omit",
         redirect: "error",
+        cache: "no-store",
         referrerPolicy: "no-referrer",
         signal: AbortSignal.timeout(ROR_TIMEOUT_MS),
       });
       // WebAuthn L3 §12.4.1: status must be 200 and MIME essence must be application/json.
       const mime = (res.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
-      if (res.status !== 200 || mime !== "application/json") return rememberRor(rpId, empty, ROR_FAIL_TTL_MS);
+      if (res.status !== 200 || mime !== "application/json") return rememberRor(key, empty, ROR_FAIL_TTL_MS);
       const bytes = await readBytes(res, ROR_MAX_BYTES);
-      return rememberRor(rpId, parseRelatedOrigins(new TextDecoder().decode(bytes), list), ROR_TTL_MS);
+      return rememberRor(key, parseRelatedOrigins(new TextDecoder().decode(bytes), list), ROR_TTL_MS);
     } catch {
-      return rememberRor(rpId, empty, ROR_FAIL_TTL_MS);
+      return rememberRor(key, empty, ROR_FAIL_TTL_MS);
     }
   })().finally(() => {
-    if (rorInflight.get(rpId) === run) rorInflight.delete(rpId);
+    if (rorInflight.get(key) === run) rorInflight.delete(key);
   });
-  rorInflight.set(rpId, run);
+  rorInflight.set(key, run);
   return run;
 }
 
@@ -141,7 +147,7 @@ export async function resolveRpId(rpId: string, origin: string): Promise<{ ok: t
   } catch {
     return { ok: false };
   }
-  const allowed = await fetchRelatedOrigins(rpId, list);
+  const allowed = await fetchRelatedOrigins(rpId, new URL(origin).origin, list);
   return allowed.has(new URL(origin).origin) ? { ok: true, relatedOrigin: true } : { ok: false };
 }
 

@@ -312,7 +312,10 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
     and a 64 KiB cap, enforcing the 5-distinct-eTLD+1-label limit (`parseRelatedOrigins`); the crypto worker still
     enforces `checkRorRpId` (HTTPS origin, non-IP, non-public-suffix RP ID) before any candidate lookup or signing.
     The service worker runs the check before any window opens and hands a failing call to the browser; the worker
-    checks again before it signs. Passkey scripts are declared statically in `src/manifest.json` (`world: "MAIN"` and
+    checks again before it signs. The answers are cached per asking origin, so no site can time what another asked. An
+    "immediate" sign-in, which opens no window when nothing matches, goes to the browser when it names credential ids: a
+    page would learn which of them the vault holds. The relay refuses a sign-in window for a page out of focus, or again
+    within 10 seconds of the last one without a click or key press (`nagging`, `src/autofill/passkey-relay.ts`). Passkey scripts are declared statically in `src/manifest.json` (`world: "MAIN"` and
     isolated relay) so early page scripts cannot race registration. Signing happens in the worker, and the private key never leaves it: `getCipher`
     hands out items without `keyValue` and `prepareSave` restores it from the same item only
     (`src/offscreen/passkey-keys.ts`), so a clone does not copy a passkey. A new passkey is put into its item and
@@ -534,9 +537,10 @@ short on purpose. Either way the reason is given here or in Known gaps.
   referrer, so GitHub learns only that this browser fetched it; every site opened is matched on the device against
   64-bit hashes of the hosts (`src/shared/phish-list.ts`, `src/background/phishing.ts`). A download under 1 000 hosts
   never replaces a working list. A match sends the tab to `phishing.html`; its "Continue anyway" allows that host for
-  the browser session (`storage.session`, which content scripts cannot reach). The same page warns, while unlocked,
-  before a site whose registrable name is drawn to look like a vault site's (the worker's `checkLookalike`, the popup's
-  check). The same name under another ending (google.com.tr for google.com) gets no warning, and a name one letter off
+  the browser session (`storage.session`, which content scripts cannot reach). While unlocked, Warren also warns
+  about a site whose registrable name is drawn to look like a vault site's (the worker's `checkLookalike`, the popup's
+  check), with a system notification: any page can send a tab to a name of its choice, and would learn from a tab that
+  moves that the vault holds the real one. The same name under another ending (google.com.tr for google.com) gets no warning, and a name one letter off
   (`near`) only the popup's hint: both are often the brand's own or another real brand. The same name on a host where
   anyone can take one (paypal.pages.dev: the suffix list's private rules) gets that hint too. A typed password that a login for another site holds makes the worker name that login and its site to the
   save bar (`passwordOwners`, `src/offscreen/vault-check.ts`): the bar frame gets a name and a domain, as it already

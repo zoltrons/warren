@@ -141,6 +141,9 @@ function registerPending(ctx: PortContext, call: Exclude<PasskeyCall, { kind: "d
 
 /** Pre-flight for a `get` request: returns true when the request is already settled or waiting passively. */
 async function preflightGet(p: Pending, call: Extract<PasskeyCall, { kind: "get" }>): Promise<boolean> {
+  // An immediate call opens no window when nothing matches: with ids of its choice, a page would learn which of them the
+  // vault holds. The browser answers those, before anything is looked up.
+  if (call.immediate && call.options.allow.length) return (p.done({ fallback: true }), true);
   if (p.startedLocked) {
     // Locked vault: passive wait for conditional (never nag), instant fallback for immediate mediation.
     if (p.conditional) return true;
