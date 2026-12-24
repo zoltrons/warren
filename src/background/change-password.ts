@@ -40,21 +40,23 @@ export async function startPasswordChange(id: string): Promise<null> {
 /**
  * The pending change for this page, or undefined when it has expired or the page is not one to fill. The first page
  * is where the site's own redirect sent the tab; later pages must be on that host or the login's, so a link to another
- * subdomain (a user's blog on blog.example.com) never gets the current password.
+ * subdomain (a user's blog on blog.example.com) never gets the current password. A first page off the site (or in clear
+ * text) closes that choice as well: only the login's own host is left.
  */
 export async function pendingFor(tabId: number, url: URL): Promise<{ itemId: string } | undefined> {
   let pending = await getTabState("change", tabId);
   if (!pending) return undefined;
-  // An https login's password never goes to an http page (a downgrade on the way): the change waits for an https one.
-  if (pending.https && url.protocol !== "https:") return undefined;
   if (Date.now() - pending.at > WINDOW_MS) {
     await setTabState("change", tabId, undefined);
     return undefined;
   }
-  if (pending.landed === undefined && sameSite(url.hostname, pending.host)) {
-    pending = { ...pending, landed: url.hostname };
+  // An https login's password never goes to an http page (a downgrade on the way): the change waits for an https one.
+  const downgraded = pending.https && url.protocol !== "https:";
+  if (pending.landed === undefined) {
+    pending = { ...pending, landed: !downgraded && sameSite(url.hostname, pending.host) ? url.hostname : "" };
     await setTabState("change", tabId, pending);
   }
+  if (downgraded) return undefined;
   return sameHost(url.hostname, pending.host) || sameHost(url.hostname, pending.landed ?? "") ? pending : undefined;
 }
 

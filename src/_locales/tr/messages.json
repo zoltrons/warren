@@ -1608,7 +1608,7 @@
     "message": "Onu yalnızca bu dosya parolası açar: her Bitwarden uygulaması içe aktarabilir."
   },
   "exportCsvHint": {
-    "message": "Yalnızca girişler ve güvenli notlar, şifresiz: dosyayı güvende tut."
+    "message": "Yalnızca girişler ve güvenli notlar, şifresiz: dosyayı güvende tut. Hesap tablosunda açma: = + - @ ile başlayan bir parola ya da not formül olarak çalışır."
   },
   "exportJsonHint": {
     "message": "Şifresiz: dosyayı açan herkes tüm parolaları okuyabilir. İşin bitince sil."
@@ -3441,7 +3441,7 @@
     "message": "Sitelerini taklit eden sitelere karşı uyar"
   },
   "lookalikeWarningsHint": {
-    "message": "Warren açıkken, adı kayıtlı sitelerinden birine benzeyen bir site (microsoft.com yerine rnicrosoft.com) önce bir uyarı gösterir. Bu cihazda denetlenir."
+    "message": "Warren açıkken, adı kayıtlı sitelerinden birine benzeyen bir site (microsoft.com yerine rnicrosoft.com) için bildirim çıkar. Bu cihazda denetlenir."
   },
   "lookalikeTitle": {
     "message": "Bu site senin sitelerinden birini taklit ediyor"

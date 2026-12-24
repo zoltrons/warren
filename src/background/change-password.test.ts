@@ -40,10 +40,13 @@ test("after landing on one host, a sibling subdomain gets nothing", async () => 
   assert.ok(await pendingFor(3, new URL("https://example.com/password")), "the login's own host still counts");
 });
 
-test("another site gets nothing and pins nothing", async () => {
-  start(4);
-  assert.equal(await pendingFor(4, new URL("https://evil.test/example.com")), undefined);
-  assert.equal((session["change:4"] as { landed?: string }).landed, undefined);
+test("a redirect that first leaves the site, or lands in clear text, leaves only the login's own host", async () => {
+  for (const [tab, first] of [[4, "https://evil.test/example.com"], [6, "http://accounts.example.com/change"]] as const) {
+    start(tab);
+    assert.equal(await pendingFor(tab, new URL(first)), undefined);
+    assert.equal(await pendingFor(tab, new URL("https://blog.example.com/post")), undefined, "a subdomain reached from there");
+    assert.ok(await pendingFor(tab, new URL("https://example.com/password")));
+  }
 });
 
 test("an expired change is forgotten", async () => {

@@ -1608,7 +1608,7 @@
     "message": "Only this file password opens it: any Bitwarden app can import it."
   },
   "exportCsvHint": {
-    "message": "Logins and secure notes only, unencrypted: keep the file safe."
+    "message": "Logins and secure notes only, unencrypted: keep the file safe. Do not open it in a spreadsheet: a password or note that starts with = + - @ would run as a formula."
   },
   "exportJsonHint": {
     "message": "Unencrypted: anyone who opens the file can read every password. Delete it when you are done."
@@ -3442,7 +3442,7 @@
     "message": "Warn about sites imitating yours"
   },
   "lookalikeWarningsHint": {
-    "message": "While Warren is unlocked, a site whose name looks like one of your saved sites (rnicrosoft.com for microsoft.com) shows a warning first. Checked on this device."
+    "message": "While Warren is unlocked, a site whose name looks like one of your saved sites (rnicrosoft.com for microsoft.com) brings up a notification. Checked on this device."
   },
   "lookalikeTitle": {
     "message": "This site imitates one of yours"

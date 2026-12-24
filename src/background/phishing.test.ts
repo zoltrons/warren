@@ -9,12 +9,15 @@ const area = (data: Record<string, unknown>) => ({
   set: async (o: Record<string, unknown>) => void Object.assign(data, o),
   remove: async (k: string | string[]) => void [k].flat().forEach((x) => delete data[x]),
 });
+const notes: unknown[] = [];
 const updates: { tabId: number; url: string }[] = [];
 const noop = () => undefined;
 let onSettings: ((changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, area: string) => void) | undefined;
 (globalThis as { chrome?: unknown }).chrome = {
   storage: { local: area(local), session: area(session), onChanged: { addListener: (f: typeof onSettings) => void (onSettings = f) } },
   tabs: { onUpdated: { addListener: noop }, update: async (tabId: number, p: { url: string }) => void updates.push({ tabId, url: p.url }) },
+  i18n: { getMessage: (k: string) => k },
+  notifications: { create: async (n: unknown) => void notes.push(n) },
   alarms: { onAlarm: { addListener: noop }, get: async () => ({}), create: noop },
   runtime: {
     getURL: (p: string) => `chrome-extension://warren/${p}`,
@@ -63,18 +66,26 @@ test("phishing: a truncated download keeps the stored list, and the setting off 
   assert.equal(local.phishList, undefined);
 });
 
-test("lookalike: while unlocked, a site imitating a vault site gets the warning naming it; locked or turned off, nothing", async () => {
+test("lookalike: while unlocked, a site imitating a vault site brings up a notification, and its tab never moves", async () => {
   local.settings = {};
   session.session = { unlocked: true };
-  assert.equal(await checkNavigation(3, "https://rnicrosoft.com/login"), true);
-  assert.equal(updates.at(-1)?.url, `chrome-extension://warren/phishing.html?like=microsoft.com#${encodeURIComponent("https://rnicrosoft.com/login")}`);
-  assert.equal(await checkNavigation(3, "https://microsoft.com/"), false);
-  assert.equal(await checkNavigation(3, "https://microsofd.com/"), false, "one letter off may be a real brand: the popup's hint, not a blocked page");
+  const moved = updates.length;
+  const visit = async (url: string) => {
+    notes.length = 0;
+    assert.equal(await checkNavigation(3, url), false);
+    return notes.length;
+  };
   local.settings = { lookalikeWarnings: false };
-  assert.equal(await checkNavigation(3, "https://rnicrosoft.com/login"), false);
+  assert.equal(await visit("https://rnicrosoft.com/login"), 0);
   local.settings = {};
   session.session = { unlocked: false };
-  assert.equal(await checkNavigation(3, "https://rnicrosoft.com/login"), false);
+  assert.equal(await visit("https://rnicrosoft.com/login"), 0);
+  session.session = { unlocked: true };
+  assert.equal(await visit("https://rnicrosoft.com/login"), 1);
+  assert.equal(await visit("https://rnicrosoft.com/next"), 0, "once per host");
+  assert.equal(await visit("https://microsoft.com/"), 0);
+  assert.equal(await visit("https://microsofd.com/"), 0, "one letter off may be a real brand: the popup's hint only");
+  assert.equal(updates.length, moved);
 });
 
 test("phishing: turning the setting off drops the list, also when the saved settings predate it (on by default)", async () => {

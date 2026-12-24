@@ -2,6 +2,7 @@
 // questions kept on the site's login.
 import { isDirect, type VaultItem } from "../shared/messages.ts";
 import { asChecklist } from "../shared/markdown.ts";
+import { asObject } from "../shared/validate.ts";
 import { coreCall } from "./core.ts";
 import { fillActiveField, focusClickedField } from "./engine.ts";
 import { lockEpoch } from "./lock.ts";
@@ -15,18 +16,18 @@ import { addGeneratorHistory } from "./seal.ts";
 const MAX_SELECTION = 4000;
 
 /**
- * Appends the selection as a checklist to the site's one editable login; with none or several, a new secure note
- * named for the site holds it instead (no guessing which account the codes belong to).
- */
-/**
- * The login's custom fields with `name` holding `value` as a hidden field. A field of that name is replaced, not
+ * The login's custom fields with `name` holding `value` as a hidden field. A hidden field of that name is replaced, not
  * joined: a fill uses the first field a page box matches, so a second answer to the same question would never be
- * typed. The old answer stays in the generator history.
+ * typed. The save keeps the old one in the item's password history. That history takes hidden fields only, and the page
+ * chose the name: a field of another type stays, and the answer goes under the next free name ("name (2)").
  */
 export function withAnswer(fields: unknown, name: string, value: string): unknown[] {
-  const list: unknown[] = Array.isArray(fields) ? fields : [];
-  const kept = list.filter((f) => !(typeof f === "object" && f !== null && Reflect.get(f, "name") === name));
-  return [...kept, { name, value, type: 1, linkedId: null }];
+  const raw: unknown[] = Array.isArray(fields) ? fields : [];
+  const list = raw.map((f) => asObject(f)).filter((f) => f !== undefined);
+  const taken = new Set(list.filter((f) => Number(f.type) !== 1).map((f) => f.name));
+  let free = name;
+  for (let n = 2; taken.has(free); n++) free = `${name} (${n})`;
+  return [...list.filter((f) => f.name !== free), { name: free, value, type: 1, linkedId: null }];
 }
 
 const notify = (title: string, message: string) => chrome.notifications.create({ type: "basic", iconUrl: "icons/warren-128.png", title, message });
@@ -60,6 +61,10 @@ export async function securityAnswer(tab: { id: number; url: URL }, frameId: num
   await notify(msg(login ? "answerSaved" : "answerInHistory"), login ? `${login.name}: ${question}` : question);
 }
 
+/**
+ * Appends the selection as a checklist to the site's one editable login; with none or several, a new secure note
+ * named for the site holds it instead (no guessing which account the codes belong to).
+ */
 export async function saveSelection(url: URL, text: string, logins: VaultItem[]): Promise<void> {
   if (!text.trim()) return;
   // Cut short, a list of codes would lose its last ones without a word: the user selects less instead.

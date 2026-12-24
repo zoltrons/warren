@@ -58,10 +58,11 @@ export function parseCsv(text: string): string[][] {
 const quote = (v: string) => (/[",\r\n]/.test(v) || /^\s|\s$/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 const toCsv = (rows: string[][]): string => rows.map((r) => r.map(quote).join(",")).join("\n");
 
-// A spreadsheet runs a cell starting with = + - @ (or TAB/CR) as a formula. Two columns come from a page: the username
-// (the save bar stores what was typed) and the name (a new passkey item is named after the site's rp.name). Only they get
-// a leading ' (OWASP CSV injection), which csvToExport takes off again. The others stay as typed: a note that is a "- "
-// list must not gain a ' in another password manager.
+// A spreadsheet runs a cell starting with = + - @ (or TAB/CR) as a formula. The username (the save bar stores what was
+// typed) and the name (a new passkey item is named after the site's rp.name) come from a page and get a leading '
+// (OWASP CSV injection), which csvToExport takes off again. The others stay as typed, though a page can choose a password
+// too and an imported file any of them: another password manager keeps the ', so a password would stop working there and
+// a "- " list in a note would change. The export screen says not to open the file in a spreadsheet (exportCsvHint).
 const FORMULA = /^'*[=+\-@\t\r]/;
 const DEFUSED: readonly string[] = ["name", "login_username"];
 const defuse = (v: string) => (FORMULA.test(v) ? `'${v}` : v);
