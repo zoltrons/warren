@@ -633,3 +633,55 @@ test("a generated password: a sign-up whose account box is still empty asks to a
     matched = undefined;
   }
 });
+
+test("locked menu actions reject instead of returning a MenuData payload", async () => {
+  session.session = { unlocked: false };
+  offscreen = false;
+  session["inline:1"] = { frameId: 3, url: "https://evil.test/signup", kind: "login", nonce: "lk1", signup: true, autofillType: "NewPassword" };
+  await assert.rejects(handleFrame(parseFrameRequest({ type: "inlineGenerator", nonce: "lk1" }), 1), /locked/i);
+  await assert.rejects(handleFrame(parseFrameRequest({ type: "inlineGenerate", nonce: "lk1", value: "Gen-pw" }), 1), /locked/i);
+});
+
+test("finishing an inline fill does not clear a newer field's menu context", async () => {
+  session.session = { unlocked: true };
+  offscreen = true;
+  const c = chrome as unknown as { runtime: { sendMessage: (m: { req: { op: string } }) => Promise<unknown> }; scripting?: unknown };
+  const worker = c.runtime.sendMessage;
+  c.runtime.sendMessage = async (m) => {
+    if (m.req.op === "encryptText") return { ok: true, value: ["2.e|e|e"] };
+    if (m.req.op === "listVault") return { ok: true, value: { items: [{ id: "id1", type: 4, name: "Me", sub: "Ada", readOnly: false }] } };
+    if (m.req.op === "cipherSummary") return { ok: true, value: { id: "id1", type: 4, name: "Me", sub: "Ada", reprompt: 0 } };
+    if (m.req.op === "formValues") return { ok: true, value: { "given-name": "Ada" } };
+    if (m.req.op === "customFields") return { ok: true, value: [] };
+    return worker(m);
+  };
+  let releaseFill: (() => void) | undefined;
+  const nextCtx = { frameId: 3, url: "https://evil.test/signup", kind: "login", nonce: "next-field", signup: true };
+  c.scripting = {
+    executeScript: async () => {
+      // User clicks the next field while this fill is still in flight.
+      session["inline:1"] = nextCtx;
+      await new Promise<void>((r) => (releaseFill = r));
+      return [{ frameId: 3, documentId: "d", result: { value: { filled: false } } }];
+    },
+  };
+  try {
+    session["inline:1"] = { frameId: 3, url: "https://evil.test/signup", kind: "login", fieldId: 1, formId: 1, nonce: "gen-old", signup: true };
+    const genFill = handleFrame(parseFrameRequest({ type: "inlineGenerate", nonce: "gen-old", value: "Gen-pw" }), 1);
+    for (let i = 0; i < 200 && !releaseFill; i++) await new Promise((r) => setTimeout(r, 5));
+    releaseFill!();
+    await genFill;
+    assert.deepEqual(session["inline:1"], nextCtx, "inlineGenerate kept the next field's menu");
+
+    releaseFill = undefined;
+    session["inline:1"] = { frameId: 3, url: "https://evil.test/profile", kind: "identity", fieldId: 7, formId: 1, nonce: "id-old", signup: false };
+    const idFill = handleFrame(parseFrameRequest({ type: "inlineFill", id: "id1", nonce: "id-old" }), 1);
+    for (let i = 0; i < 200 && !releaseFill; i++) await new Promise((r) => setTimeout(r, 5));
+    releaseFill!();
+    await idFill;
+    assert.deepEqual(session["inline:1"], nextCtx, "inlineFill kept the next field's menu");
+  } finally {
+    c.runtime.sendMessage = worker;
+    delete c.scripting;
+  }
+});

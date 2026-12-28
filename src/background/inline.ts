@@ -18,7 +18,7 @@ import { generateAlias, readyAliasVendor } from "./alias.ts";
 import { generatorPanel } from "./inline-generator.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
 import { copyToClipboard } from "./clipboard.ts";
-import { ensureLoaded, isUnlocked, markUsed } from "./vault.ts";
+import { ensureLoaded, isUnlocked, markUsed, requireUnlocked } from "./vault.ts";
 import { addGeneratorHistory } from "./seal.ts";
 import { generatorPrefs, isBlocked, pageHost, readPrivate, ssoProviderFor, updatePrivate } from "./private.ts";
 import { handleBarFrame, loginSubmitted, offerGeneratedSave, showBar } from "./save-bar.ts";
@@ -208,6 +208,13 @@ async function closeMenu(tabId: number, ctx: InlineContext, quiet = true): Promi
   if (ctx.frameId !== 0) await sendToFrame(tabId, message, 0);
 }
 
+/** Release this menu before async fills so a finishing fill cannot clear the next field's menu. */
+async function releaseMenu(tabId: number, ctx: InlineContext): Promise<void> {
+  menuCache.delete(tabId);
+  await setTabState("inline", tabId, undefined);
+  await closeMenu(tabId, ctx);
+}
+
 const offerCreate = (ctx: InlineContext, logins: number) => ctx.kind === "login" && ctx.autofillType !== "OneTimeCode" && (ctx.signup || !logins);
 const passwordBox = (ctx: InlineContext) => ctx.autofillType === "CurrentPassword" || ctx.autofillType === "NewPassword";
 const offerPanel = (ctx: InlineContext) => ctx.kind === "login" && (ctx.signup || passwordBox(ctx));
@@ -302,11 +309,10 @@ async function handleInlineGenerate(tabId: number, ctx: InlineContext, epoch: nu
   await setTabState("suggest", tabId, undefined);
   // Kept like any generated value, so it is not lost if the page never submits.
   await addGeneratorHistory(password);
-  await closeMenu(tabId, ctx);
+  await releaseMenu(tabId, ctx);
   const origin = new URL(ctx.url).origin;
   // The new and confirm fields of this frame's form, a login form's only one otherwise; no username, no submit.
   const [res] = await fillInFrames(tabId, { frameIds: [ctx.frameId] }, { mode: "login", inline: ctx, origin, username: "", password, passwordOnly: true, generated: true, epoch });
-  await setTabState("inline", tabId, undefined);
   // Asked now, not only on submit: a sign-up that submits in a way the page hides (or never navigates) would
   // otherwise leave the account with a password no one saved. The submit later refreshes the username.
   if (res?.result.filled) await offerGeneratedSave(tabId, ctx.frameId, ctx.url, password);
@@ -314,9 +320,7 @@ async function handleInlineGenerate(tabId: number, ctx: InlineContext, epoch: nu
 }
 
 async function fillSignupAccount(tabId: number, ctx: InlineContext, epoch: number, value: string): Promise<FillResult> {
-  await closeMenu(tabId, ctx);
-  // Release this menu before filling so we cannot clear the next field's menu on return.
-  await setTabState("inline", tabId, undefined);
+  await releaseMenu(tabId, ctx);
   return fillActiveField(tabId, ctx.frameId, { origin: new URL(ctx.url).origin, value, inline: ctx, epoch });
 }
 
@@ -394,13 +398,10 @@ async function handleInlineFill(tabId: number, ctx: InlineContext, id: string, e
     await chrome.action.openPopup().catch(() => undefined);
     throw new Error(REPROMPT_MESSAGE);
   }
-  await closeMenu(tabId, ctx);
-  menuCache.delete(tabId);
-  const res = ctx.kind === "login"
-    ? await executeInlineLoginFill(tabId, ctx, id, epoch)
-    : await executeInlineFormFill(tabId, ctx, id, epoch);
-  await setTabState("inline", tabId, undefined);
-  return res;
+  await releaseMenu(tabId, ctx);
+  return ctx.kind === "login"
+    ? executeInlineLoginFill(tabId, ctx, id, epoch)
+    : executeInlineFormFill(tabId, ctx, id, epoch);
 }
 
 async function handlePanel(req: Extract<FrameRequest, { type: "inlineGenerator" | "inlineCopy" }>, ctx: InlineContext): Promise<unknown> {
@@ -419,15 +420,13 @@ async function handleUnlockedMenu(req: MenuFrameRequest, tabId: number, ctx: Inl
       await touchAutoLock();
       // Run openConditional before closing the menu so errors (e.g. expired request) can render inside menu.html.
       await openConditional(tabId, ctx.frameId, new URL(ctx.url).origin, req.itemId, req.credentialId);
-      await closeMenu(tabId, ctx);
-      menuCache.delete(tabId);
-      await setTabState("inline", tabId, undefined);
+      await releaseMenu(tabId, ctx);
       return null;
     }
     case "inlineBlock": {
       const host = pageHost(ctx.url);
       if (host) await updatePrivate((d) => (d.blocked = [...d.blocked.filter((h) => h !== host), host]));
-      await closeMenu(tabId, ctx);
+      await releaseMenu(tabId, ctx);
       return null;
     }
     case "inlineNewLogin": {
@@ -464,6 +463,8 @@ export async function handleFrame(req: FrameRequest, tabId: number): Promise<unk
     await chrome.action.openPopup().catch(() => undefined);
     return null;
   }
-  if (!(await isUnlocked())) return { kind: ctx.kind, locked: true, items: [], create: false, alias: false, signup: false, generator: false } satisfies MenuData;
+  if (req.type === "inlineList" && !(await isUnlocked()))
+    return { kind: ctx.kind, locked: true, items: [], create: false, alias: false, signup: false, generator: false } satisfies MenuData;
+  await requireUnlocked();
   return handleUnlockedMenu(req, tabId, ctx, epoch);
 }
