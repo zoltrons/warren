@@ -8,7 +8,7 @@ import { detectSsoClick } from "./sso-detect.ts";
 import { containerOf, fadeRemove, mountOverlay, mountTriggerIcon, type TriggerIcon } from "./inline-trigger.ts";
 import { watchForPasswordField } from "./collector/field-watcher.ts";
 import { deepAll, shadowOf } from "./collector/shadow-dom.ts";
-import { eventElement, submitPresses, userEdited, userFocused } from "./gestures.ts";
+import { eventElement, isQuiet, setQuiet, submitPresses, userEdited, userFocused } from "./gestures.ts";
 import type { PageApi } from "./page.ts";
 import { fieldAt, fieldName, fieldOf, picking, startPicker, stopPicker } from "./picker.ts";
 
@@ -70,8 +70,6 @@ let dismissed: HTMLInputElement | undefined;
 let gen = 0;
 /** Last login field focused, also when the menu had nothing to offer: a later passkey request reopens it. */
 let focusedLogin: HTMLInputElement | undefined;
-/** The fill itself focuses fields: do not reopen the menu right away. */
-let quietUntil = 0;
 
 /** Where the menu's field is, in this document's viewport. */
 function anchorBox(a: HTMLElement): Box {
@@ -191,7 +189,7 @@ let opening: HTMLInputElement | undefined;
 
 async function open(el: HTMLInputElement) {
   if (anchor === el && !host?.isConnected) close(); // the page removed the menu: this focus opens a new one
-  if (anchor === el || drawnAbove === el || triggerIcon?.el === el || opening === el || dismissed === el || Date.now() < quietUntil) return;
+  if (anchor === el || drawnAbove === el || triggerIcon?.el === el || opening === el || dismissed === el || isQuiet()) return;
   const mine = ++gen;
   const details = api.collectActive(el);
   opening = el;
@@ -251,7 +249,7 @@ async function show(el: HTMLInputElement, mine: number, details: ReturnType<type
     if (el !== anchor) close();
     return;
   }
-  if (Date.now() < quietUntil) return;
+  if (isQuiet()) return;
   close();
   // Row metrics come from the menu's own CSS (popup.css, body.frame): 44 px rows, 4 px frame padding, a 45 px footer.
   const height = Math.min(r.rows, 5) * 44 + 8 + (r.footer ? 45 : 0);
@@ -305,6 +303,7 @@ function handleArrowDown(e: KeyboardEvent, field: Element | undefined): boolean 
   if (!e.isTrusted || e.altKey || e.repeat) return false;
   if (focusOpenMenu(e, field)) return true;
   if (host || drawnAbove || !askable(field) || active() !== field) return false;
+  setQuiet(0);
   dismissed = undefined;
   void open(field);
   return true;
@@ -501,7 +500,7 @@ const COMMANDS: Record<string, (msg: Record<string, unknown>) => void> = {
   inlineHide: () => { if (window === top && remote && document.activeElement !== host) close(); },
   inlineMenuFocus: () => { if (window === top && remote) frame?.focus(); },
   inlineBack: () => { if (lastAbove) { dismissed = lastAbove; lastAbove.focus(); } },
-  inlineClose: (m) => { stopPicker(); if (m.quiet !== false) quietUntil = Date.now() + 1000; close(); },
+  inlineClose: (m) => { stopPicker(); if (m.quiet !== false) setQuiet(1000); close(); },
   pickerStop: () => stopPicker(),
   passkeyAvailable: refreshPasskeyMenu,
   barShow: (m) => { if (window === top) showBar(typeof m.token === "string" ? m.token : ""); },

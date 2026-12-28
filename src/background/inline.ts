@@ -209,10 +209,10 @@ async function closeMenu(tabId: number, ctx: InlineContext, quiet = true): Promi
 }
 
 const offerCreate = (ctx: InlineContext, logins: number) => ctx.kind === "login" && ctx.autofillType !== "OneTimeCode" && (ctx.signup || !logins);
-/** The generator panel: on any password box, and on every field of a registration form. */
-const offerPanel = (ctx: InlineContext) =>
-  ctx.kind === "login" && (ctx.signup || ctx.autofillType === "CurrentPassword" || ctx.autofillType === "NewPassword");
-const offerAlias = async (ctx: InlineContext) => ctx.kind === "login" && ctx.signup && !!(await readyAliasVendor());
+const passwordBox = (ctx: InlineContext) => ctx.autofillType === "CurrentPassword" || ctx.autofillType === "NewPassword";
+const offerPanel = (ctx: InlineContext) => ctx.kind === "login" && (ctx.signup || passwordBox(ctx));
+const offerQuickGenerate = (ctx: InlineContext) => ctx.kind === "login" && ctx.signup && passwordBox(ctx) && !ctx.suspiciousAction;
+const offerAlias = async (ctx: InlineContext) => ctx.kind === "login" && ctx.signup && !!ctx.account && !!(await readyAliasVendor());
 
 const hasUsernamePrerequisites = (usernameType: string, email: string, domain: string): boolean => {
   if (usernameType === "word") return true;
@@ -286,6 +286,7 @@ async function handleInlineList(tabId: number, ctx: InlineContext, epoch: number
   return {
     kind: ctx.kind, locked: false, items: data.items, otp: ctx.autofillType === "OneTimeCode",
     create: offerCreate(ctx, data.items.length), alias: data.alias, signup: ctx.signup, generator: offerPanel(ctx),
+    ...(offerQuickGenerate(ctx) ? { quickGenerate: true } : {}),
     ...(data.passkeys.length ? { passkeys: data.passkeys } : {}),
     ...(data.morePasskeys ? { morePasskeys: true } : {}),
     ...(username ? { username } : {}),
@@ -294,7 +295,7 @@ async function handleInlineList(tabId: number, ctx: InlineContext, epoch: number
   };
 }
 
-/** Fills the value the generator panel shows, also into a login form's password box. */
+/** Fills the generated value, also into a login form's password box. */
 async function handleInlineGenerate(tabId: number, ctx: InlineContext, epoch: number, password: string): Promise<FillResult> {
   if (!offerPanel(ctx)) throw new Error("not a password field");
   await touchAutoLock();
@@ -312,6 +313,13 @@ async function handleInlineGenerate(tabId: number, ctx: InlineContext, epoch: nu
   return res?.result ?? { filled: false };
 }
 
+async function fillSignupAccount(tabId: number, ctx: InlineContext, epoch: number, value: string): Promise<FillResult> {
+  await closeMenu(tabId, ctx);
+  // Release this menu before filling so we cannot clear the next field's menu on return.
+  await setTabState("inline", tabId, undefined);
+  return fillActiveField(tabId, ctx.frameId, { origin: new URL(ctx.url).origin, value, inline: ctx, epoch });
+}
+
 async function handleInlineUsername(tabId: number, ctx: InlineContext, epoch: number): Promise<FillResult> {
   const naming = await privateUsername(ctx);
   if (!naming) throw new Error("no private username is offered here");
@@ -320,10 +328,7 @@ async function handleInlineUsername(tabId: number, ctx: InlineContext, epoch: nu
   await setTabState("suggest", tabId, undefined);
   const username = (shown?.nonce === ctx.nonce && shown.username) || (await coreCall<string>({ op: "generate", options: naming }));
   await addGeneratorHistory(username);
-  await closeMenu(tabId, ctx);
-  const res = await fillActiveField(tabId, ctx.frameId, { origin: new URL(ctx.url).origin, value: username, inline: ctx, epoch });
-  await setTabState("inline", tabId, undefined);
-  return res;
+  return fillSignupAccount(tabId, ctx, epoch, username);
 }
 
 async function handleInlineAlias(tabId: number, ctx: InlineContext, epoch: number): Promise<FillResult> {
@@ -332,10 +337,7 @@ async function handleInlineAlias(tabId: number, ctx: InlineContext, epoch: numbe
   await touchAutoLock();
   // The service is asked for the tab's site (generateAlias reads the active tab), never for a URL from the page.
   const alias = await generateAlias(vendor);
-  await closeMenu(tabId, ctx);
-  const res = await fillActiveField(tabId, ctx.frameId, { origin: new URL(ctx.url).origin, value: alias, inline: ctx, epoch });
-  await setTabState("inline", tabId, undefined);
-  return res;
+  return fillSignupAccount(tabId, ctx, epoch, alias);
 }
 
 /** A login matched only through the server's equivalent domains is no passkey upgrade grant (SECURITY.md 10a). */

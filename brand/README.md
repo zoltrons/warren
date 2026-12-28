@@ -57,6 +57,31 @@ one main action, the caret and switches; other buttons are a wash of it. Shadows
 take the accent's color; no gradients behind content, glows or glass. Item tiles use the six inks at full strength (`--tile-*` in
 `popup.css`) under a snow letter, night cherry on yellow.
 
+### Popup layout
+
+Use the spacing and shape tokens in `src/ui/popup.css`. In the default popup, the search box, cards, filters and
+footer actions share a 16 px page inset. Start card content and end dividers 12 px inside the card. Leave 12 px
+between blocks and 8 px between a heading and its group. Compact mode tightens the vertical spacing while
+keeping the same columns. Item details and their editor share the same label width and gap. Stack the labels
+above their values when space is tight.
+
+Use 8 px corners on fields and buttons and 12 px corners on cards and menus. Give the active field a 2 px
+inset focus ring so typing never shifts its contents. Keep row dividers 1 px thick.
+
+### Controls
+
+Use `.btn.filled` for the main action, `.btn.tonal` for a supporting action and `.btn.text` for a quiet one.
+Buttons, choices and selects start at 32 px tall. Full-width actions and footer buttons start at 36 px.
+Allow labels to wrap. Keep the smaller Fill action in vault rows so the item name leads.
+
+Keep each control in place when its state changes. A selected option still responds to hover and press.
+Disabled controls stay still. Give keyboard focus to one visible target at a time. For example, tabbing
+from a password to its reveal button moves the ring to that button. Extend pointer targets only into
+unused space between neighbors.
+
+Run `node dev/preview/build.mjs && node dev/preview/audit.mjs` to check the layout in Helium.
+`node dev/preview/shot.mjs` captures both themes. Set `HELIUM_PATH` if Helium is outside `~/Applications`.
+
 ## Store listing
 
 **Title:** Warren: Vaultwarden Client

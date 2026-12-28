@@ -75,11 +75,11 @@ export function quickActions(ctx: Ctx, id: string, uris: string[], fillable: boo
   return h(
     "div",
     { class: "quick" },
-    onSite ? h("button", { type: "button", class: "btn tonal", onclick: () => void fill(ctx, id) }, icon("fill"), t("fillThisSite")) : null,
+    onSite ? h("button", { type: "button", class: "btn filled", onclick: () => void fill(ctx, id) }, icon("fill"), t("fillThisSite")) : null,
     url
       ? h(
           "a",
-          { class: "btn text", href: url, target: "_blank", rel: "noopener noreferrer", onclick: (e: Event) => (e.preventDefault(), void chrome.tabs.create({ url })) },
+          { class: "btn tonal", href: url, target: "_blank", rel: "noopener noreferrer", onclick: (e: Event) => (e.preventDefault(), void chrome.tabs.create({ url })) },
           icon("external"),
           t("openWebsite"),
         )

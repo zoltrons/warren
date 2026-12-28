@@ -104,7 +104,7 @@ void ask<BarInfo | null>({ type: "barInfo", token }).then((r) => {
     app.replaceChildren(
       h("div", { class: "bar" }, barHeader(title, d.host), h("div", { class: "group" }, detail),
         h("div", { class: "actions row-actions" },
-          h("button", { type: "button", class: "btn neutral", onclick: () => void act("never") }, t("barNever")),
+          h("button", { type: "button", class: "btn text quiet", onclick: () => void act("never") }, t("barNever")),
           h("button", { type: "button", class: "btn filled", onclick: () => void act("save") }, t("save")),
         )),
     );
@@ -120,7 +120,7 @@ void ask<BarInfo | null>({ type: "barInfo", token }).then((r) => {
       h(
         "div",
         { class: "actions row-actions" },
-        d.kind === "add" ? h("button", { type: "button", class: "btn neutral", onclick: () => void act("never") }, t("barNever")) : null,
+        d.kind === "add" ? h("button", { type: "button", class: "btn text quiet", onclick: () => void act("never") }, t("barNever")) : null,
         h("button", { type: "button", class: "btn filled", onclick: () => void act("save") }, t(d.kind === "add" ? "save" : "barUpdate")),
       ),
     ),

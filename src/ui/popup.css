@@ -84,9 +84,7 @@
 
   /* a field: a wash with a hairline; its label inside says what it is. More contrast asked for: the 3:1 outline. */
   --edge-field: inset 0 0 0 1px rgba(120 20 55 / 0.15);
-  /* the box being typed in: its hairline darkens (3:1), and the caret does the rest. A colored ring is for what the
-     keyboard lands on; browsers match :focus-visible on every focused text box, so there it would shout at each click. */
-  --edge-typing: inset 0 0 0 1px var(--outline);
+  --edge-typing: inset 0 0 0 2px var(--focus-ring);
   --well: #fdf4f6; /* a field inside a card */
   /* what floats: the tab capsule and menus */
   --shadow-float: 0 0 0 1px rgb(0 0 0 / 0.07), 0 6px 20px -6px rgb(0 0 0 / 0.2);
@@ -102,13 +100,22 @@
   --shadow-med: 0 1px 2px rgba(0 0 0 / 0.3), 0 2px 6px 2px rgba(0 0 0 / 0.15);
   --shadow-high: 0 1px 3px rgba(0 0 0 / 0.3), 0 4px 8px 3px rgba(0 0 0 / 0.15);
 
-  /* shape, Material's corner-radius scale: extra-small 4 marks, small 8 field/chip/tile, medium 12
-     card/menu/dialog/frame, full pill buttons */
+  /* Keep the window edge, content inside cards and space between related controls independent of density. */
+  --page-inset: 16px;
+  --card-inset: 12px;
+  --related: 8px;
+  --row-pad: 8px;
+  --label-width: 5.75rem;
+  --label-gap: 10px;
+  --control-height: 32px;
+  --action-height: 36px;
+
+  /* Marks, fields and buttons, cards and menus, pills. */
   --corner-extra-small: 4px;
   --corner-small: 8px;
-  --corner-field: 8px; /* fields and buttons, as Chrome's */
+  --corner-field: var(--corner-small);
   --corner-medium: 12px;
-  --corner-card: 12px;
+  --corner-card: var(--corner-medium);
   --corner-full: 999px;
   /* disabled controls: Material's 38 % */
   --disabled: 0.38;
@@ -286,7 +293,7 @@
 }
 
 /* Asked for more contrast (the system setting): fields get the full outline. */
-@media (prefers-contrast: more) { :root, :root[data-theme] { --edge-field: inset 0 0 0 1px var(--outline); --edge-typing: inset 0 0 0 2px var(--focus-ring); } }
+@media (prefers-contrast: more) { :root, :root[data-theme] { --edge-field: inset 0 0 0 1px var(--outline); } }
 
 /* ---------- base ---------- */
 
@@ -388,8 +395,9 @@ svg.i.solid { fill: currentColor; }
 .row input:not([type="checkbox"], [type="range"], [type="file"]):focus-visible { box-shadow: var(--edge-typing); }
 .row > select:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 /* Hidden file pickers inside label controls paint the ring on their visible label. */
-label.row:has(> input[type="file"]:focus-visible) { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+label.row:has(> input[type="file"]:focus-visible),
 label.icon-btn:has(> input[type="file"]:focus-visible),
+.icon-btn:not(.add):focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 label.btn:has(> input[type="file"]:focus-visible) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus-ring); }
 /* An "on" switch is the ring's own color: a gap of the card color keeps the ring readable around it. */
 .switch input:checked:focus-visible + span { box-shadow: 0 0 0 2px var(--surface-container), 0 0 0 4px var(--focus-ring); }
@@ -397,7 +405,7 @@ label.btn:has(> input[type="file"]:focus-visible) { box-shadow: 0 0 0 2px var(--
 .row:focus-visible, .row-main:focus-visible, .body.copyable:focus-visible, .heads-main:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 /* Filled and tonal controls: a gap of the page color between the control and its ring. */
 /* :is(#app, *) only lifts the rule above the filled ones' own shadow, which would hide the ring. */
-:is(#app, *):is(.btn, .icon-btn, .chip):not(.toast-action, .menu-foot .icon-btn):focus-visible { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus-ring); }
+:is(#app, *):is(.btn, .icon-btn.add, .chip):not(.toast-action):focus-visible { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus-ring); }
 [hidden] { display: none !important; }
 .grow { flex: 1; min-width: 0; }
 .spacer { flex: 1; }
@@ -415,18 +423,19 @@ label.btn:has(> input[type="file"]:focus-visible) { box-shadow: 0 0 0 2px var(--
   display: flex;
   flex-direction: column;
   --gap: 12px; gap: var(--gap);
-  padding: 16px 16px 20px; /* Chrome's 16 px bubble inset */
+  padding: var(--page-inset) var(--page-inset) 20px;
 }
 .page.center { padding-top: 20px; }
 .page.center .brand { padding: 0; }
 
-/* ---------- header (52 px tall, 8 px side padding, space-between) ---------- */
+/* ---------- header (56 px, flush with the page content) ---------- */
 
 .top {
   display: flex; align-items: center; gap: 4px;
   min-height: 56px;
   position: sticky; top: 0; z-index: 4;
-  padding: 8px 16px; margin: -16px -16px 0;
+  padding: 8px var(--page-inset); margin: calc(-1 * var(--page-inset));
+  margin-bottom: calc(4px - var(--gap));
 }
 /* At rest the bar is the window; only once something scrolls under it does it close. */
 .page > .top::before {
@@ -456,8 +465,11 @@ label.btn:has(> input[type="file"]:focus-visible) { box-shadow: 0 0 0 2px var(--
   display: grid; place-items: center; cursor: pointer; flex: none;
   transition: background-color var(--effects-fast) var(--effects), color var(--effects-fast) var(--effects);
 }
-/* 32 px to see, 40 px to hit. */
+/* Extend the hit area into free space only. Adjacent actions must own their full visible width. */
 .icon-btn { position: relative; }
+.icon-btn::before { content: ""; position: absolute; inset: -4px; }
+:is(.top, .filter-bar, .field-card-top, .folder-search, .menu-foot) > .icon-btn::before { inset-inline: -2px; }
+:is(.field-actions, .trailing, .stepper, .location-row, .input-wrap) > .icon-btn::before, .quick-action::before { inset-inline: 0; }
 /* The heads-up (notices.ts): the app's banner, lifted over the top of the screen. It slides down when it first shows
    (a re-render keeps it still) and back up as it goes. */
 .heads-wrap {
@@ -502,24 +514,20 @@ button.heads-main { cursor: pointer; }
 }
 /* The answer: two buttons that share the row. */
 .heads-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
-.heads-actions .btn { height: 36px; }
+.heads-actions .btn { min-height: var(--action-height); }
 /* The list's bell: how many notices wait, on a small capsule at its corner. */
 .bell .count {
   position: absolute; top: -1px; right: -2px; min-width: 16px; padding: 0 4px; border-radius: 8px;
   background: var(--primary); color: var(--on-primary);
   font: 600 10px/16px var(--font); text-align: center; font-variant-numeric: tabular-nums;
 }
-.icon-btn::before { content: ""; position: absolute; inset: -4px; }
-.icon-btn:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); color: var(--on-surface); }
-.icon-btn:active { background-image: linear-gradient(var(--state-pressed), var(--state-pressed)); }
-.icon-btn:disabled { opacity: var(--disabled); cursor: default; background-image: none; }
+.icon-btn:hover:where(:not(:disabled)) { color: var(--on-surface); }
 .icon-btn.on { color: var(--primary); }
 .icon-btn.fav { color: var(--favorite); }
 .icon-btn.done { color: var(--primary); }
 .icon-btn.danger, .btn.danger:is(.text, .neutral) { color: var(--error); }
 .icon-btn.delete { color: var(--on-surface-variant); }
-.icon-btn.delete:hover { color: var(--error); }
-.icon-btn.sm { width: 2rem; height: 2rem; }
+.icon-btn.delete:enabled:hover { color: var(--error); }
 
 /* ---------- brand ---------- */
 
@@ -541,28 +549,29 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; stroke-width: 1.75; }
 /* Account lines (email, then server) read as one block under the title. */
 .brand p + p { margin-top: -6px; }
 
-/* ---------- fields (one line: what it is, then what it holds; the hairline darkens while typing) ---------- */
+/* ---------- fields (one line: what it is, then what it holds) ---------- */
 
 .field {
   display: flex; align-items: center; gap: 8px;
-  min-height: 40px; padding: 2px 4px 2px 12px;
+  min-height: 40px; padding: 4px 4px 4px var(--card-inset);
   background: var(--surface-container);
   border: 0; border-radius: var(--corner-field);
   box-shadow: var(--edge-field);
   transition: box-shadow var(--effects-fast) var(--effects);
 }
 .group .field { background: var(--well); }
-.field:hover:not(:focus-within) { box-shadow: var(--edge-field), inset 0 0 0 1px rgb(from var(--on-surface) r g b / 0.12); }
+:is(.field, .search):hover:where(:not(:focus-within)) { box-shadow: inset 0 0 0 1px var(--outline); }
 .field:has(:user-invalid) { box-shadow: inset 0 0 0 1px var(--error); }
-.field:focus-within { box-shadow: var(--edge-typing); }
-.field:has(select:focus-visible) { box-shadow: inset 0 0 0 2px var(--focus-ring); } /* no caret in a menu */
+/* Tab to a trailing action and only that action gets the ring. */
+.field:has(:is(input:not([type="file"]), textarea, select):focus),
+.search:has(input:focus), .input-wrap:has(> input:focus) { box-shadow: var(--edge-typing); }
 @media (forced-colors: active) { .field { border: 1px solid; } }
 .field input::placeholder, .field textarea::placeholder { color: var(--on-surface-variant); opacity: 0.75; }
-.field label { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.field label { flex: 1; display: flex; align-items: center; gap: var(--label-gap); min-width: 0; }
 .field label > span:first-child { flex: 0 0 7rem; line-height: 1.25; overflow-wrap: anywhere; }
 /* Long content (notes, a key, a phrase) starts level with its label; too narrow for two columns, the label goes on top. */
 .field:has(textarea, output) label { align-items: flex-start; padding-block: 8px; }
-@container (max-width: 20rem) { .field label { flex-direction: column; align-items: stretch; gap: 0; } .field label > span:first-child { flex: none; } }
+@container (max-width: 20rem) { .field label { flex-direction: column; align-items: stretch; gap: 2px; } .field label > span:first-child { flex: none; } }
 /* Sign-in, unlock, a code, the re-prompt: a box or two, no form to line up in columns. Beside "PIN" the text would start
    mid-box; the label goes on top, and the text starts at the edge. */
 .field.stacked { padding-block: 7px; }
@@ -583,7 +592,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; stroke-width: 1.75; }
 
 
 /* Selects: a plain label plus the app's chevron; the native control is transparent on top. */
-.select { position: relative; display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 2px; border-radius: var(--corner-extra-small); }
+.select { position: relative; display: inline-flex; align-items: center; gap: 4px; min-width: 0; min-height: var(--control-height); padding: 2px; border-radius: var(--corner-extra-small); }
 .select-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-body-small); font-weight: 500; color: var(--on-surface); white-space: nowrap; }
 .select > select { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .select > svg.i { color: var(--on-surface-variant); pointer-events: none; }
@@ -596,56 +605,57 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; stroke-width: 1.75; }
   border: 0; border-radius: var(--corner-medium); box-shadow: var(--shadow-float);
   font: var(--fs-body-medium) var(--font);
 }
-.select > select option { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 16px; white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
-.select > select option:hover, .select > select option:focus-visible { background: var(--state-hover); box-shadow: none; }
+.select > select option { display: flex; align-items: center; gap: 8px; min-height: var(--control-height); padding: 4px 16px; white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
+.select > select option:enabled:is(:hover, :focus-visible) { background: var(--state-hover); box-shadow: none; }
 .select > select option:checked { color: var(--link); font-weight: 500; }
 .select > select option::checkmark { order: 1; margin-inline-start: auto; color: var(--primary); }
-.select:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
 .select:has(:focus-visible) { box-shadow: 0 0 0 2px var(--focus-ring); }
-/* Inside a field the select shrinks to its value so the chevron sits right next to it. */
-.field .select:hover { background-image: none; }
+/* Inside a field the outer border already shows hover and focus. */
 .field .select:has(:focus-visible) { box-shadow: none; }
 .field .select { flex: 1; align-self: stretch; justify-content: space-between; width: auto; max-width: 100%; padding: 0; }
 .field .select-value { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-body-medium); font-weight: 500; color: var(--on-surface); }
 .field .select > svg.i { margin-inline-end: 8px; }
-.row .select, .top .select { flex: none; max-width: 60%; min-height: 32px; padding: 4px 8px 4px 12px; border-radius: var(--corner-field); background-color: var(--primary-container); }
-.field-card .select { flex: none; padding: 4px 8px; border-radius: var(--corner-field); background-color: var(--primary-container); }
+:is(.row, .top, .field-card) .select { flex: none; padding: 4px 8px 4px 12px; border-radius: var(--corner-field); background-color: var(--primary-container); }
+.row .select, .top .select { max-width: 60%; }
 :is(.row, .top, .field-card) .select:has(:focus-visible) { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 .field-card .select-value { font-size: var(--fs-body-small); font-weight: 400; color: var(--on-surface-variant); }
 .field-card .select > svg.i { color: var(--on-surface-variant); }
 .field .trailing { display: flex; align-items: center; gap: 2px; }
-.field:has(:disabled) { opacity: var(--disabled); }
+.field:has(:is(input, textarea, select):disabled), .select:has(> select:disabled):not(.field *) { opacity: var(--disabled); }
+.select > select:disabled { cursor: default; }
 .field-block { display: flex; flex-direction: column; gap: 4px; }
 
 /* ---------- buttons (rounded like fields: filled primary, outlined and text in the link color, tonal) ---------- */
 
 .btn {
-  height: 32px; padding: 0 14px;
+  min-height: var(--control-height); padding: 4px 12px;
   border: 1px solid transparent; border-radius: var(--corner-field);
   background: transparent; color: var(--on-surface);
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   font-size: var(--fs-body-medium); font-weight: 500;
-  cursor: pointer; white-space: nowrap; text-decoration: none;
+  cursor: pointer; text-align: center; overflow-wrap: anywhere; text-decoration: none;
   transition: background-color var(--effects-fast) var(--effects), border-color var(--effects-fast) var(--effects), color var(--effects-fast) var(--effects);
 }
-.btn.filled { background: var(--primary); color: var(--on-primary); box-shadow: var(--shadow-button); }
-.btn.filled:disabled { box-shadow: none; }
-.btn.filled:hover { background-image: linear-gradient(rgb(from var(--on-primary) r g b / 0.08), rgb(from var(--on-primary) r g b / 0.08)); }
-.btn.filled:active { background-image: linear-gradient(rgb(from var(--on-primary) r g b / 0.1), rgb(from var(--on-primary) r g b / 0.1)); }
-.btn.tonal { background: var(--primary-container); color: var(--on-primary-container); }
-.btn.tonal:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
-.btn.tonal:active { background-image: linear-gradient(var(--state-pressed), var(--state-pressed)); }
-.btn.neutral { border-color: var(--outline-variant); background: transparent; }
-.btn.neutral:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
-.btn.text { padding: 0 12px; }
+.btn.filled, .icon-btn.add {
+  background-color: var(--primary); color: var(--on-primary); box-shadow: var(--shadow-button);
+  --state-hover: rgb(from var(--on-primary) r g b / 0.08);
+  --state-pressed: rgb(from var(--on-primary) r g b / 0.12);
+}
+.btn.tonal { background-color: var(--primary-container); color: var(--on-primary-container); }
+.btn.neutral { border-color: var(--outline-variant); }
 .btn.text.quiet { color: var(--on-surface-variant); }
-.btn.text:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
-.btn.wide { width: 100%; height: 36px; }
+.btn.wide { width: 100%; min-height: var(--action-height); }
 .server-link { align-self: center; margin-top: -8px; }
-.login-links { display: flex; flex-direction: column; gap: 4px; padding-top: 4px; border-top: 1px solid; border-image: linear-gradient(to right, transparent, var(--outline-variant) 30% 70%, transparent) 1; }
+.login-links { display: flex; flex-direction: column; gap: 4px; padding-top: var(--related); border-top: 1px solid var(--outline-variant); }
 .login-links .btn.text { justify-content: center; }
-.btn.small { height: 32px; padding: 0 12px; font-size: var(--fs-body-small); }
-.btn:disabled { opacity: var(--disabled); cursor: default; }
+.btn.small { font-size: var(--fs-body-small); }
+/* State layers sit above the fill, including on the currently selected choice. */
+:is(.btn, .icon-btn, .chip, .filter-trigger, button.menu-item, .nav button, .row-details > summary, .select):where(:not(:disabled, .field .select, :has(> :disabled))) {
+  &:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
+  &:active { background-image: linear-gradient(var(--state-pressed), var(--state-pressed)); }
+}
+:is(.btn, .icon-btn, .chip, .filter-trigger, .nav button):disabled,
+:is(label.btn, label.icon-btn):has(> input:disabled) { opacity: var(--disabled); cursor: default; box-shadow: none; }
 .actions { display: flex; flex-direction: column; gap: 8px; }
 .actions.apart { margin-top: 0; }
 .row-actions { display: flex; flex-direction: row; justify-content: flex-end; gap: 8px; }
@@ -654,12 +664,12 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; stroke-width: 1.75; }
 
 .filter-bar {
   display: flex; align-items: center; gap: 4px;
-  margin: calc(-1 * var(--gap)) -16px 0; padding: 0 12px 8px;
+  margin: -4px -4px 0;
   anchor-name: --vault-filters;
 }
 .filter-trigger {
   display: flex; align-items: center; gap: 6px;
-  min-width: 0; height: 32px; padding: 0 8px;
+  min-width: 0; min-height: var(--control-height); padding: 0 8px;
   font-size: var(--fs-body-medium); font-weight: 500;
   background: transparent; color: var(--on-surface-variant);
   border: 0; border-radius: var(--corner-small); cursor: pointer;
@@ -668,10 +678,10 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; stroke-width: 1.75; }
 .filter-trigger, .filter-panel .menu-item {
   transition: background-color var(--effects-fast) var(--effects), color var(--effects-fast) var(--effects);
 }
-.filter-trigger:hover, .filter-trigger:has(+ :popover-open) { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
+.filter-trigger:has(+ :popover-open) { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
 .filter-trigger:has(+ :popover-open) svg.i:last-child { transform: rotate(180deg); }
 .filter-trigger[data-active="true"], .filter-bar .icon-btn[aria-pressed="true"], .filter-panel button[aria-pressed="true"] {
-  background: var(--primary-container); color: var(--on-primary-container);
+  background-color: var(--primary-container); color: var(--on-primary-container);
 }
 .filter-bar .result-count {
   margin-inline-start: auto; padding-inline: 6px; color: var(--on-surface-variant); white-space: nowrap;
@@ -704,8 +714,8 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; stroke-width: 1.75; }
 }
 .menu.filter-panel {
   position-anchor: --vault-filters; position-area: none; position-try-fallbacks: none;
-  top: anchor(bottom); left: calc(anchor(left) + 12px); width: min(anchor-size(width) - 24px, 360px);
-  max-height: min(62dvh, 400px); padding: 6px; gap: 6px;
+  top: anchor(bottom); left: calc(anchor(left) + 4px); width: min(anchor-size(width) - 8px, 360px);
+  max-height: min(62dvh, 400px); padding: var(--related); gap: var(--related);
   box-shadow: var(--shadow-float);
 }
 .filter-options { display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; }
@@ -714,7 +724,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; stroke-width: 1.75; }
 .filter-panel .filter-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
 .filter-grid button.menu-item { min-width: 0; min-height: 44px; background-color: var(--surface); }
 .filter-grid button.menu-item[aria-pressed="true"] { background-color: var(--primary-container); }
-.menu.folder-panel { padding: 8px; gap: 8px; background: var(--surface-container-high); }
+.menu.folder-panel { background: var(--surface-container-high); }
 .folder-search { display: flex; align-items: center; gap: 6px; }
 .folder-search .icon-btn { flex: none; }
 .folder-panel .filter-options { background: var(--surface); border-radius: var(--corner-small); }
@@ -758,7 +768,7 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; stroke-width: 1.75; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .chip {
-  height: 32px; padding: 0 12px;
+  min-height: var(--control-height); padding: 4px 12px;
   border-radius: var(--corner-small); border: 0;
   background: rgb(from var(--primary) r g b / 0.08); color: var(--on-surface-variant);
   display: inline-flex; align-items: center; gap: 8px;
@@ -767,17 +777,14 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; stroke-width: 1.75; }
   transition: background-color var(--effects-fast) var(--effects), border-color var(--effects-fast) var(--effects), color var(--effects-fast) var(--effects);
 }
 .chip svg.i { color: var(--on-surface-variant); }
-.chip:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
-.chip:active, .menu-item:active, .select:active, .btn.neutral:active, .btn.text:active, .quick .btn:active, .row-details > summary:active { background-image: linear-gradient(var(--state-pressed), var(--state-pressed)); }
-.chip[aria-pressed="true"] { background: var(--primary-container); color: var(--on-primary-container); }
+.chip[aria-pressed="true"] { background-color: var(--primary-container); color: var(--on-primary-container); }
 /* A selected chip leads with a check in place of its own glyph, as Material's filter chips do. */
 .chip[aria-pressed="true"] svg.i { display: none; }
 .chip[aria-pressed="true"]::before {
   content: ""; width: 1rem; height: 1rem; margin-inline-start: -4px; flex: none; background: var(--primary);
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-.chip:disabled { opacity: var(--disabled); cursor: default; }
-.chips.scroll { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; margin-block: -2px; padding: 4px 16px; }
+.chips.scroll { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--page-inset)); margin-block: -2px; padding: 4px var(--page-inset); }
 .chips.scroll::-webkit-scrollbar { display: none; }
 /* Each edge fades only while there is more to scroll that way (a scroll-driven animation of the two stops). */
 @property --fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
@@ -794,9 +801,9 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; stroke-width: 1.75; }
 }
 /* Segmented control: one choice of a few, a raised pill in a sunken track. Long labels (four username types, Turkish)
    wrap to two lines instead of clipping mid-word. */
-.chips.segmented { flex-wrap: nowrap; gap: 2px; padding: 3px; border-radius: 14px; background: var(--primary-container); }
-.chips.segmented .chip { background: none; flex: 1 1 0; min-width: 0; justify-content: center; padding: 4px 8px; height: auto; min-height: 32px; border: 0; border-radius: 11px; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
-.chips.segmented .chip[aria-pressed="true"] { background: var(--surface-container-high); color: var(--link); box-shadow: 0 1px 3px rgb(0 0 0 / 0.16); }
+.chips.segmented { flex-wrap: nowrap; gap: 2px; padding: 4px; border-radius: var(--corner-medium); background: var(--primary-container); }
+.chips.segmented .chip { background-color: transparent; flex: 1 1 0; min-width: 0; justify-content: center; padding-inline: 8px; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+.chips.segmented .chip[aria-pressed="true"] { background-color: var(--surface-container-high); color: var(--link); box-shadow: inset 0 0 0 1px var(--outline-variant), 0 1px 3px rgb(0 0 0 / 0.16); }
 .chips.segmented .chip[aria-pressed="true"]::before { display: none; }
 .chips.segmented .chip[aria-pressed="true"] svg.i { display: block; color: currentColor; }
 /* Without scroll-driven animations the end edge always fades, so a cut chip still reads as "more this way". */
@@ -805,10 +812,14 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; stroke-width: 1.75; }
 
 /* ---------- grouped lists (tonal 12 px cards, hairline dividers) ---------- */
 
-.section-title {
+.section-title, .letter {
   margin: 0;
   font-size: var(--fs-body-small); font-weight: 500; line-height: 1.3;
   color: var(--on-surface-variant);
+}
+/* A heading belongs to the content below it, including when Settings search hides earlier sections. */
+:is(.page, .settings-section, .stack) > :is(.section-title, .section-head) {
+  margin-block: 4px calc(var(--related) - var(--gap));
 }
 .group {
   display: block;
@@ -820,8 +831,8 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; stroke-width: 1.75; }
 .group, .notes, .score-card, .notice.banner, .form-row, .check-card { box-shadow: var(--shadow-card); }
 .group .check-card { border-radius: 0; box-shadow: none; }
 .row {
-  display: flex; align-items: center; gap: 12px;
-  padding: 8px 12px; min-height: 48px; width: 100%; /* row: 48 px */
+  display: flex; align-items: center; gap: var(--card-inset);
+  padding: var(--row-pad) var(--card-inset); min-height: 48px; width: 100%;
   background: transparent; border: 0; border-radius: 0;
   text-align: start; color: inherit;
   font-size: var(--fs-body-medium); line-height: var(--line);
@@ -830,25 +841,26 @@ div.logo > svg.i { width: 1.75rem; height: 1.75rem; stroke-width: 1.75; }
    `auto` keeps a row's measured height once it has been on screen; until then it is a title-and-username row, sized from
    the same tokens (.row .title, .body gap, .sub). popup.ts restores scroll by a row, not by offset. */
 .list-body .row { content-visibility: auto; contain-intrinsic-size: auto calc(var(--fs-body-medium) * 1.3 + 1px + var(--fs-body-small) * var(--line)); }
-/* After .row, whose border: 0 would otherwise erase the divider. */
-/* A divider thins out at both ends instead of cutting the card in two. */
+/* Stop at the content edges so dividers never touch a card's rounded corners. */
 .group > * + * {
   border-top: 1px solid transparent;
-  border-image: linear-gradient(to right, transparent, var(--outline-variant) 48px calc(100% - 48px), transparent) 1;
+  border-image: linear-gradient(to right, transparent var(--card-inset), var(--outline-variant) 0 calc(100% - var(--card-inset)), transparent 0) 1;
 }
 /* Settings search hides rows: the first one still showing has no line above it. */
 .group > :not([hidden]):not(:not([hidden]) ~ *) { border-top: 0; border-image: none; }
 button.row, a.row, label.row { cursor: pointer; }
 button.row:hover, a.row:hover, label.row:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
-button.row:active, a.row:active { background-image: linear-gradient(var(--state-pressed), var(--state-pressed)); }
+button.row:active, a.row:active, label.row:active { background-image: linear-gradient(var(--state-pressed), var(--state-pressed)); }
 button.row:disabled { opacity: var(--disabled); cursor: default; }
 button.row:disabled:hover { background-image: none; }
 a.row { text-decoration: none; color: var(--on-surface); }
 /* A row whose body opens the item, with its own action on the right: the button fills the row so the
    whole left side is a hit target, while the row itself paints the hover (the button is transparent). */
 .row-main {
-  flex: 1; min-width: 0; margin: -8px 0 -8px -12px; padding: 8px 0 8px 12px;
-  display: flex; align-items: center; gap: 12px;
+  flex: 1; min-width: 0;
+  margin-block: calc(-1 * var(--row-pad)); margin-inline-start: calc(-1 * var(--card-inset));
+  padding: var(--row-pad) 0 var(--row-pad) var(--card-inset);
+  display: flex; align-items: center; gap: inherit;
   background: transparent; border: 0;
   text-align: start; color: inherit;
   font-size: var(--fs-body-medium); line-height: var(--line);
@@ -860,9 +872,6 @@ a.row { text-decoration: none; color: var(--on-surface); }
    touch and keyboard still reach them. */
 .row > .quick-action { margin-inline: -6px; transition: opacity var(--effects-fast) var(--effects); }
 .row > .quick-action + .btn { margin-inline-start: 4px; }
-/* The list's Fill: a small tag, so the names lead. */
-.list-body .row > .btn.small.tonal { height: 1.625rem; padding: 0 10px; border-radius: 8px; }
-.list-body .row > .btn.small.tonal:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
 .row > .quick-action:disabled { display: none; }
 /* Collapsed rather than transparent, so a favorite star sits at the edge; the -6px margins cancel the
    row gap. Still focusable: tabbing to one opens the row up. */
@@ -927,9 +936,8 @@ a.row { text-decoration: none; color: var(--on-surface); }
 .row .sub.warn-text { color: var(--error); }
 /* A switch or file row in a form (Send, 2FA, editor) is a list row on a card surface, as Material sets switches: no
    field edge, so it is not mistaken for a box to type in. */
-.form-row, .check-card { border: 0; border-radius: var(--corner-field); background: var(--surface-container); cursor: pointer; }
-.form-row:hover, .check-card:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
-.form-row:has(input:focus-visible) { box-shadow: 0 0 0 2px var(--focus-ring); }
+.form-row, .check-card { border-radius: var(--corner-card); background-color: var(--surface-container); }
+label.row:has(input:disabled) { cursor: default; background-image: none; }
 .row select { border: 0; background: transparent; color: var(--on-surface); font-weight: 500; font-size: var(--fs-body-small); cursor: pointer; padding: 4px; border-radius: var(--corner-extra-small); }
 .row select:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
 .row input[type="text"], .row input[type="password"], .row input[type="number"], .row input[type="email"] {
@@ -937,7 +945,7 @@ a.row { text-decoration: none; color: var(--on-surface); }
   border: 1px solid transparent; border-radius: var(--corner-field);
   background: var(--well); box-shadow: var(--edge-field); padding: 6px 10px;
 }
-.row.field-row { padding-block: 8px; align-items: flex-start; }
+.row.field-row { align-items: flex-start; }
 /* Centers the 18 px glyph on the label + value pair (~36 px), level with the actions, on every field row. */
 .row.field-row > svg.i:first-child { margin-top: 9px; }
 .row.field-row > .field-actions { margin-top: 2px; }
@@ -955,7 +963,6 @@ a.row { text-decoration: none; color: var(--on-surface); }
   background: var(--well); box-shadow: var(--edge-field); padding-inline-end: 2px;
   transition: border-color var(--effects-fast) var(--effects), box-shadow var(--effects-fast) var(--effects);
 }
-.input-wrap:focus-within { box-shadow: var(--edge-typing); }
 .input-wrap > input[type],
 .row .input-wrap > input,
 .field-card .input-wrap > input { flex: 1; min-width: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: 6px 4px 6px 8px; font-size: var(--fs-body-medium); }
@@ -1002,13 +1009,8 @@ a.row { text-decoration: none; color: var(--on-surface); }
 
 /* A–Z headers (section label: 12 px / 600, muted) */
 /* A letter index reads as a heading like Favorites and Cards above it: same size and weight. */
-.letter {
-  margin: 8px 0 0;
-  font-size: var(--fs-body-small); font-weight: 500; line-height: 1.3;
-  color: var(--on-surface-variant);
-}
-.list-body { display: flex; flex-direction: column; gap: 8px; }
-.list-body > .group + :is(.letter, .section-title) { margin-top: 8px; }
+.list-body { display: flex; flex-direction: column; gap: var(--related); }
+.list-body > * + :is(.letter, .section-title, .section-head) { margin-top: var(--related); }
 .list-body > .empty { margin-top: 2px; }
 
 /* monogram / favicon tile: a small solid square in one of the inks */
@@ -1062,13 +1064,12 @@ a.row { text-decoration: none; color: var(--on-surface); }
 
 .search {
   display: flex; align-items: center; gap: 8px;
-  height: 2.25rem; padding: 0 4px 0 12px;
+  height: 2.25rem; padding: 0 4px 0 var(--card-inset);
   border: 0; border-radius: var(--corner-field);
   background: var(--surface-container); color: var(--on-surface-variant); box-shadow: var(--edge-field);
   flex: 1; min-width: 0;
   transition: border-color var(--effects-fast) var(--effects), box-shadow var(--effects-fast) var(--effects);
 }
-.search:focus-within { box-shadow: var(--edge-typing); }
 .page > .search { flex: none; }
 /* The vault's search is led by the rabbit. */
 .search:has(> .lead) { padding-inline-start: 7px; }
@@ -1081,7 +1082,7 @@ a.row { text-decoration: none; color: var(--on-surface); }
 
 .error {
   display: flex; gap: 8px; align-items: flex-start;
-  padding: 10px 14px; border-radius: var(--corner-medium);
+  padding: var(--card-inset); border-radius: var(--corner-card);
   background: var(--error-container); color: var(--error);
   font-size: var(--fs-body-small);
 }
@@ -1100,17 +1101,17 @@ a.row { text-decoration: none; color: var(--on-surface); }
   color: var(--on-surface-variant); font-size: var(--fs-body-small);
 }
 .notice svg.i { color: var(--on-surface-variant); }
-.notice.warn { padding: 10px 14px; border-radius: var(--corner-medium); background: var(--error-container); color: var(--error); }
+.notice.warn { padding: var(--card-inset); border-radius: var(--corner-card); background: var(--error-container); color: var(--error); }
 .notice.warn svg.i { color: var(--error); }
 .notice.info, .notice.info svg.i { color: var(--success); }
 /* A banner with actions (vault list) is a card: the icon sits in the same 32 px column as list tiles below it. */
 .notice.banner, .notice.banner.warn {
-  align-items: flex-start; gap: 12px; padding: 12px;
+  align-items: flex-start; gap: var(--card-inset); padding: var(--card-inset);
   border: 0; border-radius: var(--corner-card);
   background: var(--surface-container); color: var(--on-surface-variant);
 }
 .notice.banner strong { color: var(--on-surface); font-weight: 500; }
-.notice.banner > svg.i { margin-top: 0; margin-inline: 7px; }
+.notice.banner > svg.i { margin-top: 0; margin-inline: 8px; }
 .notice.banner > div { flex: 1; min-width: 0; }
 .notice.banner .caption { margin: 2px 0 8px; }
 .notice.banner .row-actions { justify-content: flex-start; flex-wrap: wrap; }
@@ -1161,11 +1162,10 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 }
 /* The other tabs' names are in their tooltips, and for screen readers. */
 .nav button:not([aria-current="page"]) .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.nav button:hover { color: var(--on-surface); background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
-.nav button[aria-current="page"] { background: var(--primary-container); color: var(--on-surface); }
+.nav button:enabled:hover { color: var(--on-surface); }
+.nav button[aria-current="page"] { background-color: var(--primary-container); color: var(--on-surface); }
 .nav button[aria-current="page"] svg.i { color: var(--primary); }
 .nav button:focus-visible { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus-ring); }
-.nav button:disabled { opacity: var(--disabled); cursor: default; }
 @container (max-width: 16rem) { .nav button { min-width: 0; padding: 0 9px; } .nav .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 
 /* ---------- confirm dialog ("fill anyway?") ---------- */
@@ -1181,7 +1181,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .confirm .actions:has(> :nth-child(3)) { flex-direction: column; align-items: stretch; }
 .confirm::backdrop { background: rgb(0 0 0 / 0.32); }
 
-/* ---------- popover menu (Chrome's: 8 px radius, 8 px vertical padding, full-width 32 px items) ---------- */
+/* ---------- popover menu (card radius, 8 px vertical padding, full-width 32 px items) ---------- */
 
 .menu {
   /* Anchored to its button (showPopover({ source })): below it, right edges aligned, flipped when it would not fit. */
@@ -1199,12 +1199,12 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .menu::backdrop { background: transparent; }
 .menu-item {
   display: flex; align-items: center; gap: 8px;
-  min-height: 32px; padding: 4px 16px;
+  min-height: var(--control-height); padding: 4px 16px;
   border: 0; border-radius: 0;
   background: transparent; color: var(--on-surface);
   font-size: var(--fs-body-medium); text-align: start; cursor: pointer;
 }
-.menu-item:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
+.menu-item[role="status"] { cursor: default; }
 .menu-item[aria-checked="true"] { color: var(--link); }
 .menu-item svg.i { color: var(--on-surface-variant); }
 .menu-item:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
@@ -1215,12 +1215,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 
 .suggestions { display: flex; flex-direction: column; gap: 8px; }
 .add-page { align-self: flex-start; }
-/* Long labels wrap instead of pushing past the edge (large text, narrow panel). */
-.btn.add-page { white-space: normal; height: auto; min-height: 32px; text-align: start; }
-/* New item / New Send: the one filled control in the header, so creating stays the obvious action. */
-.icon-btn.add { background: var(--primary); color: var(--on-primary); box-shadow: var(--shadow-button); }
-.icon-btn.add:hover { color: var(--on-primary); background-image: linear-gradient(rgb(from var(--on-primary) r g b / 0.12), rgb(from var(--on-primary) r g b / 0.12)); }
-.icon-btn.add:active { background-image: linear-gradient(var(--state-pressed), var(--state-pressed)); }
+.btn.add-page { text-align: start; }
 
 /* skeletons */
 .skeleton { pointer-events: none; }
@@ -1236,26 +1231,24 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 
 .hero { display: flex; align-items: center; gap: 12px; }
 /* The bar's own 12 px under its buttons are the gap; the page's on top of them left a hole. */
-.top + .hero { margin-top: calc(-1 * var(--gap)); }
+.top + .hero { margin-top: -4px; }
 .hero .body { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
 .hero h1 { margin: 0; font-size: var(--fs-title-large); font-weight: 500; line-height: 1.25; word-break: break-word; }
 .hero .sub { color: var(--on-surface-variant); font-size: var(--fs-body-small); }
 /* An item is a table: names in one column, values in the next, tools at the end. */
 @container (min-width: 20.01rem) {
+  .editor .field label > span:first-child { flex-basis: var(--label-width); }
   .item-page .field-row { min-height: 44px; align-items: center; }
   .item-page .field-row > svg.i:first-child { display: none; }
-  .item-page .field-row > .body:has(> .label), .item-page .totp-row > .body > .body { display: grid; grid-template-columns: 5.75rem minmax(0, 1fr); align-items: baseline; gap: 2px 10px; }
+  .item-page .field-row > .body:has(> .label), .item-page .totp-row > .body > .body { display: grid; grid-template-columns: var(--label-width) minmax(0, 1fr); align-items: baseline; gap: 2px var(--label-gap); }
   .item-page .field-row .label { font-size: var(--fs-body-medium); overflow-wrap: anywhere; }
   .item-page .field-row > .body > .badge { grid-column: 2; margin-top: 0; }
-  .item-page .totp-row > .body > .totp-next { margin: 4px 0 2px calc(5.75rem + 10px); }
+  .item-page .totp-row > .body > .totp-next { margin: 4px 0 2px calc(var(--label-width) + var(--label-gap)); }
   /* Every row's tools, websites and files too, in the same columns. */
   .item-page .row > .field-actions, .item-page .field-row:has(.value.mono) > .field-actions { margin-top: 0; gap: 0; }
   .item-page .row > .field-actions .icon-btn { width: 1.75rem; height: 1.75rem; }
 }
 .quick { display: flex; flex-wrap: wrap; gap: 8px; }
-.quick .btn { border-color: transparent; background: var(--primary-container); color: var(--on-primary-container); }
-.quick .btn.tonal { background: var(--primary); color: var(--on-primary); box-shadow: var(--shadow-button); }
-.quick .btn:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
 .caption a, .warn-card a { color: var(--link); }
 .caption { margin: -4px 0 0; font-size: var(--fs-body-small); color: var(--on-surface-variant); }
 /* A status under its value (strength, expiry): a dot and a word in its ink. */
@@ -1270,7 +1263,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 /* The security report's score: the number in the level's colour, the label as a badge. */
 .score-card {
   display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px;
-  padding: 12px 16px; background: var(--surface-container); border-radius: var(--corner-card);
+  padding: var(--card-inset); background: var(--surface-container); border-radius: var(--corner-card);
 }
 .score-card .body { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .score-card .caption { flex-basis: 100%; margin: 0; }
@@ -1280,7 +1273,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 .score-num.s2, .score-num.s3 { color: var(--success); }
 .notes {
   background: var(--surface-container); border-radius: var(--corner-card);
-  padding: 8px 12px; font-size: var(--fs-body-medium);
+  padding: var(--row-pad) var(--card-inset); font-size: var(--fs-body-medium);
   white-space: pre-wrap; word-break: break-word;
 }
 
@@ -1340,10 +1333,9 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 
 /* ---------- editor ---------- */
 
-.editor .section-title { margin-top: 2px; }
 .field-card {
   display: flex; flex-direction: column; gap: 2px;
-  padding: 5px; border-radius: var(--corner-medium);
+  padding: 4px; border-radius: var(--corner-field);
   /* A website box's input is borderless, so the box is the field and has its edge. */
   background: var(--surface-container); box-shadow: var(--edge-field);
 }
@@ -1360,7 +1352,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
   border: 1px solid transparent; border-radius: var(--corner-small);
   background: transparent; padding: 4px 8px; font-size: var(--fs-body-medium);
 }
-.field-card input.name { font-weight: 500; }
+.field-card input.name { font-weight: 500; padding-inline-start: 7px; }
 .field-card-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .field-card-col.grow { flex: 1; }
 .field-card-col > label { padding: 2px 9px 0; font-size: var(--fs-body-small); color: var(--on-surface-variant); } /* 9: lines up with the text inside the box's 1 px border */
@@ -1388,22 +1380,21 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
   border-radius: var(--corner-small); padding: 4px 6px; font-size: var(--fs-body-small); color: var(--on-surface-variant);
   cursor: pointer;
 }
-.field-card.add, .field-card[data-row="passkey"] { box-shadow: var(--shadow-card); } /* holds something, is not typed into */
-.field-card.add { gap: 8px; padding: 10px; border-radius: var(--corner-card); }
+.field-card.add, .field-card[data-row="passkey"] { border-radius: var(--corner-card); box-shadow: var(--shadow-card); }
+.field-card.add { gap: var(--related); padding: var(--related); }
 .field-card.add input { min-height: 34px; background: var(--well); box-shadow: var(--edge-field); }
 .add-field { align-self: flex-start; }
 .add-field-row { display: flex; flex-wrap: wrap; gap: 4px; }
-.check-card { padding: 8px 12px 8px 13px; min-height: 48px; } /* 13: lines up with a field's text, inside its 1 px border */
 .editor-footer {
   position: sticky; bottom: 0; z-index: 3;
-  margin: auto -16px -20px;
-  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  margin: auto calc(-1 * var(--page-inset)) -20px;
+  padding: 12px var(--page-inset) calc(12px + env(safe-area-inset-bottom));
   border-image: linear-gradient(var(--surface-container), var(--surface-container)) fill 0 / / 0 100vmax; box-shadow: var(--shadow-foot);
 }
 .editor-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .editor-footer > .error { flex: 1 0 100%; }
 .editor-footer.stack { flex-direction: column; align-items: stretch; }
-.editor-footer .btn { height: 36px; }
+.editor-footer .btn { min-height: var(--action-height); }
 .editor-footer .btn.wide { width: auto; min-width: 96px; }
 .editor-footer.stack .btn.wide { width: 100%; }
 
@@ -1412,7 +1403,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 /* The generated value: one quiet card, the value as large as fits one line, regenerate beside it, one line under it. */
 .generated {
   display: flex; flex-direction: column; gap: 12px;
-  padding: 18px 12px 16px; /* the rows' inset below, so the value starts on their labels' line */
+  padding: 16px var(--card-inset);
   background: var(--surface-container);
   border-radius: var(--corner-card); box-shadow: var(--shadow-hero);
 }
@@ -1476,7 +1467,7 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 /* The bits' info button keeps the line's height: 24px is still a full touch target. */
 .generated-meta .icon-btn { width: 24px; height: 24px; margin: -4px 0; }
 .bits-info { text-align: start; margin-top: 8px; }
-.stack { display: flex; flex-direction: column; gap: 12px; }
+.stack { display: flex; flex-direction: column; gap: var(--gap, 12px); }
 /* A form of boxed fields inside a card (an emergency invitation). */
 .group > form.stack { padding: 12px; }
 .row.stack { align-items: stretch; gap: 8px; }
@@ -1494,21 +1485,26 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 /* Generator rows: the stepper or the charset chips drop under their label when the row runs out of width. */
 .row:has(> .chips), .row:has(> .stepper) { flex-wrap: wrap; }
 .row:has(> .chips) { row-gap: 6px; }
-.stepper { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-inline-end: -7px; }
+.stepper { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-inline: auto -7px; }
 .stepper .value-badge { min-width: 28px; text-align: center; color: var(--on-surface); }
-.stepper input.value-badge { width: 40px; height: 28px; padding: 0; border: 0; border-radius: var(--corner-small); background: var(--well); box-shadow: var(--edge-field); }
+.stepper input.value-badge { width: 40px; height: var(--control-height); padding: 0; border: 0; border-radius: var(--corner-field); background: var(--well); box-shadow: var(--edge-field); }
 .stepper input.value-badge:focus-visible { box-shadow: var(--edge-typing); }
-.stepper .icon-btn { width: 2rem; height: 2rem; }
 .row .chips { flex: 0 1 auto; min-width: 0; justify-content: flex-end; }
 /* The label keeps its width; chips that do not fit beside it wrap under it. */
 .row:has(> .chips) > .body { flex: 1 0 auto; }
-.row .chips .chip { padding: 0 10px; gap: 4px; }
-/* Charset toggles: a neutral selected layer with a primary check, so four of them do not read as four blue blocks. */
-.row .chips .chip[aria-pressed="true"] { background: var(--selected); color: var(--on-surface); }
+/* Reserve the check's width when off, so toggling a set never moves the next target. */
+.row .chips .chip { padding-inline: 10px; gap: 4px; }
+.row .chips .chip[aria-pressed="false"] { padding-inline: calc(10px + 0.5rem); background-color: transparent; box-shadow: var(--edge-field); }
+.row .chips .chip[aria-pressed="true"] { background-color: var(--selected); color: var(--on-surface); }
+/* The last enabled set is required. Keep its check and label legible. */
+.row .chips .chip:disabled { opacity: 1; background-color: var(--state-hover); color: var(--on-surface-variant); }
+@container (max-width: 20rem) {
+  .row > .chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex-basis: 100%; }
+  .row .chips .chip { justify-content: center; }
+}
 /* A collapsible block of rows inside a group: the summary is a row with a turning chevron. */
 .row-details > summary { list-style: none; cursor: pointer; }
 .row-details > summary::-webkit-details-marker { display: none; }
-.row-details > summary:hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); }
 .row-details > summary svg.i { color: var(--on-surface-variant); transition: transform var(--spatial-fast) var(--spatial); }
 .row-details[open] > summary svg.i { transform: rotate(180deg); }
 .row-details > .row:not(summary) { border-top: 1px solid var(--outline-variant); padding-inline-start: 24px; }
@@ -1534,8 +1530,11 @@ h1[tabindex="-1"]:focus-visible { box-shadow: none; }
 #app.has-foot .toast { bottom: calc(var(--foot) + 12px); }
 .toast.error-toast { background: var(--error); color: var(--on-primary); }
 .toast svg.i { color: currentColor; }
-.btn.text.toast-action { margin: -4px -8px -4px 4px; color: var(--inverse-primary); }
-.btn.text.toast-action:hover { background-image: linear-gradient(rgb(from var(--inverse-on-surface) r g b / 0.08), rgb(from var(--inverse-on-surface) r g b / 0.08)); }
+.btn.text.toast-action {
+  margin: -4px -8px -4px 4px; color: var(--inverse-primary);
+  --state-hover: rgb(from var(--inverse-on-surface) r g b / 0.08);
+  --state-pressed: rgb(from var(--inverse-on-surface) r g b / 0.12);
+}
 .btn.text.toast-action:focus-visible { box-shadow: 0 0 0 2px var(--inverse-surface), 0 0 0 4px var(--inverse-primary); }
 /* A re-render while the toast is up keeps it where it is; only a new one slides in. */
 .toast.still { animation: none; }
@@ -1570,23 +1569,48 @@ body.frame .row { min-height: 44px; padding: 4px 12px; border-radius: var(--corn
 body.frame .row .tile { width: 28px; height: 28px; }
 /* Chrome's dropdown rows are quiet: a bare key (card, person) glyph instead of the list's colored monograms. */
 body.frame .row .tile:not(:has(img)):not(.card-tile) { background: transparent; box-shadow: none; color: var(--on-surface-variant); }
-body.frame .menu-foot .icon-btn:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 body.frame .row .title { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.frame .quick-generate :is(svg.i, .title) { color: var(--primary); }
+/* Keep both actions readable inside the fixed 44 px option and 36 px footer. */
+@container (max-width: 310px) {
+  body.frame .menu-foot .row { padding: 0 4px 0 12px; gap: 4px; }
+}
+@container (max-width: 285px) {
+  body.frame .menu-foot .row { padding-inline: 0; }
+  body.frame .menu-foot .row .title { white-space: normal; max-height: 36px; }
+}
+@container (max-width: 235px) {
+  body.frame .quick-generate .sub { display: none; }
+  body.frame .quick-generate .title { white-space: normal; }
+}
 /* The keyboard row is a filled highlight, as in Chrome's dropdown, not a ring. */
 body.frame .row:focus-visible, body.frame .row[aria-selected="true"] { box-shadow: none; background: var(--selected); }
 body.frame .note { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 12px; text-align: start; color: var(--error); font-size: var(--fs-body-medium); }
 body.frame .note.info { color: var(--on-surface-variant); }
 /* The generator panel in the menu's place (menu-generator.ts). Its height goes to content.ts; a short viewport scrolls it. */
 .panel-scroll { height: 100%; overflow-y: auto; overscroll-behavior: contain; }
-.gen-panel { flex: none; outline: 0; padding: 8px 12px 4px; }
-.gen-panel .panel-top { display: flex; align-items: center; justify-content: space-between; }
-.gen-panel .panel-value { margin: 10px 0 8px; padding: 10px 12px; border: 1px solid var(--outline-variant); border-radius: var(--corner-small); font-size: var(--fs-title-small); text-align: start; }
-body.frame .gen-panel .row { min-height: 45px; padding: 4px 0; border-radius: 0; cursor: default; }
-body.frame .gen-panel .row + .row, body.frame .gen-panel .panel-rows > .row, body.frame .gen-panel .panel-rows + .row { border-top: 1px solid var(--outline-variant); }
+.gen-panel { outline: 0; padding: 0 var(--card-inset) 4px; }
+.gen-panel .panel-top { justify-content: space-between; gap: var(--related); flex-wrap: nowrap; }
+.gen-panel .panel-top > .select { margin-inline-start: 0; max-width: calc(100% - 80px); }
+.gen-panel .panel-value { margin: 4px 0 var(--related); padding: 8px 12px; border: 1px solid var(--outline-variant); border-radius: var(--corner-small); font-size: var(--fs-title-small); text-align: start; }
+.gen-panel .row-actions { margin-block: var(--related); }
+body.frame .gen-panel .row { min-height: 40px; padding: 4px 0; border-radius: 0; cursor: default; }
+body.frame .gen-panel label.row { cursor: pointer; }
+.gen-panel .panel-rows > .row, .gen-panel .panel-rows + .row { border-top: 1px solid var(--outline-variant); }
+@container (min-width: 280px) {
+  .panel-rows.paired { display: grid; grid-template-columns: 1fr 1fr; }
+  .panel-rows.paired .slider-row { grid-column: 1 / -1; }
+  body.frame .paired label:first-of-type { padding-inline-end: var(--card-inset); }
+  body.frame .paired label:last-of-type { padding-inline-start: var(--card-inset); border-inline-start: 1px solid var(--outline-variant); }
+}
 body.frame .gen-panel .row .title { color: var(--on-surface-variant); }
 .gen-panel .stepper { margin-inline-end: 0; }
-.gen-panel .stepper input.value-badge { width: 52px; }
-.gen-panel .panel-foot { display: flex; justify-content: flex-end; }
+@container (max-width: 235px) {
+  .gen-panel { padding-inline: 4px; }
+  .gen-panel .panel-top, .gen-panel .slider-row { gap: 4px; flex-wrap: nowrap; }
+  .gen-panel .panel-top > .select { max-width: calc(100% - 72px); }
+  body.frame .gen-panel label.row .title { white-space: normal; }
+}
 body.frame .row > svg.i { margin-inline: 5px; }
 .bar { display: flex; flex-direction: column; gap: 12px; padding: 12px; } /* + the frame's 4 px: Chrome's 16 px bubble inset; the frame grows to its content (bar.ts) */
 .bar .top { position: static; align-items: flex-start; gap: 12px; min-height: 0; margin: 0; padding: 0; background: transparent; }
@@ -1606,6 +1630,18 @@ body.frame .bar .group > * + * { border-top: 1px solid var(--outline-variant); b
 .bar .sub { color: var(--on-surface-variant); font-size: var(--fs-body-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar-mark { width: 32px; height: 32px; flex: none; }
 .bar .error { margin: 0; }
+.bar .row-actions .btn { min-height: var(--action-height); }
+.bar .row-actions .filled { min-width: 96px; margin-inline-start: auto; }
+@container (max-width: 320px) {
+  .bar .group .row { padding-inline: var(--related); gap: var(--related); }
+  .bar .group .label { width: 5rem; }
+}
+@container (max-width: 280px) {
+  .bar { gap: var(--related); padding: var(--related); }
+  .bar .group label.row:has(> input) { display: grid; gap: 4px; }
+  .bar .group input.value { width: 100%; }
+  .bar .row-actions .text { padding-inline: 4px; }
+}
 
 /* ---------- motion ---------- */
 
@@ -1700,9 +1736,8 @@ html[data-nav="fade"]::view-transition-old(root), html[data-nav="fade"]::view-tr
 /* ---------- width and density (Settings → Appearance) ---------- */
 [data-width="wide"] body:not(.panel):not(.frame) { width: 480px; }
 [data-width="extraWide"] body:not(.panel):not(.frame) { width: 600px; }
-html[data-compact="on"]:not(.frame) .row { min-height: 40px; padding-block: 4px; }
-html[data-compact="on"]:not(.frame) .row-main { margin-block: -4px; padding-block: 4px; }
-html[data-compact="on"]:not(.frame) .page { --gap: 8px; }
+html[data-compact="on"]:not(.frame) .row { min-height: 40px; --row-pad: 4px; }
+html[data-compact="on"]:not(.frame) .page { --gap: var(--related); }
 .page > .btn.text.small:not(.server-link), .page > .chip.small { align-self: flex-start; }
 
 /* ---------- Large Type, notes toggle, rendered notes, warning sub-line ---------- */
@@ -1713,7 +1748,7 @@ html[data-compact="on"]:not(.frame) .page { --gap: 8px; }
 .large .ch small { font-size: var(--fs-body-small); font-weight: 400; color: var(--on-surface-variant); font-family: inherit; }
 .section-head .btn.text { color: var(--on-surface-variant); }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.chip.small { padding: 0 10px; font-size: var(--fs-body-small); min-height: 32px; }
+.chip.small { padding-inline: 10px; }
 .row .sub.warn { color: var(--error); }
 .notes.md { white-space: normal; }
 .notes.md p { margin: 0 0 8px; white-space: pre-wrap; }

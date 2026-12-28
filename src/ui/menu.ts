@@ -1,5 +1,6 @@
 // Inline menu (menu.html), framed by the content script under a login / card / identity field.
 // An extension page, so the website cannot read the list. Fill happens in the service worker.
+import type { GeneratorPanel } from "../shared/generator-panel.ts";
 import type { FrameRequest, MenuData, MenuItem } from "../shared/messages.ts";
 import { guardClicks, h, send as ask, t } from "./dom.ts";
 import { icon } from "./icons.ts";
@@ -43,10 +44,21 @@ function passkeyRows(d: OpenMenu): HTMLElement[] {
 }
 
 function actionRows(d: OpenMenu): (HTMLElement | null)[] {
+  if (d.quickGenerate) {
+    const generate = opt(icon("generator"), t("inlineGenerateFill"), t("appName"), () => {
+      generate.disabled = true;
+      void ask<GeneratorPanel>({ type: "inlineGenerator", nonce }).then((r) => {
+        if (!r.ok) return showErr(r.error);
+        fire({ type: "inlineGenerate", nonce, value: r.data.value })();
+      });
+    });
+    generate.classList.add("quick-generate");
+    return [generate];
+  }
   return [
     d.username ? opt(icon("user"), t("inlinePrivateUsername"), d.username, fire({ type: "inlineUsername", nonce }), `${t("inlinePrivateUsername")}, ${d.username}`) : null,
-    d.create ? opt(icon("plus"), t(d.signup ? "createAccount" : "saveNewLogin"), t("appName"), () => void ask({ type: "inlineNewLogin", nonce })) : null,
     d.alias ? opt(icon("mail"), t("inlineAlias"), t("appName"), fire({ type: "inlineAlias", nonce })) : null,
+    d.create ? opt(icon("plus"), t(d.signup ? "createAccount" : "saveNewLogin"), t(d.signup ? "saveNewLogin" : "appName"), fire({ type: "inlineNewLogin", nonce })) : null,
   ];
 }
 
@@ -114,7 +126,7 @@ async function render() {
       "div",
       { class: "menu-foot" },
       row(icon("key"), t("managePasswords"), "", () => void ask({ type: "inlineOpen", nonce })),
-      d.kind === "login" && !d.otp ? h("button", { type: "button", class: "icon-btn sm", "aria-label": t("saveNewLogin"), title: t("saveNewLogin"), onclick: () => void ask({ type: "inlineNewLogin", nonce }) }, icon("addCircle")) : null,
+      d.kind === "login" && !d.otp && (!d.create || d.quickGenerate) ? h("button", { type: "button", class: "icon-btn sm", "aria-label": t("saveNewLogin"), title: t("saveNewLogin"), onclick: fire({ type: "inlineNewLogin", nonce }) }, icon("addCircle")) : null,
       d.generator ? h("button", { id: "open-generator", type: "button", class: "icon-btn sm", "aria-label": t("generator"), title: t("generator"), onclick: showPanel }, icon("generator")) : null,
       // Settings → Blocked websites undoes it.
       h("button", { type: "button", class: "icon-btn sm", "aria-label": t("hideOnSite"), title: t("hideOnSite"), onclick: () => void ask({ type: "inlineBlock", nonce }) }, icon("eyeOff")),

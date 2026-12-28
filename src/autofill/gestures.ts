@@ -10,21 +10,25 @@ export const eventElement = (e: Event): Element | undefined => {
  * The user's own last pointer press or Tab. A page can focus a field from script and measure the menu it gets
  * (how many cards, locked or not): only a focus the user caused opens one.
  */
-let gesture: { target: Element | undefined; at: number; x?: number; y?: number } = { target: undefined, at: 0 };
+// Suppress focus changes from the fill itself only until the next real gesture (e.g. alias → password).
+let gesture: { target: Element | undefined; at: number; x?: number; y?: number; quietUntil: number } = { target: undefined, at: 0, quietUntil: 0 };
 let lastKey: { target: Element | undefined; at: number } = { target: undefined, at: 0 };
 let presses = 0;
 
 addEventListener("pointerdown", (e) => {
   if (!e.isTrusted) return;
-  gesture = { target: eventElement(e), at: Date.now(), x: e.clientX, y: e.clientY };
+  gesture = { target: eventElement(e), at: Date.now(), x: e.clientX, y: e.clientY, quietUntil: 0 };
   presses++;
 }, true);
 addEventListener("keydown", (e) => {
   if (!e.isTrusted) return;
-  if (e.key === "Tab") gesture = { target: undefined, at: Date.now() };
+  if (e.key === "Tab") gesture = { target: undefined, at: Date.now(), quietUntil: 0 };
   if (!e.repeat && (e.key === "Enter" || e.key === " ")) presses++;
   lastKey = { target: eventElement(e), at: Date.now() };
 }, true);
+
+export const isQuiet = (): boolean => Date.now() < gesture.quietUntil;
+export const setQuiet = (ms: number): void => { gesture.quietUntil = ms > 0 ? Date.now() + ms : 0; };
 
 /** The press landed on the field's box: a floating label or icon drawn over it took the press, the page focused it. */
 const pressedOn = (el: Element) => {

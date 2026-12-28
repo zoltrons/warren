@@ -2659,6 +2659,9 @@
   "reportNoTotp": {
     "message": "İki adımlı kod sunulan ama kurulmamış siteler"
   },
+  "inlineGenerateFill": {
+    "message": "Parola üret ve doldur"
+  },
   "inlineAlias": {
     "message": "Yeni e-posta takma adı"
   },

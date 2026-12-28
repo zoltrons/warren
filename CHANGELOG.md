@@ -2,6 +2,23 @@
 
 All notable changes to Warren. Versions match the `v*` release tags.
 
+## Unreleased
+
+### Changed
+
+- Registration password fields offer **Generate and fill password** in one click. The inline generator
+  takes less space, and Fill and Save have larger targets. E-mail aliases appear only in account fields.
+- Section headings sit closer to their groups, and filter menus line up with vault cards. Item values stay in the
+  same column when you switch to editing. A stronger outline shows which field has focus.
+- Buttons and pickers have consistent heights and feedback. The password generator keeps its character
+  choices in place when you change them and arranges them in two columns on narrow screens.
+
+### Fixed
+
+- Moving straight from an alias to the password field no longer leaves the menu hidden for a second.
+- Clicking the edge of Show Password or Open Website could open the adjacent menu. Tabbing to a button
+  inside a field or to a switch now highlights only the focused control.
+
 ## 0.1.9 — 2026-12-24
 
 ### Security

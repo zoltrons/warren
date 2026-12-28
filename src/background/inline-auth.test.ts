@@ -5,7 +5,7 @@ import "../shared/uint8-polyfill.ts"; // Node 24 in CI
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { parseFrameRequest, parsePageRequest } from "../shared/messages.ts";
+import { type MenuData, parseFrameRequest, parsePageRequest } from "../shared/messages.ts";
 import { i18n } from "./i18n-stub.test.ts";
 
 const session: Record<string, unknown> = {};
@@ -242,10 +242,16 @@ test("the generator panel: on any password box, within the site's length, stored
     session["inline:1"] = { ...ctx, autofillType: "Email" };
     await assert.rejects(ask({ type: "inlineGenerator" }), /password field/);
     await assert.rejects(ask({ type: "inlineCopy", value: "x" }), /password field/);
+    const menu = async () => (await ask({ type: "inlineList" })) as MenuData;
+    const signup = { ...ctx, signup: true, autofillType: "NewPassword" };
+    session["inline:1"] = signup;
+    assert.equal((await menu()).quickGenerate, true);
+    session["inline:1"] = { ...signup, suspiciousAction: "other.test" };
+    assert.equal((await menu()).quickGenerate, undefined);
     session["inline:1"] = { ...ctx, autofillType: "CurrentPassword", password: { maxLength: 12 } };
-    const list = (await ask({ type: "inlineList" })) as { generator: boolean; signup: boolean };
-    assert.deepEqual([list.signup, list.generator], [false, true]);
-    assert.equal(asked.length, 0, "nothing is generated until the panel opens");
+    const list = await menu();
+    assert.deepEqual([list.signup, list.generator, list.quickGenerate], [false, true, undefined]);
+    assert.equal(asked.length, 0, "opening the menu never generates a password");
     const panel = (await ask({ type: "inlineGenerator", options: { length: 40, special: false } })) as { value: string; options: Record<string, unknown> };
     assert.deepEqual([panel.value, panel.options.type, panel.options.length, panel.options.special], ["Panel-pw", "password", 12, false]);
     assert.deepEqual([asked.at(-1)?.length, asked.at(-1)?.special, asked.at(-1)?.minNumber], [12, false, 1]);

@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// Screenshots the preview in both themes with Playwright's WebKit.
+// Screenshots the preview in both themes with Helium.
 //   node dev/preview/build.mjs && node dev/preview/shot.mjs [outDir] [--only list,item,menu,...]
 // --only shoots just those scenes (scene names below, plus menu, bar, inline) for a fast UI loop.
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { extname, join, normalize } from "node:path";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { webkit } from "playwright-core";
+import { chromium } from "playwright-core";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, "out");
@@ -34,16 +34,7 @@ const server = createServer((req, res) => {
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${server.address().port}`;
 
-// Use any installed WebKit build; the pinned Playwright revision may not be downloaded.
-function webkitPath() {
-  const cache = join(homedir(), "Library/Caches/ms-playwright");
-  if (!existsSync(cache)) return undefined;
-  const build = readdirSync(cache).filter((d) => d.startsWith("webkit-")).sort().at(-1);
-  const run = build ? join(cache, build, "pw_run.sh") : undefined;
-  return run && existsSync(run) ? run : undefined;
-}
-
-const browser = await webkit.launch({ executablePath: webkitPath() });
+const browser = await chromium.launch({ executablePath: process.env.HELIUM_PATH ?? join(homedir(), "Applications/Helium.app/Contents/MacOS/Helium") });
 const errors = [];
 
 async function open(path, { width = 380, height = 600 } = {}) {
@@ -179,14 +170,16 @@ for (const scheme of ["light", "dark"]) {
     await page.screenshot({ path: join(shots, `${scheme}-${name}.png`) });
     await page.close();
   }
-  // Frame sizes as content.ts sets them: the menu for three rows plus its footer, the bar at its fitted height.
-  for (const [frame, size] of [["menu", { width: 320, height: 185 }], ["bar", { width: 380, height: 212 }]]) {
-    if (!want(frame)) continue;
-    const page = await open(`/${frame}.html`, size);
+  // Match content.ts: 44 px per menu option plus the footer and padding. The bar reports its own height.
+  for (const [name, frame, rows] of [["menu", "menu", 3], ["bar", "bar", 0], ["signup-menu", "menu", 1], ["signup-bar", "bar", 0]]) {
+    const signup = name.startsWith("signup");
+    if (!want(signup ? "signup" : frame)) continue;
+    const page = await open(`/${frame}.html${signup ? "?scene=signup" : ""}`, rows ? { width: 320, height: rows * 44 + 53 } : {});
     await page.emulateMedia({ colorScheme: scheme });
+    if (frame === "bar") await page.setViewportSize({ width: 380, height: await page.evaluate(() => Math.ceil(document.querySelector(".bar").getBoundingClientRect().height) + 8) });
     await page.waitForTimeout(200);
-    await page.screenshot({ path: join(shots, `${scheme}-${frame}.png`) });
-    if (frame === "menu") {
+    await page.screenshot({ path: join(shots, `${scheme}-${name}.png`) });
+    if (name === "menu") {
       // The generator panel, in the height it asks content.ts for.
       await page.getByRole("button", { name: "Generator" }).click();
       await page.waitForTimeout(400);

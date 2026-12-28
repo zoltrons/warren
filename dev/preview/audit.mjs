@@ -1,14 +1,13 @@
 #!/usr/bin/env node
-// Measures the rendered preview and reports geometry that is off the design grid:
-// page inset 12, card radius 8, row height 48, one text column per screen, tab bar ~52.
-//   node dev/preview/audit.mjs
+// Measure visible controls in Helium and check the default popup's layout.
+//   node dev/preview/build.mjs && node dev/preview/audit.mjs
+import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
-import { existsSync, readdirSync } from "node:fs";
-import { webkit } from "playwright-core";
+import { chromium } from "playwright-core";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, "out");
@@ -27,15 +26,7 @@ const server = createServer((req, res) => {
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${server.address().port}`;
 
-function webkitPath() {
-  const cache = join(homedir(), "Library/Caches/ms-playwright");
-  if (!existsSync(cache)) return undefined;
-  const build = readdirSync(cache).filter((d) => d.startsWith("webkit-")).sort().at(-1);
-  const run = build ? join(cache, build, "pw_run.sh") : undefined;
-  return run && existsSync(run) ? run : undefined;
-}
-
-const browser = await webkit.launch({ executablePath: webkitPath() });
+const browser = await chromium.launch({ executablePath: process.env.HELIUM_PATH ?? join(homedir(), "Applications/Helium.app/Contents/MacOS/Helium") });
 const page = await browser.newPage({ viewport: { width: 380, height: 600 } });
 
 /** Runs in the page: returns the geometry of one screen. */
@@ -45,20 +36,26 @@ function measure() {
     return { x: +r.x.toFixed(1), y: +r.y.toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1), r: +r.right.toFixed(1) };
   };
   const q = (s) => document.querySelector(s);
-  const qa = (s) => [...document.querySelectorAll(s)];
+  const qa = (s) => [...document.querySelectorAll(s)].filter((el) => el.getClientRects().length);
   const pageEl = q(".page");
   const rows = qa(".row").filter((r) => !r.closest(".nav") && !r.classList.contains("skeleton"));
   const cols = [...new Set(rows.map((r) => rect(r.querySelector(".body") ?? r).x))].sort((a, b) => a - b);
   const iconCols = [...new Set(rows.map((r) => (r.querySelector(":scope > svg.i") ? rect(r.querySelector(":scope > svg.i")).x : null)).filter((v) => v !== null))].sort((a, b) => a - b);
-  const groups = qa(".group").map(rect);
+  const groups = qa(".group").map((el) => ({ ...rect(el), radius: getComputedStyle(el).borderRadius }));
+  const value = q(".item-page .field-row .value, #edit-username");
   const switches = qa(".switch").map(rect);
-  const titles = qa(".section-title, .letter").map((e) => ({ text: e.textContent.trim().slice(0, 12), ...rect(e) }));
+  const titles = qa(".section-title, .letter").map((e) => {
+    const next = e.nextElementSibling;
+    const gap = next?.matches(".group") ? next.getBoundingClientRect().top - e.getBoundingClientRect().bottom : null;
+    return { text: e.textContent.trim().slice(0, 12), gap, ...rect(e) };
+  });
   const nav = q(".nav");
   return {
     viewport: { w: innerWidth, h: innerHeight, scrollH: document.documentElement.scrollHeight },
     page: pageEl ? { padding: getComputedStyle(pageEl).padding, ...rect(pageEl) } : null,
     header: q(".top") ? rect(q(".top")) : null,
     groups,
+    valueX: value && rect(value).x,
     rows: rows.length,
     rowHeights: [...new Set(rows.map((r) => rect(r).h))].sort((a, b) => a - b),
     textColumns: cols,
@@ -74,12 +71,12 @@ const scenes = {
   list: async () => page.getByRole("searchbox").waitFor(),
   item: async () => {
     await page.getByRole("searchbox").waitFor();
-    await page.getByRole("listitem").filter({ hasText: "GitHub" }).click();
+    await page.getByRole("listitem").filter({ hasText: "GitHub" }).first().locator(".row-main").click();
     await page.getByRole("heading", { name: "GitHub" }).waitFor();
   },
   editor: async () => {
     await page.getByRole("searchbox").waitFor();
-    await page.getByRole("listitem").filter({ hasText: "GitHub" }).click();
+    await page.getByRole("listitem").filter({ hasText: "GitHub" }).first().locator(".row-main").click();
     await page.getByRole("button", { name: "Edit" }).click();
   },
   settings: async () => {
@@ -92,15 +89,74 @@ const scenes = {
   },
 };
 
+async function checkControls(name) {
+  if (name === "list") {
+    const fill = await page.locator(".list-body .row > .btn.small.tonal").first().boundingBox();
+    assert.ok(fill && fill.height >= 32, "vault Fill matches other compact buttons");
+  }
+  if (name === "item") {
+    // The next button's extended hit area used to steal the edge of Show Password.
+    const reveal = page.getByRole("button", { name: "Show Password", exact: true });
+    assert.ok(await reveal.evaluate((button) => {
+      const r = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(r.right - 2, r.top + r.height / 2));
+    }), "Show Password owns its right edge");
+  }
+  if (name === "editor") {
+    const password = page.locator("#edit-password");
+    await password.press("Tab");
+    const field = page.locator(".field:has(#edit-password)");
+    const action = field.locator(".icon-btn:focus-visible");
+    await action.waitFor();
+    await page.waitForTimeout(250);
+    const shadow = (el) => getComputedStyle(el).boxShadow;
+    assert.notEqual(await action.evaluate(shadow), "none", "keyboard focus is visible");
+    assert.equal(await field.evaluate(shadow), await page.locator(".field:has(#edit-name)").evaluate(shadow), "only the focused button has a ring");
+    const folder = await page.locator("#edit-folder").boundingBox();
+    assert.ok(folder && folder.height >= 32, "folder picker is as tall as a button");
+  }
+  if (name === "generator") {
+    const sets = page.locator(".row .chip");
+    const positions = () => sets.evaluateAll((buttons) => buttons.map((b) => b.getBoundingClientRect().toJSON()));
+    const before = await positions();
+    await sets.last().hover();
+    assert.notEqual(await sets.last().evaluate((b) => getComputedStyle(b).backgroundImage), "none", "selected sets respond to hover");
+    await sets.last().click();
+    await page.locator('.row .chip[aria-pressed="false"]').waitFor();
+    assert.deepEqual(await positions(), before, "changing character sets keeps every target in place");
+  }
+}
+
 for (const [name, run] of Object.entries(scenes)) {
   await page.goto(`${base}/?scene=${name}`);
   await page.waitForTimeout(250);
   await run();
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(450);
   const m = await page.evaluate(measure);
   console.log(`\n## ${name}`);
   console.log(JSON.stringify(m, null, 1));
+  assert.equal(m.overflowX, 0, name);
+  assert.ok(m.groups.every((g) => g.x === 16 && g.r === m.viewport.w - 16 && g.radius === "12px"), name);
+  assert.ok(m.titles.every((t) => t.gap === null || t.gap === 8), name);
+  if (name === "editor" || name === "item") assert.equal(m.valueX, 130, name);
+  if (name === "list" || name === "settings") assert.deepEqual(m.textColumns, [72], name);
+  await checkControls(name);
 }
+
+await page.setViewportSize({ width: 300, height: 97 });
+await page.goto(`${base}/menu.html?scene=signup`);
+const generate = await page.getByRole("option", { name: "Generate and fill password" }).boundingBox();
+assert.equal(generate?.height, 44);
+await page.waitForTimeout(450); // guardClicks requires a visibly settled frame.
+await page.locator("#open-generator").click();
+await page.getByRole("switch", { name: "Symbols" }).waitFor();
+const panel = await page.locator(".gen-panel").boundingBox();
+const fill = await page.getByRole("button", { name: "Fill", exact: true }).boundingBox();
+assert.ok(panel && panel.height + 8 <= 300 && fill && fill.width >= 120 && fill.height >= 36, "compact signup generator");
+await page.setViewportSize({ width: 300, height: 340 });
+await page.goto(`${base}/bar.html?scene=signup`);
+const save = await page.getByRole("button", { name: "Save", exact: true }).boundingBox();
+assert.ok(save && save.width >= 96 && save.height >= 36, "signup save target");
 
 await browser.close();
 server.close();

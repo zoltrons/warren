@@ -284,7 +284,10 @@ await step("inline menu: a site with a login only offers Create account on a reg
   await menu.getByRole("button", { name: "Add a login" }).waitFor(); // the footer's plus, whatever the list holds
   await loginPage.goto(`${SITE}/register`);
   await loginPage.click("#u");
-  await (await frameOf(loginPage, "menu.html")).getByRole("option", { name: "Create account" }).waitFor();
+  const signup = await frameOf(loginPage, "menu.html");
+  await signup.getByRole("option", { name: "Create account" }).waitFor();
+  assert.equal(await signup.getByRole("button", { name: "Add a login" }).count(), 0);
+  assert.equal(await signup.getByRole("option", { name: "Generate and fill password" }).count(), 0);
 });
 
 await step("inline menu: a registration form offers a new e-mail alias once a service is set up, and fills it", async () => {
@@ -315,6 +318,12 @@ await step("inline menu: a registration form offers a new e-mail alias once a se
     assert.equal(seen.length, 1);
     assert.match(seen[0]!.url, /^\/api\/alias\/random\/new\?hostname=localhost$/);
     assert.equal(seen[0]!.key, "sl-inline-key");
+    // Let the alias frame fade out so frameOf cannot select it instead of the password menu.
+    await loginPage.locator("[data-warren=menu]").waitFor({ state: "detached" });
+    await loginPage.click("#p");
+    const passwords = await frameOf(loginPage, "menu.html");
+    await passwords.getByRole("option", { name: "Generate and fill password" }).waitFor();
+    assert.equal(await passwords.getByRole("option", { name: "New e-mail alias" }).count(), 0);
   } finally {
     stub.close();
     await page.evaluate(() => chrome.runtime.sendMessage({ type: "setAliasSettings", settings: { vendor: "simplelogin", token: "", baseUrl: "", domain: "", prefix: false } }));
@@ -718,6 +727,42 @@ await step("save bar: a submitted new login is offered and saved", async () => {
   assert.deepEqual([c?.login.password, c?.login.uris[0].uri], ["bar-pass", SITE]);
 });
 
+async function checkAndRemoveSignup(username: string, password: string) {
+  const s = await apiSession(vaultUser);
+  const c = (await s.ciphers()).find((x) => x.login?.username === username && !x.deletedDate);
+  assert.equal(c?.login.password, password);
+  // Restore the site's logins so later steps see the same menu.
+  await call(BASE, "DELETE", `/api/ciphers/${c.id}`, { token: s.token });
+  s.done();
+  if (page.isClosed()) await reopenPopup();
+  await page.evaluate(() => chrome.runtime.sendMessage({ type: "sync", force: true }));
+}
+
+await step("sign-up: generate and fill once, explicitly save, then sign back in with the saved login", async () => {
+  const username = "quick@signup.test";
+  await loginPage.goto(`${SITE}/signup-spa`);
+  await loginPage.fill("#em", username);
+  await loginPage.click("#p");
+  const menu = await frameOf(loginPage, "menu.html");
+  await menu.getByRole("option", { name: "Generate and fill password" }).click();
+  const bar = await frameOf(loginPage, "bar.html");
+  const save = bar.getByRole("button", { name: "Save", exact: true });
+  await save.waitFor();
+  const password = await loginPage.inputValue("#p");
+  assert.ok(password.length >= 12);
+  assert.deepEqual(await values(loginPage, ["em", "p", "rep"]), [username, password, password]);
+  assert.equal(await bar.locator("input").inputValue(), username);
+  await save.click();
+  await loginPage.waitForFunction(() => !document.querySelector("[data-warren=bar]"));
+  await loginPage.goto(`${SITE}/login`);
+  await loginPage.click("#u");
+  const signIn = await frameOf(loginPage, "menu.html");
+  await signIn.getByText(username, { exact: true }).click();
+  await loginPage.waitForFunction(() => (document.getElementById("p") as HTMLInputElement).value !== "");
+  assert.deepEqual(await fieldValues(), [username, password]);
+  await checkAndRemoveSignup(username, password);
+});
+
 await step("inline generator on a sign-up: the save bar asks at once, and the e-mail is the username", async () => {
   await loginPage.goto(`${SITE}/signup-spa`);
   await loginPage.fill("#name", "Gen Person");
@@ -738,14 +783,7 @@ await step("inline generator on a sign-up: the save bar asks at once, and the e-
   assert.equal(await bar.locator("datalist option").count(), 0);
   await bar.getByRole("button", { name: "Save", exact: true }).click();
   await loginPage.waitForFunction(() => !document.querySelector("[data-warren=bar]"));
-  const s = await apiSession(vaultUser);
-  const c = (await s.ciphers()).find((x) => x.login?.username === "gen-user@signup.test" && !x.deletedDate);
-  assert.equal(c?.login.password, shown);
-  // Gone again, so later groups see the site's logins as before (a sixth row would scroll the menu).
-  await call(BASE, "DELETE", `/api/ciphers/${c.id}`, { token: s.token });
-  s.done();
-  if (page.isClosed()) await reopenPopup();
-  await page.evaluate(() => chrome.runtime.sendMessage({ type: "sync", force: true }));
+  await checkAndRemoveSignup("gen-user@signup.test", shown);
 });
 
 await step("inline menu: a login form with a sign-up's marks is a login; its generator panel fills the one it shows", async () => {
@@ -753,6 +791,7 @@ await step("inline menu: a login form with a sign-up's marks is a login; its gen
   await loginPage.click("#p");
   const menu = await frameOf(loginPage, "menu.html");
   await menu.getByRole("button", { name: "Generator" }).waitFor();
+  assert.equal(await menu.getByRole("option", { name: "Generate and fill password" }).count(), 0);
   assert.equal(await menu.getByRole("option", { name: "Create account" }).count(), 0);
   await menu.getByRole("button", { name: "Generator" }).click();
   const value = menu.locator("output");

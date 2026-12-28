@@ -2659,6 +2659,9 @@
   "reportNoTotp": {
     "message": "Two-step codes available but not set up"
   },
+  "inlineGenerateFill": {
+    "message": "Generate and fill password"
+  },
   "inlineAlias": {
     "message": "New e-mail alias"
   },

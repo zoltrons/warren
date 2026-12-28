@@ -6,7 +6,6 @@ import type { MenuData, PageMatches, Request, Response, State, VaultItem, VaultL
 type Json = Record<string, unknown>;
 
 const scene = new URLSearchParams(location.search).get("scene") ?? "list";
-const page = location.pathname;
 
 function translate(key: string, subs: string[]): string {
   const entry = (messages as Record<string, { message: string }>)[key];
@@ -254,10 +253,12 @@ function respond(req: Request): Response<unknown> {
         },
       };
     case "inlineList":
+      if (scene === "signup") return { ok: true, data: { ...menuData, items: [], signup: true, create: true, quickGenerate: true } };
       return { ok: true, data: menuData };
     case "loginPasskeys":
       return { ok: true, data: [] };
     case "barInfo":
+      if (scene === "signup") return { ok: true, data: { kind: "add", host: "example.test", username: "alex@example.test", generated: true } };
       return { ok: true, data: { kind: "add", host: "github.com", username: "octo" } };
     case "fill":
       return { ok: true, data: { filled: false, reason: "noMatch" } };
@@ -271,12 +272,10 @@ const chromeStub = {
   runtime: {
     getManifest: () => ({ version: "0.1.9", manifest_version: 3, name: "Warren" }),
     sendMessage: async (req: Request) => {
-      if (page.includes("menu") && req.type === "inlineList") return { ok: true, data: menuData };
       if ((req as { type: string }).type === "inlineGenerator") {
         const changed = (req as { options?: object }).options;
         return { ok: true, data: { value: "ApgR@4!M4@cYFxBQK7qi", bits: 120, options: { type: "password", length: 20, numWords: 5, pinLength: 4, numbers: true, special: true, capitalize: true, includeNumber: true, ...changed } } };
       }
-      if (page.includes("bar") && req.type === "barInfo") return { ok: true, data: { kind: "add", host: "github.com", username: "octo" } };
       return respond(req);
     },
   },

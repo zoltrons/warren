@@ -143,7 +143,7 @@ export type Response<T = State> = { ok: true; data: T } | { ok: false; error: st
 export interface MenuItem { id: string; type: number; name: string; sub: string; site?: string; }
 export interface MenuData {
   kind: FieldKind; locked: boolean; otp?: boolean; items: MenuItem[]; passkeys?: PasskeyCandidate[]; morePasskeys?: boolean;
-  create: boolean; alias: boolean; signup: boolean; generator: boolean; username?: string;
+  create: boolean; alias: boolean; signup: boolean; generator: boolean; quickGenerate?: true; username?: string;
   suspiciousAction?: string; ssoHint?: string;
 }
 export type BarInfo =

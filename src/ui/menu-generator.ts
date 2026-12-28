@@ -2,7 +2,6 @@
 import type { GeneratorPanel, PanelOptions } from "../shared/generator-panel.ts";
 import { levelForBits } from "../shared/strength.ts";
 import { checkedOf, h, inputVal, rangeInput, send as ask, switchOf, t, withChevron } from "./dom.ts";
-import { icon } from "./icons.ts";
 import { strengthOfLevel } from "./vault-schema.ts";
 import { colorize, iconButton } from "./vault-ui.ts";
 
@@ -37,6 +36,7 @@ function sliderRow([key, label, min, max]: SliderSpec, value: number, change: Ch
 function drawControls(into: HTMLElement, options: GeneratorPanel["options"], change: Change): void {
   const at = [...into.querySelectorAll("input")].findIndex((el) => el === document.activeElement);
   const { slider, switches } = CONTROLS[options.type];
+  into.classList.toggle("paired", options.type === "password");
   into.replaceChildren(
     sliderRow(slider, options[slider[0]], change),
     ...switches.map(([key, label]) => switchRow(t(label), options[key], (on) => change({ [key]: on }))),
@@ -51,16 +51,16 @@ function drawMeter(meter: HTMLElement, bits: number | undefined): void {
   meter.setAttribute("aria-label", strength?.label ?? "");
 }
 
-/** Copy, regenerate, fill: `show` hands them the value on screen, `undefined` while a new one is on its way. */
-function actions({ nonce, fail }: PanelHost, regenerate: () => void): { bar: HTMLElement; show: (value: string | undefined) => void } {
+/** Copy and fill use only the value on screen, never a previous generation. */
+function actions({ nonce, fail }: PanelHost) {
   let value: string | undefined;
-  const copy = h("button", { type: "button", class: "btn tonal small", onclick: () => {
+  const copy = h("button", { type: "button", class: "btn tonal small wide", onclick: () => {
     if (value) void ask<boolean>({ type: "inlineCopy", nonce, value }).then((r) => {
       if (!r.ok) fail(r.error);
       else if (r.data) copy.textContent = t("copiedOnly");
     });
   } }, t("copy"));
-  const fill = h("button", { type: "button", class: "btn filled small", onclick: () => {
+  const fill = h("button", { type: "button", class: "btn filled small wide", onclick: () => {
     if (value) void ask({ type: "inlineGenerate", nonce, value }).then((r) => { if (!r.ok) fail(r.error); });
   } }, t("fill"));
   const show = (next: string | undefined) => {
@@ -68,7 +68,7 @@ function actions({ nonce, fail }: PanelHost, regenerate: () => void): { bar: HTM
     copy.disabled = fill.disabled = !next;
     copy.textContent = t("copy");
   };
-  return { bar: h("div", { class: "panel-top" }, copy, iconButton("refresh", t("regenerate"), regenerate), fill), show };
+  return { bar: h("div", { class: "row-actions" }, copy, fill), show };
 }
 
 /** Draws the panel in the list's place. The options are stored only while "Use as default" is on. */
@@ -82,7 +82,7 @@ export function openGenerator(host: PanelHost): void {
 
   async function generate(): Promise<void> {
     const mine = ++latest;
-    top.show(undefined); // never the value of options already changed
+    buttons.show(undefined); // never the value of options already changed
     const r = await ask<GeneratorPanel>({ type: "inlineGenerator", nonce: host.nonce, ...(changed ? { options: changed } : {}), save });
     if (mine !== latest || !panel.isConnected) return;
     if (!r.ok) return host.fail(r.error);
@@ -94,26 +94,25 @@ export function openGenerator(host: PanelHost): void {
     }
     defaults.hidden = r.data.options.type === "pin"; // the panel never opens on a PIN
     drawControls(controls, r.data.options, change);
-    top.show(r.data.value);
+    buttons.show(r.data.value);
   }
   const change: Change = (patch) => {
     changed = { ...changed, ...patch };
     void generate();
   };
 
-  const top = actions(host, () => void generate());
+  const buttons = actions(host);
   const type = h("select", { "aria-label": t("generatorType"), onchange: (e: Event) => change({ type: typeOf(inputVal(e)) }) }, ...TYPES.map(([value, key]) => h("option", { value }, t(key))));
   const defaults = switchRow(t("useAsDefault"), false, (on) => { save = on; if (on) void generate(); });
   const panel = h(
     "div",
     { class: "gen-panel", role: "group", tabindex: "-1", "aria-label": t("generator") },
-    top.bar,
+    h("div", { class: "row panel-top" }, iconButton("back", t("back"), host.back), withChevron(type), iconButton("refresh", t("regenerate"), () => void generate())),
     h("div", { class: "panel-value" }, output),
     meter,
-    h("div", { class: "row" }, title(t("generatorType")), withChevron(type)),
+    buttons.bar,
     controls,
     defaults,
-    h("div", { class: "panel-foot" }, h("button", { type: "button", class: "icon-btn sm", "aria-label": t("back"), title: t("back"), onclick: host.back }, icon("back"))),
   );
   host.app.replaceChildren(h("div", { class: "panel-scroll" }, panel));
   // The page sizes the frame (content.ts): it follows the panel, whose rows depend on the type.
