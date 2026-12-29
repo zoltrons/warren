@@ -4,6 +4,11 @@ All notable changes to Warren. Versions match the `v*` release tags.
 
 ## Unreleased
 
+### Security
+
+- Guided password changes fill only one unambiguous change form in a single frame, refuse forms that submit to another
+  site or downgrade HTTPS, and skip filling when the form names a different account.
+
 ### Added
 
 - Immediate UI (`uiMode: "immediate"`) now supports combined passkey and saved-password selection (`password: true`)
@@ -18,6 +23,10 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - TROY cards now show the official logo in the vault list and card details.
 - Search, empty states and action buttons now look consistent across the vault, Settings and Send.
 - Icon feedback is smoother, and turning animations off keeps sync and hover icons still.
+- Guided password changes now follow website password rules (within organization policy), work on dynamically loaded
+  and single-page-app forms, and open the site's homepage when `/.well-known/change-password` is unsupported.
+- Password save and update prompts now match logins using hidden `autocomplete="username"` fields when no visible
+  username field is shown.
 
 ### Fixed
 
@@ -25,6 +34,9 @@ All notable changes to Warren. Versions match the `v*` release tags.
   and enforces transient user activation.
 - Rounded icon backgrounds no longer cut off the corners of the vault icon.
 - The generator now animates when its tab opens and no longer keeps a separate copy of the last password for animation.
+- Password save and update prompts no longer appear (or are dismissed) when a site rejects the change through form
+  validation, mismatched confirmation fields, or visible error alerts, and overlapping triggers no longer generate or
+  fill duplicate passwords.
 
 ## 0.1.9.1 — 2026-12-28
 
