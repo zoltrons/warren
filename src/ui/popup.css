@@ -231,7 +231,8 @@
   --well: #170a11;
   --segmented-track: var(--surface-dim);
   --shadow-float: 0 0 0 1px rgba(255 211 220 / 0.1), 0 8px 24px -6px rgb(0 0 0 / 0.6);
-  --shadow-card: inset 0 0 0 0.5px rgba(255 211 220 / 0.1), inset 0 1px 0 rgba(255 247 248 / 0.05), 0 6px 16px -6px rgba(0 0 0 / 0.5);
+  /* Outset hairline (not inset spread): Blink fills tall corner-shape: squircle cards (~17,300+ px, e.g. ungrouped sorts) with an inset spread shadow. */
+  --shadow-card: 0 0 0 0.5px rgba(255 211 220 / 0.1), inset 0 1px 0 rgba(255 247 248 / 0.05), 0 6px 16px -6px rgba(0 0 0 / 0.5);
   --shadow-hero: inset 0 0 0 0.5px rgba(255 211 220 / 0.14), inset 0 1px 0 rgba(255 247 248 / 0.08), 0 12px 28px -8px rgba(0 0 0 / 0.65);
   --shadow-bar: 0 0.5px 0 rgba(255 211 220 / 0.12), 0 8px 20px -6px rgba(0 0 0 / 0.6);
   --shadow-foot: 0 -0.5px 0 rgba(255 211 220 / 0.12), 0 -8px 20px -8px rgba(0 0 0 / 0.55);
@@ -288,7 +289,7 @@
     --well: #170a11;
     --segmented-track: var(--surface-dim);
     --shadow-float: 0 0 0 1px rgba(255 211 220 / 0.1), 0 8px 24px -6px rgb(0 0 0 / 0.6);
-    --shadow-card: inset 0 0 0 0.5px rgba(255 211 220 / 0.1), inset 0 1px 0 rgba(255 247 248 / 0.05), 0 6px 16px -6px rgba(0 0 0 / 0.5);
+    --shadow-card: 0 0 0 0.5px rgba(255 211 220 / 0.1), inset 0 1px 0 rgba(255 247 248 / 0.05), 0 6px 16px -6px rgba(0 0 0 / 0.5);
     --shadow-hero: inset 0 0 0 0.5px rgba(255 211 220 / 0.14), inset 0 1px 0 rgba(255 247 248 / 0.08), 0 12px 28px -8px rgba(0 0 0 / 0.65);
     --shadow-bar: 0 0.5px 0 rgba(255 211 220 / 0.12), 0 8px 20px -6px rgba(0 0 0 / 0.6);
     --shadow-foot: 0 -0.5px 0 rgba(255 211 220 / 0.12), 0 -8px 20px -8px rgba(0 0 0 / 0.55);

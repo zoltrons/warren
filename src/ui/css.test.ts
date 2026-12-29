@@ -22,3 +22,25 @@ test("popup.css: no viewport-size @media (the popup's auto-sizing flips them, re
   const bad = css.match(/@media[^{]*\b(?:(?:min-|max-)?(?:width|height|aspect-ratio)|orientation)\b[^{]*/g) ?? [];
   assert.deepEqual(bad, [], "use @container on body instead");
 });
+
+function hasInsetSpread(value: string): boolean {
+  let flat = value;
+  while (/\([^()]*\)/.test(flat)) flat = flat.replace(/\([^()]*\)/g, "");
+  return flat.split(",").some((layer) => {
+    if (!/\binset\b/.test(layer)) return false;
+    const lengths = layer.trim().split(/\s+/).filter((t) => /^-?(?:\d+\.?\d*|\.\d+)(?:[a-z%]+)?$/i.test(t));
+    return lengths.length >= 4 && Number.parseFloat(lengths[3] ?? "0") !== 0;
+  });
+}
+
+test("popup.css: --shadow-card uses no inset spread shadow (tall squircle .group cards fill solid in Chromium)", () => {
+  const defs = [...css.matchAll(/--shadow-card\s*:([^;]+);/g)].map((m) => m[1] ?? "");
+  assert.equal(defs.length, 3, "expected light, dark, and prefers-color-scheme dark --shadow-card definitions");
+  for (const def of defs) assert.ok(!hasInsetSpread(def), def);
+  for (const bad of ["inset 0 0 0 0.5px rgb(0 0 0 / 0.1)", "inset 0 1px 0 0.5px #fff", "0 0 0 0.5px color-mix(in srgb, rgb(0 0 0), transparent) inset"]) {
+    assert.ok(hasInsetSpread(bad), bad);
+  }
+  for (const ok of ["0 0 0 0.5px rgb(0 0 0 / 0.1)", "inset 0 1px 0 rgb(0 0 0 / 0.05)", "inset 0 1px 0 0px rgb(0 0 0 / 0.05)"]) {
+    assert.ok(!hasInsetSpread(ok), ok);
+  }
+});
