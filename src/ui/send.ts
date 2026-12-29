@@ -150,9 +150,13 @@ async function editSend(ctx: Ctx, item: SendItem) {
 
 const sendDate = (iso: string) => (iso ? day(iso) : "");
 
+function sendStatus(s: SendItem): Child {
+  const flags = [s.hasPassword ? t("sendPasswordProtected") : "", s.emailVerified ? t("sendEmailProtected") : "", s.disabled ? t("sendDisabled") : ""].filter(Boolean).join(", ");
+  return flags ? h("span", { class: "sub wrap send-status" }, icon(s.disabled ? "eyeOff" : "lock"), flags) : null;
+}
+
 function sendRow(ctx: Ctx, s: SendItem): HTMLElement {
   const armed = sd.confirmDelete === s.id;
-  const flags = [s.hasPassword ? t("sendPasswordProtected") : "", s.emailVerified ? t("sendEmailProtected") : "", s.disabled ? t("sendDisabled") : ""].filter(Boolean).join(", ");
   return h(
     "div",
     { class: "row", role: "listitem" },
@@ -167,7 +171,7 @@ function sendRow(ctx: Ctx, s: SendItem): HTMLElement {
         { class: "body" },
         h("span", { class: "title" }, s.failed ? t("decryptFailed") : s.name),
         h("span", { class: "sub wrap" }, t("sendDeletes", sendDate(s.deletionDate))),
-        flags ? h("span", { class: "sub wrap" }, flags) : null,
+        sendStatus(s),
         armed ? h("span", { class: "sub wrap warn-text", role: "status" }, t("tapAgainToDelete")) : null,
       ),
     ),
@@ -190,6 +194,7 @@ function listBody(ctx: Ctx, items: SendItem[]): HTMLElement {
   return h(
     "div",
     { class: "empty" },
+    icon("send"),
     h("strong", {}, t("noSends")),
     h("p", {}, t("noSendsHint")),
     h("button", { type: "button", class: "btn filled small", onclick: () => (openDraft(newDraft()), ctx.rerender()) }, icon("plus"), t("newSend")),
@@ -390,7 +395,7 @@ function createView(ctx: Ctx, d: Draft): HTMLElement {
     toggleRow("eyeOff", t("hideEmail"), d.hideEmail, (on) => (d.hideEmail = on)),
     !isNew && toggleRow("disable", t("disableSend"), d.disabled, (on) => (d.disabled = on)),
     sd.busy ? progress() : null,
-    h("div", { class: "editor-footer" }, errorBox(), h("button", { type: "submit", class: "btn filled wide", disabled: sd.busy }, t(isNew ? "createSendCopyLink" : "save"))),
+    h("div", { class: "editor-footer" }, errorBox(), h("button", { type: "submit", class: "btn filled wide", disabled: sd.busy }, icon(isNew ? "copy" : "check"), t(isNew ? "createSendCopyLink" : "save"))),
   );
 }
 

@@ -2,7 +2,7 @@
 // with a read-only view of a grantor's vault and a takeover. The worker does every key operation (background/emergency.ts).
 import type { VaultItem } from "../shared/messages.ts";
 import type { Grant } from "../transport/emergency.ts";
-import { type Child, day, errMsg, h, inputVal, isDoubleClick, labelled, plural, revealToggle, send, t, withChevron, wordsStartWith } from "./dom.ts";
+import { type Child, day, errMsg, h, inputVal, isDoubleClick, labelled, plural, revealToggle, searchBox, send, t, withChevron, wordsStartWith } from "./dom.ts";
 import { itemRows } from "./emergency-item.ts";
 import { icon } from "./icons.ts";
 import { type Ctx, iconButton, type Json, progress, section, spacer, st, str, topBar } from "./vault-shared.ts";
@@ -238,7 +238,7 @@ function renderVaultList(ctx: Ctx, box: HTMLElement, v: NonNullable<State["view"
   const q = v.query.trim();
   const shown = q ? v.items.filter((i) => wordsStartWith(`${i.name} ${i.sub}`, q)) : v.items;
   if (!shown.length) {
-    box.replaceChildren(h("div", { class: "empty" }, h("strong", {}, t(q ? "noMatches" : "emVaultEmpty"))));
+    box.replaceChildren(h("div", { class: "empty" }, icon(q ? "search" : "vault"), h("strong", {}, t(q ? "noMatches" : "emVaultEmpty"))));
     return;
   }
   box.replaceChildren(
@@ -268,10 +268,10 @@ function vaultView(ctx: Ctx, s: State, v: NonNullable<State["view"]>): HTMLEleme
   const apply = (q: string) => {
     v.query = q;
     input.value = q;
-    clear.hidden = !q;
     renderVaultList(ctx, box, v);
   };
   const input: HTMLInputElement = h("input", {
+    id: "emergency-search",
     type: "search",
     autocomplete: "off",
     spellcheck: false,
@@ -281,14 +281,13 @@ function vaultView(ctx: Ctx, s: State, v: NonNullable<State["view"]>): HTMLEleme
     oninput: (e: Event) => apply(inputVal(e)),
     onkeydown: (e: KeyboardEvent) => { if (e.key === "Escape" && input.value) { e.stopPropagation(); apply(""); } },
   });
-  const clear: HTMLButtonElement = h("button", { type: "button", class: "icon-btn sm", "aria-label": t("clearSearch"), title: t("clearSearch"), hidden: !v.query, onclick: () => (apply(""), input.focus()) }, icon("close"));
   return h(
     "div",
     { class: "page" },
     topBar(iconButton("back", t("back"), () => ((s.view = undefined), ctx.rerender())), h("h1", { class: "grow ellipsis" }, t("emVaultOf", v.email))),
     errAlert(s),
     h("p", { class: "caption" }, t("emViewHint")),
-    v.items.length ? h("div", { class: "search" }, icon("search"), input, clear) : null,
+    v.items.length ? searchBox(input, () => apply("")) : null,
     box,
   );
 }

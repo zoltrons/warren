@@ -1,5 +1,12 @@
 # Security verification
 
+## 2026-12-29 generator animation
+
+- The animation tracks a start time in the generator state. It no longer stores the previous password
+  in a separate module variable. On lock, `resetVault` calls `resetGenerator`, which clears the value
+  and the timestamp together.
+- The Helium preview audit generates the same test password twice and checks that both animations finish.
+
 ## 2026-12-20 vault filter memory
 
 - The popup and side panel keep separate search and filter histories in the offscreen worker.

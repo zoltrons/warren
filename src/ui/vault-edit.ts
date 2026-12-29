@@ -361,6 +361,6 @@ export function editView(ctx: Ctx, isNew: boolean): HTMLElement {
     h("label", { class: "row check-card" }, h("div", { class: "body" }, h("span", { class: "title" }, t("favorite"))), switchOf(fav)),
     h("label", { class: "row check-card" }, h("div", { class: "body" }, h("span", { class: "title" }, t("repromptToggle")), h("span", { class: "sub wrap" }, t("repromptToggleHint"))), switchOf(h("input", { type: "checkbox", checked: d.reprompt, onchange: (e: Event) => (d.reprompt = checkedOf(e)) }))),
     st.busy ? progress() : null,
-    h("div", { class: "editor-footer" }, errorBox(), h("button", { type: "submit", class: "btn filled wide", disabled: st.busy }, t("save"))),
+    h("div", { class: "editor-footer" }, errorBox(), h("button", { type: "submit", class: "btn filled wide", disabled: st.busy }, icon("check"), t("save"))),
   );
 }

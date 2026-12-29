@@ -103,7 +103,7 @@ export function orgView(ctx: Ctx, id: string): HTMLElement {
     topBar(iconButton("back", t("back"), back), h("h1", {}, t(moving ? "moveToOrg" : "editCollections"))),
     ...body,
     st.busy ? progress() : null,
-    h("div", { class: "editor-footer" }, errorBox(), h("button", { type: "button", class: "btn filled wide", disabled: st.busy || !item, onclick: () => submitOrg(ctx, id, moving, back) }, t(moving ? "moveToOrg" : "save"))),
+    h("div", { class: "editor-footer" }, errorBox(), h("button", { type: "button", class: "btn filled wide", disabled: st.busy || !item, onclick: () => submitOrg(ctx, id, moving, back) }, icon("check"), t(moving ? "moveToOrg" : "save"))),
   );
 }
 

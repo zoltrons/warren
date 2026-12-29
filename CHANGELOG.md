@@ -7,6 +7,13 @@ All notable changes to Warren. Versions match the `v*` release tags.
 ### Changed
 
 - TROY cards now show the official logo in the vault list and card details.
+- Search, empty states and action buttons now look consistent across the vault, Settings and Send.
+- Icon feedback is smoother, and turning animations off keeps sync and hover icons still.
+
+### Fixed
+
+- Rounded icon backgrounds no longer cut off the corners of the vault icon.
+- The generator now animates when its tab opens and no longer keeps a separate copy of the last password for animation.
 
 ## 0.1.9.1 — 2026-12-28
 

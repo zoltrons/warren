@@ -137,6 +137,7 @@ interface GeneratorState {
   prefs: "loading" | "loaded" | undefined;
   wordlist: number;
   generated: string;
+  decodeStarted: number | undefined;
   /** What the service worker counted for `generated` from the options it used (shared/gen-bits.ts). */
   bits: number | undefined;
   bitsInfo: boolean;
@@ -159,6 +160,7 @@ const freshGen = (): GeneratorState => ({
   prefs: undefined,
   wordlist: 0,
   generated: "",
+  decodeStarted: undefined,
   bits: undefined,
   bitsInfo: false,
   wordlistBusy: false,
@@ -232,7 +234,7 @@ export async function regenerate(ctx: Ctx) {
   }
   if (genType() === "identity") return regenerateIdentity(ctx);
   const r = await send<Generated>({ type: "generate", options: genOptions() });
-  Object.assign(gst, { generated: r.ok ? r.data.value : "", bits: r.ok ? r.data.bits : undefined, error: r.ok ? undefined : r.error, suggestions: [] });
+  Object.assign(gst, { generated: r.ok ? r.data.value : "", decodeStarted: undefined, bits: r.ok ? r.data.bits : undefined, error: r.ok ? undefined : r.error, suggestions: [] });
   ctx.rerender();
   if (!r.ok || genType() !== "password") return;
   // Three ready-made variants next to the configured one: a short site-friendly one and two long ones.
@@ -379,12 +381,6 @@ export function historyScreen(ctx: Ctx, list: HistoryEntry[]): HTMLElement {
   );
 }
 
-/**
- * The value last decoded on screen and when it started: a re-render mid-way (the suggestions arriving) carries the
- * decode on in the new element, and one after it (a copy, a toggle) shows the value settled.
- */
-let decoded = "";
-let decodedAt = 0;
 const POOLS = { d: "0123456789", s: "!@#$%^&*?+=~", "": "abcdefghijkmnopqrstuvwxyz" } as const;
 const pickChar = (pool: string) => pool[Math.floor(Math.random() * pool.length)] ?? "a";
 
@@ -392,40 +388,41 @@ const pickChar = (pool: string) => pool[Math.floor(Math.random() * pool.length)]
  * A new value decodes into place: each character runs through look-alikes of its own kind (digit, symbol, letter of
  * its case), then lands, left to right. Decoration only: the value itself is in gst.generated from the start.
  */
-export function decode(out: HTMLElement, value: string) {
-  if (value !== decoded) {
-    decoded = value;
-    decodedAt = performance.now();
-  }
+export function decode(out: HTMLElement) {
+  // Suggestions can redraw the same result. Keep its start time without retaining a copy of the password.
+  gst.decodeStarted ??= performance.now();
   const cells = [...out.querySelectorAll<HTMLElement>(".c")];
-  const start = decodedAt;
+  const start = gst.decodeStarted;
   // Lands left to right within about half a second, whatever the length.
   const step = Math.min(16, 320 / Math.max(cells.length, 1));
-  if (motionOff() || performance.now() - start >= 120 + cells.length * step) return;
+  // A re-render starts with the settled prefix already in place.
+  const elapsed = performance.now() - start;
+  let next = cells.findIndex((_, i) => elapsed < 120 + i * step);
+  if (motionOff() || next < 0) return;
   const finals = cells.map((c) => c.textContent);
-  let last = 0;
+  let last = -Infinity;
   const tick = (now: number) => {
     if (!out.isConnected) return;
     const shuffle = now - last >= 45; // a few changes a second reads as decoding; every frame is flicker
     if (shuffle) last = now;
-    let busy = false;
-    for (const [i, c] of cells.entries()) {
+    const finish = motionOff();
+    for (let i = next; i < cells.length; i++) {
+      const c = cells[i];
+      if (!c) continue;
       const f = finals[i] ?? "";
-      if (now - start >= 120 + i * step) {
-        if (c.textContent !== f) {
-          c.textContent = f;
-          c.classList.add("landed");
-        }
+      if (finish || now - start >= 120 + i * step) {
+        c.textContent = f;
+        if (!finish) c.classList.add("landed");
+        next = i + 1;
         continue;
       }
-      busy = true;
-      if (!shuffle) continue;
+      if (!shuffle) break;
       const r = pickChar(POOLS[charKind(f)]);
       c.textContent = f !== f.toLowerCase() ? r.toUpperCase() : r;
     }
-    if (busy) requestAnimationFrame(tick);
+    if (next < cells.length) requestAnimationFrame(tick);
   };
-  requestAnimationFrame(tick);
+  tick(performance.now());
 }
 
 /**
@@ -439,7 +436,7 @@ export function metaLine(value: string, bits: number | undefined): Child[] {
   // The generator's own count when there is one: a pattern guess rates a passphrase by its letters, far too high.
   const s = bits === undefined ? strength(value) : strengthOfLevel(levelForBits(bits));
   const parts: Child[] = [
-    h("span", { class: "strength", "data-level": String(s.level) }, s.label),
+    h("span", { class: `badge s${s.level}` }, s.label),
     bits === undefined ? null : h("span", {}, t("bitsCount", String(Math.floor(bits)))),
     // A password and a PIN have their length right below, on the slider.
     gst.gen.type === "passphrase" ? h("span", {}, plural("charCount", chars.length)) : null,

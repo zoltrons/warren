@@ -107,7 +107,7 @@ export function noticesView(ctx: Ctx): HTMLElement {
       list.length ? h("button", { type: "button", class: "btn text small", onclick: () => void load(ctx, { type: "dismissNotice" }) }, t("noticeClearAll")) : null,
     ),
     errorBox(),
-    empty ? h("p", { class: "caption" }, t("noticesEmpty")) : h("div", { class: "group", role: "list" }, requestsRow(ctx, requests), attentionRow(ctx), ...list.map((n) => noticeRow(ctx, n))),
+    empty ? h("div", { class: "empty" }, icon("bell"), h("strong", {}, t("noticesEmpty"))) : h("div", { class: "group", role: "list" }, requestsRow(ctx, requests), attentionRow(ctx), ...list.map((n) => noticeRow(ctx, n))),
   );
 }
 

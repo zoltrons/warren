@@ -128,17 +128,34 @@ const scenes = {
     await page.getByRole("button", { name: "File", exact: true }).click();
   },
   filters: async (page) => page.getByRole("button", { name: "Filters", exact: true }).click(),
-  folderPicker: async (page) => page.getByRole("button", { name: "Folders", exact: true }).click(),
+  folderPicker: async (page) => {
+    await page.getByRole("button", { name: "Folders", exact: true }).click();
+    const search = page.getByRole("searchbox", { name: "Search folders" });
+    const clear = page.getByRole("button", { name: "Clear search", exact: true });
+    await search.fill("wor");
+    await clear.click();
+    if (await clear.isVisible() || await search.inputValue()) errors.push("folder search should clear and hide its clear button");
+  },
   folders: async (page) => {
     await page.getByRole("searchbox").waitFor();
     await page.getByRole("button", { name: "Folders", exact: true }).click();
     await page.getByRole("button", { name: "Manage folders" }).click();
   },
   empty: async (page) => page.getByRole("searchbox").waitFor(),
-  settingsSearch: async (page) => {
+  settingsSearch: async (page, scheme) => {
     await page.getByRole("searchbox").waitFor();
     await page.getByRole("navigation").getByRole("button", { name: "Settings" }).click();
-    await page.getByRole("searchbox", { name: "Search settings" }).fill("lock");
+    const search = page.getByRole("searchbox", { name: "Search settings" });
+    const clear = page.getByRole("button", { name: "Clear search", exact: true });
+    await page.locator(".search kbd").click();
+    if (!(await search.evaluate((input) => input === document.activeElement))) errors.push("the shortcut hint should focus search");
+    await search.fill("zzznomatch");
+    await page.locator(".settings-none").waitFor();
+    await page.screenshot({ path: join(shots, `${scheme}-settingsEmpty.png`) });
+    await clear.click();
+    if (await clear.isVisible() || await search.inputValue() || !(await page.locator(".settings-nav").isVisible()))
+      errors.push("clearing settings search should restore navigation and hide the clear button");
+    await search.fill("lock");
     // A matching row shows, the rest of the settings hide.
     if (!(await page.getByText("Auto-lock", { exact: true }).isVisible()) || (await page.getByText("Theme", { exact: true }).isVisible()))
       errors.push("settings search: 'lock' should show Auto-lock and hide Theme");
@@ -162,11 +179,16 @@ for (const scheme of ["light", "dark"]) {
     const page = await open(name === "passkey" ? "/?scene=passkey&passkey=demo" : `/?scene=${name}`);
     await page.emulateMedia({ colorScheme: scheme });
     await page.waitForTimeout(120);
-    await run(page);
+    await run(page, scheme);
     // The pointer off every control (a click leaves it hovering the tab or button it pressed).
     await page.mouse.move(2, 2);
-    // Past the screen change (200 ms view transition), so no shot catches two screens mid-fade.
-    await page.waitForTimeout(450);
+    // Allow the last generated character to land after the screen transition.
+    await page.waitForTimeout(name === "generator" || name === "generatorBits" ? 850 : 450);
+    const clipped = await page.locator("svg.i:visible").evaluateAll((icons) => icons.filter((icon) => {
+      const style = getComputedStyle(icon);
+      return parseFloat(style.borderRadius) > 0 && style.overflow !== "visible";
+    }).map((icon) => icon.dataset.ic));
+    if (clipped.length) errors.push(`${name}: rounded backgrounds clip SVGs: ${clipped.join(", ")}`);
     await page.screenshot({ path: join(shots, `${scheme}-${name}.png`) });
     await page.close();
   }

@@ -1,7 +1,7 @@
 // Vault list screen: search bar, filter picker, sort menu, banners, grouped sections and keyboard navigation.
 import { byRelevance, parseQuery } from "../shared/search.ts";
 import type { PageMatches, VaultItem } from "../shared/messages.ts";
-import { type Child, debounced, h, inputVal, plural, pruneNear, setUiPref, t, uiPref } from "./dom.ts";
+import { type Child, debounced, h, inputVal, plural, pruneNear, searchBox, setUiPref, t, uiPref } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { newItem } from "./vault-edit.ts";
 import { bindRowEvents, itemRow, matches, saveFromPage, searchable, sortItems, suggestionRow } from "./vault-list-rows.ts";
@@ -28,6 +28,7 @@ export function emptyState(ctx: Ctx, q: string): HTMLElement {
   return h(
     "div",
     { class: "empty" },
+    icon(filtered ? "search" : "vault"),
     h("strong", {}, t(key)),
     hint ? h("p", {}, t(hint)) : null,
     q ? h("button", { type: "button", class: "btn text small", onclick: () => ((st.filters.query = ""), rememberFilters(), ctx.rerender()) }, t("clearSearch")) : null,
@@ -304,7 +305,6 @@ function searchControl(redraw: () => void) {
     st.filters.query = "";
     rememberFilters();
     input.value = "";
-    clearBtn.hidden = true;
     redraw();
   };
   const input = h("input", {
@@ -312,14 +312,14 @@ function searchControl(redraw: () => void) {
     type: "search",
     placeholder: t("searchVault"),
     "aria-label": t("searchVault"),
-    "aria-keyshortcuts": "/",
+    autocomplete: "off",
+    spellcheck: false,
     title: t("searchHint"),
     value: st.filters.query,
     ...(st.sawList ? {} : { "data-autofocus": "1" }),
     oninput: (e: Event) => {
       st.filters.query = inputVal(e);
       rememberFilters();
-      clearBtn.hidden = !st.filters.query;
       // List only, so the search box keeps focus and caret. A big vault waits for a pause in the typing.
       if ((st.list?.items.length ?? 0) > 1000) typed.later();
       else redraw();
@@ -341,17 +341,11 @@ function searchControl(redraw: () => void) {
     },
   });
   st.sawList = true;
-  const clearBtn = h(
-    "button",
-    { type: "button", class: "icon-btn sm", "aria-label": t("clearSearch"), title: t("clearSearch"), hidden: !st.filters.query, onclick: () => (reset(), input.focus()) },
-    icon("close"),
-  );
   return {
-    element: h("div", { class: "search" }, h("img", { class: "lead", src: "icons/warren-128.png", alt: "" }), input, clearBtn),
+    element: searchBox(input, reset, h("img", { class: "lead", src: "icons/warren-128.png", alt: "" })),
     sync: () => {
       typed.cancel();
       input.value = st.filters.query;
-      clearBtn.hidden = !st.filters.query;
       redraw();
     },
   };

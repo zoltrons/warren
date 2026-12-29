@@ -84,15 +84,42 @@ const scenes = {
     await page.getByRole("navigation").getByRole("button", { name: "Settings" }).click();
   },
   generator: async () => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.getByRole("searchbox").waitFor();
     await page.getByRole("navigation").getByRole("button", { name: "Generator" }).click();
   },
 };
 
+async function checkMotion() {
+  const settings = page.locator('.nav [data-ic="settings"]');
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await settings.hover();
+  assert.ok(await settings.evaluate((icon) => getComputedStyle(icon).transitionProperty.includes("rotate")), "tab icon turns smoothly");
+  await page.mouse.move(2, 2);
+  const sync = page.locator("#vault-sync svg");
+  await sync.evaluate((icon) => icon.parentElement.classList.add("spin"));
+  const spinning = () => sync.evaluate((icon) => icon.getAnimations().some((a) => a.animationName === "spin"));
+  assert.ok(await spinning(), "busy sync rotates");
+  for (const system of [true, false]) {
+    await page.evaluate((off) => { document.documentElement.dataset.motion = off ? "off" : "on"; }, !system);
+    await page.emulateMedia({ reducedMotion: system ? "reduce" : "no-preference" });
+    await settings.hover();
+    assert.equal(await settings.evaluate((icon) => getComputedStyle(icon).rotate), "none", "no hover jump");
+    assert.ok(!(await spinning()), "motion off stops sync");
+    await page.mouse.move(2, 2);
+  }
+  await sync.evaluate((icon) => {
+    icon.parentElement.classList.remove("spin");
+    document.documentElement.dataset.motion = "on";
+  });
+  await page.emulateMedia({ reducedMotion: null });
+}
+
 async function checkControls(name) {
   if (name === "list") {
     const fill = await page.locator(".list-body .row > .btn.small.tonal").first().boundingBox();
     assert.ok(fill && fill.height >= 32, "vault Fill matches other compact buttons");
+    await checkMotion();
   }
   if (name === "item") {
     // The next button's extended hit area used to steal the edge of Show Password.
@@ -116,6 +143,17 @@ async function checkControls(name) {
     assert.ok(folder && folder.height >= 32, "folder picker is as tall as a button");
   }
   if (name === "generator") {
+    // Opening the tab must start the decode even if the transition delays the DOM swap.
+    const output = page.locator(".generated output");
+    const last = output.locator(".grp:last-child .c:last-child.landed");
+    await last.waitFor();
+    const value = await output.textContent();
+    // The stub always returns the same password. A new generation still gets its own animation.
+    const previous = await output.elementHandle();
+    await page.locator(".generated-line .icon-btn").click();
+    await previous.waitForElementState("hidden");
+    await last.waitFor();
+    assert.equal(await output.textContent(), value, "decode settles on the same preview value");
     const sets = page.locator(".row .chip");
     const positions = () => sets.evaluateAll((buttons) => buttons.map((b) => b.getBoundingClientRect().toJSON()));
     const before = await positions();

@@ -5,7 +5,7 @@ import type { Imported } from "../shared/import-csv.ts";
 import { foreignJsonToExport } from "../shared/import-json.ts";
 import { keepassXmlToExport } from "../shared/import-keepass.ts";
 import type { ExportFormat, Request, Settings } from "../shared/messages.ts";
-import { type Child, errMsg, firstFile, h, inputVal, isRecord, type Props, send, sessionNow, switchOf, t, withChevron, withReveal, wordsStartWith } from "./dom.ts";
+import { type Child, errMsg, firstFile, h, inputVal, isRecord, type Props, searchBox, send, sessionNow, switchOf, t, withChevron, withReveal, wordsStartWith } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { passkeyRegistration } from "./login-passkey.ts";
 import { act, draft, render, stateRequest, ui } from "./popup-state.ts";
@@ -209,7 +209,6 @@ export function settingsSearch(): HTMLElement {
   const apply = (q: string) => {
     ui.settingsQuery = q;
     input.value = q;
-    clear.hidden = !q;
     const page = input.closest(".page");
     if (page) filterSettings(page, q);
   };
@@ -219,8 +218,6 @@ export function settingsSearch(): HTMLElement {
     autocomplete: "off",
     spellcheck: false,
     "aria-label": t("searchSettings"),
-    "aria-keyshortcuts": "/",
-    title: t("searchShortcutHint"),
     placeholder: t("searchSettings"),
     value: ui.settingsQuery ?? "",
     oninput: (e: Event) => apply(inputVal(e)),
@@ -231,8 +228,7 @@ export function settingsSearch(): HTMLElement {
       apply("");
     },
   });
-  const clear: HTMLButtonElement = h("button", { type: "button", class: "icon-btn sm", "aria-label": t("clearSearch"), title: t("clearSearch"), hidden: !ui.settingsQuery, onclick: () => (apply(""), input.focus()) }, icon("close"));
-  return h("div", { class: "search" }, icon("search"), input, clear);
+  return searchBox(input, () => apply(""));
 }
 
 // ---------- export & import ----------

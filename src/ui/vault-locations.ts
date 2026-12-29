@@ -286,8 +286,7 @@ export function locationList(ctx: Ctx, field: Field, index: Trees, commit: Commi
     search.value = "";
     search.dispatchEvent(new Event("input"));
     search.focus();
-  }, { class: "icon-btn sm", hidden: true });
-  search.addEventListener("input", () => { clear.hidden = !search.value; });
+  }, { class: "icon-btn sm" });
   const manage = field === "folder" && iconButton("edit", t("manageFolders"), () => open(ctx, { kind: "folders" }), { class: "icon-btn sm" });
   const header = h("div", { class: "folder-search" }, h("div", { class: "search" }, icon("search"), search, clear), manage);
   const footer = h("div", { class: "location-actions" },

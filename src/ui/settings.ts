@@ -341,7 +341,7 @@ export function settingsTab(s: Unlocked, ctx: Ctx): HTMLElement {
     settingsSearch(),
     settingsFeedback(),
     infoNotice(),
-    h("p", { class: "empty settings-none", role: "status", hidden: true }, t("noMatchingSettings")),
+    h("div", { class: "empty settings-none", role: "status", hidden: true }, icon("search"), h("strong", {}, t("noMatchingSettings"))),
     h("div", { class: "group settings-nav" }, ...PAGES.map(pageRow)),
     // Every page's rows, hidden until a search shows the ones that match.
     ...PAGES.flatMap((p) => p.sections(s, ctx)),

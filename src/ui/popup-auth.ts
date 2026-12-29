@@ -79,6 +79,7 @@ function serverChip() {
         render();
       },
     },
+    icon("globe"),
     h0,
     icon("chevronDown"),
   );
@@ -357,7 +358,7 @@ export function lockedView(s: Extract<State, { phase: "locked" }>): HTMLElement 
   return h(
     "form",
     { class: "page center", onsubmit },
-    h("div", { class: "brand" }, h("h1", {}, t("lockedTitle")), h("p", {}, s.email), h("p", { class: "host" }, host(s.serverUrl))),
+    h("div", { class: "brand" }, h("h1", {}, t("lockedTitle")), h("p", {}, s.email), h("p", { class: "host" }, icon("globe"), host(s.serverUrl))),
     peeking(withPin ? field({ label: t("pin"), input: bound("pin", { type: "password", autocomplete: "off", required: true, spellcheck: false, "data-autofocus": "1" }) }) : passwordField("current-password")),
     errorBox(),
     busyBar(),

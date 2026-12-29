@@ -413,7 +413,10 @@ export function generatorScreen(ctx: Ctx, pick?: GeneratorPick): HTMLElement {
   const output = h("output", { class: OUTPUT_CLASS[str(g.type)] ?? "mono pw", "aria-live": "off" }, ...(gst.generated ? colorize(gst.generated, chunked) : ["…"]));
   // Its length sizes the type (popup.css .generated output): as large as fits on one line, down to a floor.
   if (chunked) output.style.setProperty("--len", String(Array.from(gst.generated).length));
-  if (chunked && gst.generated) decode(output, gst.generated);
+  // The screen transition can attach this output after the first animation frame.
+  if (chunked && gst.generated) queueMicrotask(() => ctx.afterRender(() => {
+    if (output.isConnected) decode(output);
+  }));
   const set = makeSetter(ctx);
   return h(
     "div",

@@ -286,6 +286,17 @@ export function withChevron(control: HTMLSelectElement): HTMLElement {
   return h("span", { class: "select" }, text, control, icon("chevronDown"));
 }
 
+export function searchBox(input: HTMLInputElement, reset: () => void, lead: Child = icon("search")) {
+  input.setAttribute("aria-keyshortcuts", "/");
+  input.title ||= t("searchShortcutHint");
+  const hint = h("label", { for: input.id, "aria-hidden": "true" }, h("kbd", {}, "/"));
+  const clear = h("button", {
+    type: "button", class: "icon-btn sm", "aria-label": t("clearSearch"), title: t("clearSearch"),
+    onclick: () => (reset(), input.focus()),
+  }, icon("close"));
+  return h("div", { class: "search" }, lead, input, hint, clear);
+}
+
 /** Says what is wrong on the field itself, in the browser's own bubble as for `required`; the next keystroke clears it. */
 export function fieldError(id: string, text: string): void {
   const el = document.getElementById(id);

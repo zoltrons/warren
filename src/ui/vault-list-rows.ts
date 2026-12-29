@@ -398,6 +398,7 @@ export function confirmFill(host: string, canAdd: boolean): Promise<string> {
   const d: HTMLDialogElement = h(
     "dialog",
     { class: "confirm", "aria-labelledby": "confirm-fill-text" },
+    icon("error"),
     h("p", { id: "confirm-fill-text" }, t("fillNoMatch", host)),
     h("div", { class: "actions" }, button("cancel", "", "filled"), button("fillAnyway", "fill", "neutral danger"), canAdd ? button("fillAddSite", "add", "neutral danger") : null),
   );
