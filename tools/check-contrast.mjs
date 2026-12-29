@@ -74,6 +74,7 @@ const PAIRS = [
   ["inverse-on-surface", "inverse-surface", "text"], ["inverse-primary", "inverse-surface", "text"],
   ["on-surface", "selected", "text"], ["on-surface", "state-pressed", "text"], ["link", "primary-container", "text"], ["on-primary-container", "primary-container", "text"], ["error", "error-container", "text"],
   ...["primary", "favorite"].flatMap((fg) => ["surface", "surface-container"].map((bg) => [fg, bg, "ui"])),
+  ["primary", "primary-container", "ui"],
   // Switches: the off track against its card, and the knob against both tracks (WCAG 1.4.11).
   // Field and chip borders: a control's only edge (WCAG 1.4.11).
   ...BGS.map((bg) => ["outline", bg, "ui"]),

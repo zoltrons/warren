@@ -1231,7 +1231,7 @@ label.row:has(input:disabled) { cursor: default; background-image: none; }
 .notice.warn svg.i { color: var(--error); }
 .notice.info, .notice.info svg.i { color: var(--success); }
 /* A banner with actions (vault list) is a card: the icon sits in the same 32 px column as list tiles below it. */
-.notice.banner, .notice.banner.warn {
+.notice.banner {
   align-items: flex-start; gap: var(--card-inset); padding: var(--card-inset);
   border: 0; border-radius: var(--corner-card);
   background: var(--surface-container); color: var(--on-surface-variant);
@@ -1935,14 +1935,18 @@ html[data-nav="fade"]::view-transition-old(root), html[data-nav="fade"]::view-tr
 /* Keep scroll cues and busy states visible without timed motion or abrupt hover jumps. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, *::details-content, *::backdrop, select::picker(select) { animation-duration: 0s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition: none !important; }
-  :is(button, a, label) > svg.i { translate: none !important; rotate: none !important; scale: none !important; }
+  :is(button, a, label) > svg.i, .large .ch { translate: none !important; rotate: none !important; scale: none !important; }
+  .rabbit :is(.ear-l, .ear-r), input[type="range"]::-webkit-slider-thumb, .generated-value output, .location-row > input + svg.i, .switch input:enabled:not(:checked):active + span::after { transform: none !important; }
+  .switch input:enabled:checked:active + span::after { transform: translateX(10px) !important; }
   .progress::after { animation: none !important; width: 100%; opacity: 0.5; }
   .spin svg.i { animation: none !important; color: var(--primary); }
   .chips.scroll, .bar-title, .page > .top::before { animation-duration: auto !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
 [data-motion="off"] *, [data-motion="off"] *::before, [data-motion="off"] *::after, [data-motion="off"] *::details-content, [data-motion="off"] *::backdrop, [data-motion="off"] select::picker(select) { animation-duration: 0s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition: none !important; }
-[data-motion="off"] :is(button, a, label) > svg.i { translate: none !important; rotate: none !important; scale: none !important; }
+[data-motion="off"] :is(button, a, label) > svg.i, [data-motion="off"] .large .ch { translate: none !important; rotate: none !important; scale: none !important; }
+[data-motion="off"] :is(.rabbit .ear-l, .rabbit .ear-r, input[type="range"]::-webkit-slider-thumb, .generated-value output, .location-row > input + svg.i, .switch input:enabled:not(:checked):active + span::after) { transform: none !important; }
+[data-motion="off"] .switch input:enabled:checked:active + span::after { transform: translateX(10px) !important; }
 [data-motion="off"] .progress::after { animation: none !important; width: 100%; opacity: 0.5; }
 [data-motion="off"] .spin svg.i { animation: none !important; color: var(--primary); }
 [data-motion="off"] :is(.chips.scroll, .bar-title), [data-motion="off"] .page > .top::before { animation-duration: auto !important; }
