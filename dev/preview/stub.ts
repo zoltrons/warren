@@ -270,7 +270,7 @@ function respond(req: Request): Response<unknown> {
 const chromeStub = {
   i18n: { getMessage: (key: string, subs?: string | string[]) => translate(key, typeof subs === "string" ? [subs] : (subs ?? [])) },
   runtime: {
-    getManifest: () => ({ version: "0.1.9.1", manifest_version: 3, name: "Warren" }),
+    getManifest: () => ({ version: "0.2.0", manifest_version: 3, name: "Warren" }),
     sendMessage: async (req: Request) => {
       if ((req as { type: string }).type === "inlineGenerator") {
         const changed = (req as { options?: object }).options;
