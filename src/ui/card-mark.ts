@@ -1,4 +1,4 @@
-// Small card-network marks for the list and item tiles. Drawn here (no artwork is bundled or fetched), and
+// Small card-network marks for the list and item tiles. All artwork is local, and
 // the brand comes from the item's own brand field or its leading digits, worked out on this device only.
 
 const NS = "http://www.w3.org/2000/svg";
@@ -28,7 +28,7 @@ const MARKS: Record<string, Shape[]> = {
   JCB: word("#0b4ea2", "JCB"),
   UnionPay: word("#e21836", "UP"),
   RuPay: word("#097a44", "RuPay", "6.5"),
-  Troy: word("#00a8b5", "troy"),
+  Troy: [["image", { href: "icons/troy.svg", width: "32", height: "20" }]],
 };
 
 /** The mark for `brand`, or undefined for an unknown or "Other" brand. Built node by node, never from markup. */

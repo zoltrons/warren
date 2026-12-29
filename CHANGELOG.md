@@ -2,6 +2,12 @@
 
 All notable changes to Warren. Versions match the `v*` release tags.
 
+## Unreleased
+
+### Changed
+
+- TROY cards now show the official logo in the vault list and card details.
+
 ## 0.1.9.1 — 2026-12-28
 
 ### Changed

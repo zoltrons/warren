@@ -10,6 +10,10 @@ or the Vaultwarden project. "Bitwarden" and "Vaultwarden" are used only to descr
 Third-party components shipped in the extension
 -----------------------------------------------
 
+TROY payment network logo (icons/troy.svg)
+  Unmodified "TROY Zeminli Logo.svg" from the TROY Media Center.
+  https://www.troyodeme.com/en/about-troy/media-center
+
 bitwarden-crypto (github.com/bitwarden/sdk-internal), compiled into core_wasm_bg.wasm
   Copyright Bitwarden, Inc. Offered under "GPL-3.0-only OR Bitwarden SDK License";
   Warren uses it under GPL-3.0-only. Source: the revision pinned in upstream.lock.
