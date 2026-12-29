@@ -2,6 +2,13 @@
 
 All notable changes to Warren. Versions match the `v*` release tags.
 
+## 0.2.0.1 — 2026-12-29
+
+### Fixed
+
+- Ungrouped vault lists (such as Most opened) in dark and black themes no longer appear highlighted across every row
+  when a vault has hundreds of items.
+
 ## 0.2.0 — 2026-12-29
 
 ### Security
