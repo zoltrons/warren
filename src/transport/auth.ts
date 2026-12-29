@@ -174,8 +174,13 @@ export interface PasskeyKeySet {
   encryptedPrivateKey: string;
 }
 
-export async function addLoginPasskey(base: string, token: string, r: { token: string; deviceResponse: unknown; name: string; keys: PasskeyKeySet }): Promise<void> {
-  await call(base, "POST", "/api/webauthn", { token, json: { deviceResponse: r.deviceResponse, name: r.name, token: r.token, supportsPrf: true, ...r.keys } });
+export async function addLoginPasskey(base: string, token: string, r: { token: string; deviceResponse: unknown; name: string; keys: PasskeyKeySet }): Promise<LoginPasskeyInfo | undefined> {
+  const res = await call(base, "POST", "/api/webauthn", { token, json: { deviceResponse: r.deviceResponse, name: r.name, token: r.token, supportsPrf: true, ...r.keys } });
+  try {
+    return parse(loginPasskey, res);
+  } catch {
+    return undefined;
+  }
 }
 
 export async function removeLoginPasskey(base: string, token: string, id: string, masterPasswordHash: string): Promise<void> {

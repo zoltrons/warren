@@ -1,16 +1,16 @@
 // WebAuthn RP ID validation, PSL loading, L3 Related Origin Requests (.well-known/webauthn), and silent passkey ops.
 import { asObject } from "../shared/validate.ts";
-import type { PasskeyCall, PasskeyCandidate, PasskeyResult, VaultItem } from "../shared/messages.ts";
+import { isDirect, type PasskeyCall, type PasskeyCandidate, type PasskeyResult, type PasswordCandidate, type VaultItem } from "../shared/messages.ts";
 import { readBytes } from "../transport/http.ts";
 import { featureFlag } from "../transport/config.ts";
 import { loadPsl, type Psl } from "../autofill/match.ts";
 import { checkRpId, checkRorRpId } from "../offscreen/fido2.ts";
 import { coreCall } from "./core.ts";
 import { assertEpoch, lockEpoch } from "./lock.ts";
-import { addNotice } from "./notices.ts";
+import { addNotice, clearStaleNotices } from "./notices.ts";
 import { isBlocked } from "./private.ts";
 import { repromptPending } from "./reprompt.ts";
-import { getLocal, getSession, getTabState, setTabState } from "./store.ts";
+import { getLocal, getSession, getSettings, getTabState, setTabState } from "./store.ts";
 import { ensureLoaded, isUnlocked, putCipher } from "./vault.ts";
 
 export interface RpScope {
@@ -151,19 +151,20 @@ export async function resolveRpId(rpId: string, origin: string): Promise<{ ok: t
   return allowed.has(new URL(origin).origin) ? { ok: true, relatedOrigin: true } : { ok: false };
 }
 
-/** Rename signals saved per tab and RP ID in one window: a site renames an account now and then, never in a loop. */
+/** Rename / stale signals handled per tab and RP ID in one window: a site signals now and then, never in a loop. */
 const RENAMES_PER_WINDOW = 3;
+const STALE_PER_WINDOW = 6;
 const RENAME_WINDOW_MS = 60_000;
-/** Rebuildable cache: "tabId rpId" -> the window's start and the renames taken in it. */
+/** Rebuildable cache: "kind tabId rpId" -> the window's start and the signals taken in it. */
 const renames = new Map<string, { at: number; n: number }>();
 
-export function renamedTooOften(tabId: number, rpId: string): boolean {
+export function renamedTooOften(tabId: number, rpId: string, kind: "details" | "stale" = "details"): boolean {
   const now = Date.now();
   for (const [k, w] of renames) if (now - w.at >= RENAME_WINDOW_MS) renames.delete(k);
-  const key = `${tabId} ${rpId}`;
+  const key = `${kind} ${tabId} ${rpId}`;
   const w = renames.get(key) ?? { at: now, n: 0 };
   renames.set(key, w);
-  return ++w.n > RENAMES_PER_WINDOW;
+  return ++w.n > (kind === "stale" ? STALE_PER_WINDOW : RENAMES_PER_WINDOW);
 }
 
 type CreateCall = Extract<PasskeyCall, { kind: "create" }>;
@@ -252,21 +253,54 @@ export async function handleDetailsSignal(call: Extract<PasskeyCall, { kind: "de
   return { fallback: true };
 }
 
+/** Direct editable logins on `origin` that a new passkey can join. */
+export async function joinableLogins(origin: string): Promise<PasskeyCandidate[]> {
+  await ensureLoaded();
+  const { defaultUriMatch } = await getSettings();
+  const items = await coreCall<VaultItem[]>({ op: "matchUri", url: origin, defaultMatch: defaultUriMatch });
+  return items
+    .filter((i) => !i.readOnly && !i.failed && isDirect(i))
+    .map((i) => ({ itemId: i.id, name: i.name, userName: i.sub, credentialId: "", ...(i.hasPasskey ? { replaces: true } : {}) }));
+}
+
+/** Direct login matches with a username and password, for Immediate UI (`password: true`) on the page's own origin. */
+export async function passwordCandidates(origin: string): Promise<PasswordCandidate[]> {
+  await ensureLoaded();
+  const { defaultUriMatch } = await getSettings();
+  const items = await coreCall<VaultItem[]>({ op: "matchUri", url: origin, defaultMatch: defaultUriMatch });
+  return items
+    .filter((i) => i.type === 1 && !i.failed && !i.noPassword && Boolean(i.sub) && isDirect(i))
+    .map((i) => ({ itemId: i.id, name: i.name, userName: i.sub }));
+}
+
+/** Flags passkeys the site reported removed (never hidden, SECURITY 11c) and lists non-stale ones first. */
+export async function markStaleCandidates(list: PasskeyCandidate[], rpId: string): Promise<PasskeyCandidate[]> {
+  if (!list.length) return list;
+  const wantRp = rpId.toLowerCase();
+  const stale = new Set(
+    ((await getSession()).notices ?? []).flatMap((n) => (n.kind === "passkeyStale" && n.rpId.toLowerCase() === wantRp ? [n.itemId] : [])),
+  );
+  if (!stale.size) return list;
+  const tagged = list.map((c) => (stale.has(c.itemId) ? { ...c, stale: true } : c));
+  return [...tagged.filter((c) => !c.stale), ...tagged.filter((c) => c.stale)];
+}
+
 /**
  * Signal API: the site no longer accepts a passkey (`signalUnknownCredential`) or names every one it still accepts for
  * an account (`signalAllAcceptedCredentials`). A page script could send either to hide the user's passkeys, so nothing
- * is removed: each item it concerns gets one notice, and the user removes the passkey in the editor (SECURITY 11c).
+ * is removed: disowned items get one notice (SECURITY 11c), and re-accepted items have their stale notice cleared.
  */
 export async function handleStaleSignal(call: Extract<PasskeyCall, { kind: "signal" }>, tabId: number, rp: RpScope): Promise<PasskeyResult> {
   const o = call.options;
   const asked = o.unknown !== undefined || (o.user !== undefined && o.accepted !== undefined);
-  if (!asked || renamedTooOften(tabId, rp.rpId) || !(await isUnlocked())) return { fallback: true };
+  if (!asked || renamedTooOften(tabId, rp.rpId, "stale") || !(await isUnlocked())) return { fallback: true };
   await ensureLoaded();
-  const itemIds = await coreCall<string[]>({
+  const res = await coreCall<{ stale: string[]; accepted: string[] }>({
     op: "passkeyStale", rpId: rp.rpId, origin: rp.origin, ...(rp.relatedOrigin ? { relatedOrigin: true } : {}),
     ...(o.unknown !== undefined ? { unknown: o.unknown } : { userHandle: o.user, accepted: o.accepted }),
-  }).catch(() => []);
+  }).catch(() => ({ stale: [], accepted: [] }));
+  await clearStaleNotices(res.accepted, rp.rpId);
   const known = new Set(((await getSession()).notices ?? []).flatMap((n) => (n.kind === "passkeyStale" ? [n.itemId] : [])));
-  for (const itemId of itemIds) if (!known.has(itemId)) await addNotice({ kind: "passkeyStale", itemId, rpId: rp.rpId });
+  for (const itemId of res.stale) if (!known.has(itemId)) await addNotice({ kind: "passkeyStale", itemId, rpId: rp.rpId });
   return { fallback: true };
 }

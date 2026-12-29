@@ -1,9 +1,10 @@
 // Approval window for a website's passkey request. The service worker opens popup.html?passkey=<id>;
-// after unlocking (if needed) the user picks a passkey, saves a new one, or hands the call back to the browser.
-import type { PasskeyCandidate, PasskeyPrompt } from "../shared/messages.ts";
+// after unlocking (if needed) the user picks a passkey (or a saved password in Immediate UI), saves a
+// new one, or hands the call back to the browser.
+import type { PasskeyCandidate, PasskeyPrompt, PasswordCandidate } from "../shared/messages.ts";
 import { h, send, t } from "./dom.ts";
 import { icon } from "./icons.ts";
-import { type Ctx, tile } from "./vault-shared.ts";
+import { type Ctx, sectionTitle, tile } from "./vault-shared.ts";
 
 export const passkeyRequestId = new URLSearchParams(location.search).get("passkey");
 
@@ -32,18 +33,28 @@ async function load(ctx: Ctx) {
   ctx.rerender();
 }
 
-async function decide(ctx: Ctx, action: "use" | "fallback", itemId?: string, credentialId?: string, replace = false) {
+async function decide(ctx: Ctx, action: "use" | "password" | "fallback", itemId?: string, credentialId?: string, replace = false) {
   if (!passkeyRequestId) return;
   const mine = pk;
   pk.busy = true;
   pk.confirm = undefined;
   ctx.rerender();
-  const r = await send<null>({ type: "passkeyDecision", id: passkeyRequestId, action, ...(itemId ? { itemId, credentialId } : {}), ...(replace ? { replace } : {}) });
+  const r = await send<null>({
+    type: "passkeyDecision", id: passkeyRequestId, action,
+    ...(itemId ? { itemId, ...(credentialId !== undefined ? { credentialId } : {}) } : {}),
+    ...(replace ? { replace } : {}),
+  });
   if (r.ok) return window.close();
   if (pk !== mine) return;
   pk.busy = false;
   pk.error = r.error;
   ctx.rerender();
+}
+
+function candidateSub(c: PasskeyCandidate): string {
+  if (c.replaces) return t("passkeyHasOne", c.userName);
+  if (c.stale) return t("passkeyStaleHint", c.userName);
+  return c.userName;
 }
 
 /** One login to pick: a stored passkey to sign in with, or (create) the item a new passkey joins. */
@@ -65,12 +76,48 @@ const list = (ctx: Ctx, candidates: PasskeyCandidate[]) =>
             onclick: () => (c.replaces ? ((pk.confirm = c), ctx.rerender()) : void decide(ctx, "use", c.itemId, c.credentialId)),
           },
           tile(c.name, 1),
-          h("div", { class: "body" }, h("span", { class: "title" }, c.name), h("span", { class: "sub" }, c.replaces ? t("passkeyHasOne", c.userName) : c.userName)),
+          h("div", { class: "body" }, h("span", { class: "title" }, c.name), h("span", { class: "sub" }, candidateSub(c))),
           icon("chevron"),
         ),
       ),
     ),
   );
+
+/** Saved password logins offered alongside passkeys when the site calls Immediate UI with `password: true`. */
+const passwordList = (ctx: Ctx, passwords: PasswordCandidate[]) =>
+  h(
+    "div",
+    { class: "group", role: "list" },
+    ...passwords.map((p) =>
+      h(
+        "div",
+        { role: "listitem" },
+        h(
+          "button",
+          { type: "button", class: "row", disabled: pk.busy, onclick: () => void decide(ctx, "password", p.itemId) },
+          tile(p.name, 1),
+          h("div", { class: "body" }, h("span", { class: "title" }, p.name), h("span", { class: "sub" }, p.userName)),
+          icon("key"),
+        ),
+      ),
+    ),
+  );
+
+function getBody(ctx: Ctx, p: PasskeyPrompt): HTMLElement {
+  const passwords = p.passwords ?? [];
+  if (p.candidates.length && passwords.length) {
+    return h("div", { class: "actions" }, sectionTitle(t("passkeys")), list(ctx, p.candidates), sectionTitle(t("passwords")), passwordList(ctx, passwords));
+  }
+  if (p.candidates.length) return list(ctx, p.candidates);
+  if (passwords.length) return passwordList(ctx, passwords);
+  return h(
+    "div",
+    { class: "empty" },
+    icon("fingerprint"),
+    h("strong", {}, t("passkeyNone")),
+    h("p", {}, p.others ? t("passkeyNotAsked", p.rpId) : t("passkeyNoneFor", p.rpId)),
+  );
+}
 
 function promptBody(ctx: Ctx, p: PasskeyPrompt | undefined): HTMLElement | null {
   if (pk.confirm) {
@@ -94,14 +141,13 @@ function promptBody(ctx: Ctx, p: PasskeyPrompt | undefined): HTMLElement | null 
       p.candidates.length ? list(ctx, p.candidates) : null,
     );
   }
-  if (p.candidates.length) return list(ctx, p.candidates);
-  return h(
-    "div",
-    { class: "empty" },
-    icon("fingerprint"),
-    h("strong", {}, t("passkeyNone")),
-    h("p", {}, p.others ? t("passkeyNotAsked", p.rpId) : t("passkeyNoneFor", p.rpId)),
-  );
+  return getBody(ctx, p);
+}
+
+function screenTitle(p: PasskeyPrompt | undefined): string {
+  if (p?.kind === "create") return "passkeySaveTitle";
+  if (p?.passwords?.length) return "passkeySignInCombinedTitle";
+  return "passkeySignInTitle";
 }
 
 export function passkeyScreen(ctx: Ctx): HTMLElement {
@@ -110,7 +156,7 @@ export function passkeyScreen(ctx: Ctx): HTMLElement {
   return h(
     "div",
     { class: "page" },
-    h("div", { class: "brand" }, h("img", { class: "logo", src: "icons/warren-128.png", alt: "" }), h("h1", {}, t(p?.kind === "create" ? "passkeySaveTitle" : "passkeySignInTitle")), p ? h("p", {}, p.origin) : null),
+    h("div", { class: "brand" }, h("img", { class: "logo", src: "icons/warren-128.png", alt: "" }), h("h1", {}, t(screenTitle(p))), p ? h("p", {}, p.origin) : null),
     pk.error ? h("div", { class: "error", role: "alert" }, icon("error"), h("div", {}, pk.error)) : null,
     promptBody(ctx, p),
     pk.busy ? h("div", { class: "progress", role: "status" }) : null,

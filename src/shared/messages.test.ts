@@ -57,6 +57,9 @@ test("passkey calls: page-supplied options are bounded", () => {
   const base = { kind: "get", conditional: false, options: { challenge: "c", allow: [] } };
   assert.deepEqual(parsePasskeyCall(base), { ...base, options: { ...base.options, userVerification: "preferred" } });
   assert.equal(parsePasskeyCall({ ...base, immediate: true }).kind === "get" && (parsePasskeyCall({ ...base, immediate: true }) as { immediate?: boolean }).immediate, true);
+  const withPwd = parsePasskeyCall({ ...base, immediate: true, password: true });
+  assert.equal(withPwd.kind === "get" && withPwd.password, true);
+  assert.deepEqual(parseRequest({ type: "passkeyDecision", id: "p1", action: "password", itemId: "i1" }), { type: "passkeyDecision", id: "p1", action: "password", itemId: "i1" });
   // A frame's ancestor origins: bounded too.
   throws(() => parsePasskeyCall({ ...base, ancestors: Array.from({ length: 17 }, () => "https://a.test") }), /too many/);
   // The RP's userVerification is carried; an unknown value means "preferred", as in WebAuthn.

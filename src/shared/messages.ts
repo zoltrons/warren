@@ -151,7 +151,7 @@ const requestSchema = taggedUnion(
     passkeyLogin: { server: capped(2048), token: capped(16 * 1024), deviceResponse: passkeyAssertion, prf: capped(128) },
     loginPasskeys: {},
     loginPasskeyCreateStart: { password: str },
-    loginPasskeyAdd: { token: capped(16 * 1024), deviceResponse: passkeyAttestation, name: capped(50), prf: capped(128) },
+    loginPasskeyAdd: { token: capped(16 * 1024), deviceResponse: passkeyAttestation, name: capped(50), prf: capped(128), backupEligible: opt(bool) },
     loginPasskeyRemove: { id: str, password: str },
     loginRequests: {},
     notices: {},
@@ -229,7 +229,7 @@ const requestSchema = taggedUnion(
     saveSend: saveSendSchema,
     deleteSend: { id: str },
     passkeyPrompt: { id: str },
-    passkeyDecision: { id: str, action: literal("use", "fallback"), itemId: opt(str), credentialId: opt(str), replace: opt(bool) },
+    passkeyDecision: { id: str, action: literal("use", "password", "fallback"), itemId: opt(str), credentialId: opt(str), replace: opt(bool) },
     pageMatches: { passive: opt(bool) },
     takeNewLogin: {},
     startFieldPicker: { draft: str, panel: bool },
@@ -352,19 +352,14 @@ const passkeyCallSchema = taggedUnion("kind", {
       prf: prfCreate,
     }),
   },
-  get: {
-    conditional: bool,
-    immediate: opt(bool),
-    ancestors: ancestorList,
-    options: obj({ rpId: opt(rpIdField), challenge: challengeField, allow: credIdList, userVerification: uvField, prf: prfGet }),
-  },
+  get: { conditional: bool, immediate: opt(bool), password: opt(bool), ancestors: ancestorList, options: obj({ rpId: opt(rpIdField), challenge: challengeField, allow: credIdList, userVerification: uvField, prf: prfGet }) },
   details: { options: obj({ rpId: opt(rpIdField), user: passkeyUser }) },
   /** signalUnknownCredential (`unknown`) or signalAllAcceptedCredentials (`user` + `accepted`). */
   signal: { options: obj({ rpId: opt(rpIdField), unknown: opt(capped(1024)), user: opt(userId), accepted: opt(bounded(256, capped(1024))) }) },
 });
 
 export type PasskeyCall = Infer<typeof passkeyCallSchema>;
-export type PasskeyResult = { credential: Record<string, unknown> } | { fallback: true } | { error: { name: string; message: string } };
+export type PasskeyResult = { credential: Record<string, unknown> } | { password: { id: string; password: string; name?: string } } | { fallback: true } | { error: { name: string; message: string } };
 export const parsePasskeyCall = (v: unknown): PasskeyCall => passkeyCallSchema(v, "");
 
 // ---------- content script & inline frames -> service worker ----------

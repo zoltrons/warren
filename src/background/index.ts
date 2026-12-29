@@ -162,12 +162,13 @@ const stateOp = <R>(fn: (req: R) => Promise<unknown>, kind: "unlock" | "login" |
 
 const unlockedStateOp = <R>(fn: (req: R) => Promise<unknown>) => stateOp(withUnlocked(fn, false));
 
-const loginPasskeyWrite = <R>(fn: (epoch: number, req: R) => Promise<unknown>) => async (req: R): Promise<unknown> => {
+const loginPasskeyWrite = <R, T>(fn: (epoch: number, req: R) => Promise<T>, wrap?: (list: Awaited<ReturnType<typeof loginPasskeyList>> | null, r: T) => unknown) => async (req: R): Promise<unknown> => {
   const epoch = lockEpoch();
   await requireUnlocked();
   await touchAutoLock();
-  await fn(epoch, req);
-  return loginPasskeyList().catch(() => null);
+  const res = await fn(epoch, req);
+  const list = await loginPasskeyList().catch(() => null);
+  return wrap ? wrap(list, res) : list;
 };
 
 const routes: { [K in Request["type"]]: (req: Extract<Request, { type: K }>) => Promise<unknown> } = {
@@ -260,8 +261,11 @@ const routes: { [K in Request["type"]]: (req: Extract<Request, { type: K }>) => 
   readPageLogin: withUnlocked((r) => readPageLogin(r.tabId, r.origin)),
   loginPasskeys: withUnlocked(() => loginPasskeyList()),
   loginPasskeyCreateStart: async (r) => { const e = lockEpoch(); await requireUnlocked(); await touchAutoLock(); return loginPasskeyCreateStart(e, r.password); },
-  loginPasskeyAdd: loginPasskeyWrite((e, r) => loginPasskeyAdd(e, r.token, r.deviceResponse, r.name, r.prf)),
-  loginPasskeyRemove: loginPasskeyWrite((e, r) => loginPasskeyRemove(e, r.id, r.password)),
+  loginPasskeyAdd: loginPasskeyWrite((e, r) => loginPasskeyAdd(e, r)),
+  loginPasskeyRemove: loginPasskeyWrite(
+    (e, r) => loginPasskeyRemove(e, r.id, r.password),
+    (list, removed) => ({ list, ...(removed ? { removed } : {}) }),
+  ),
   loginRequests: withUnlocked(() => loginRequests(), false),
   notices: withUnlocked(async () => (await getSession()).notices ?? [], false),
   dismissNotice: withUnlocked((r) => dismissNotice(r.id), false),

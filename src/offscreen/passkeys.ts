@@ -133,28 +133,49 @@ export async function passkeyCreate(input: fido2.CreateInput, itemId?: string): 
   return { cipher, response, ...(itemId && summary(getAnyCipher(itemId)).hasPasskey ? { undo: prepareSave(base) } : {}) };
 }
 
-/**
- * Items holding a passkey for `rpId` the site disowns: the credential `unknown`, or (for the account `userHandle`) any
- * not in `accepted`. Read-only: the user decides.
- */
-export async function passkeyStale(req: { rpId: string; origin: string; relatedOrigin?: boolean; unknown?: string; userHandle?: string; accepted?: string[] }): Promise<string[]> {
-  await checkRp(req.rpId, req.origin, req.relatedOrigin ?? false);
-  const wantRp = req.rpId.toLowerCase();
-  const disowns = disownedBy(req);
-  const out = new Set<string>();
-  for (const c of store.ciphers?.values() ?? []) {
-    const creds = Number(c.type) === 1 && !c.failed ? jsonList(o(c.login)?.fido2Credentials) : [];
-    if (creds.some((x) => s(x.rpId).toLowerCase() === wantRp && disowns(x))) out.add(s(c.id));
-  }
-  return [...out];
-}
+type StaleState = "stale" | "accepted" | undefined;
 
-function disownedBy(req: { unknown?: string; userHandle?: string; accepted?: string[] }): (x: Json) => boolean {
-  if (req.unknown !== undefined) return (x) => credentialId(x) === req.unknown;
+function classifyStale(req: { unknown?: string; userHandle?: string; accepted?: string[] }): (x: Json) => StaleState {
+  if (req.unknown !== undefined) return (x) => (credentialId(x) === req.unknown ? "stale" : undefined);
   const handle = (req.userHandle ?? "").replace(/=+$/, "");
   const accepted = new Set(req.accepted ?? []);
   return (x) => {
     const id = credentialId(x);
-    return s(x.userHandle).replace(/=+$/, "") === handle && id !== undefined && !accepted.has(id);
+    if (s(x.userHandle).replace(/=+$/, "") !== handle || id === undefined) return undefined;
+    return accepted.has(id) ? "accepted" : "stale";
   };
+}
+
+function cipherStaleState(c: Json, wantRp: string, match: (x: Json) => StaleState): StaleState {
+  if (Number(c.type) !== 1 || c.failed) return undefined;
+  const states = jsonList(o(c.login)?.fido2Credentials)
+    .filter((x) => s(x.rpId).toLowerCase() === wantRp)
+    .map(match);
+  if (states.includes("stale")) return "stale";
+  return states.includes("accepted") ? "accepted" : undefined;
+}
+
+/**
+ * Items holding a passkey for `rpId` the site disowns (`stale`), or still accepts for `userHandle` (`accepted`,
+ * reconciling earlier stale notices). Read-only: the user decides whether to remove any passkey.
+ */
+export async function passkeyStale(req: {
+  rpId: string;
+  origin: string;
+  relatedOrigin?: boolean;
+  unknown?: string;
+  userHandle?: string;
+  accepted?: string[];
+}): Promise<{ stale: string[]; accepted: string[] }> {
+  await checkRp(req.rpId, req.origin, req.relatedOrigin ?? false);
+  const wantRp = req.rpId.toLowerCase();
+  const match = classifyStale(req);
+  const stale = new Set<string>();
+  const accepted = new Set<string>();
+  for (const c of store.ciphers?.values() ?? []) {
+    const state = cipherStaleState(c, wantRp, match);
+    if (state === "stale") stale.add(s(c.id));
+    else if (state === "accepted") accepted.add(s(c.id));
+  }
+  return { stale: [...stale], accepted: [...accepted] };
 }

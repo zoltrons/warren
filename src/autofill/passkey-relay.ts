@@ -152,6 +152,7 @@ function refused(id: string, d: Record<string, unknown>): boolean {
   // either (WebAuthn); the worker saves a conditional create only right after it filled that sign-in.
   if (!id || calls.size >= 8) return true;
   if (d.conditional === true) return false;
+  if (d.kind === "get" && d.immediate === true) return !navigator.userActivation.isActive || document.hidden || !document.hasFocus();
   return d.kind === "create" ? !navigator.userActivation.isActive : d.kind === "get" && nagging();
 }
 
@@ -166,6 +167,7 @@ function handleRequest(d: Record<string, unknown>): void {
     kind: d.kind,
     conditional: d.conditional === true,
     ...(d.immediate === true ? { immediate: true } : {}),
+    ...(d.immediate === true && d.password === true ? { password: true } : {}),
     options: d.options,
     ...(inFrame ? { ancestors: [...location.ancestorOrigins] } : {}),
   };

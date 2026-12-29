@@ -154,13 +154,22 @@ stack, which negotiates them with whatever answers at the server address (usuall
   (clientDataJSON then carries `crossOrigin: true` and `topOrigin`): a call a stored passkey can answer opens
   Warren's approval window, anything else goes straight to the browser. Conditional mediation
   (passkey autofill) is raced against the browser and additionally shows "Sign in with passkey" in
-  the inline menu. `getClientCapabilities()` reports `conditionalGet`, `passkeyPlatformAuthenticator`,
-  `userVerifyingPlatformAuthenticator`, `conditionalCreate` and `extension:credProps` on top of the browser's answer.
+  the inline menu. Immediate UI (`uiMode: "immediate"`, with legacy `mediation: "immediate"` fallback)
+  requires transient user activation, hands calls with `allowCredentials` or an `AbortSignal` to the browser,
+  fails fast when nothing matches, and supports unified passkey + direct saved-password selection
+  (`password: true`, returning a `PasswordCredential`) in top-level and same-origin contexts.
+  `getClientCapabilities()` reports `conditionalCreate`, `conditionalGet`, `extension:credProps`,
+  `extension:prf`, `immediateGet`, `passkeyPlatformAuthenticator`, `relatedOrigins` and
+  `userVerifyingPlatformAuthenticator` on top of the browser's answer.
   Conditional create (automatic upgrade) is answered only within 5 minutes of a user-picked fill of that login in
   that tab (SECURITY.md 11b), else NotAllowedError.
-  `signalCurrentUserDetails` renames matching passkeys (after the browser's own handling); the other signals are
-  the browser's only. A call whose RP ID fails Warren's check (not the host or a registrable parent; Related Origin
-  Requests are not implemented) goes to the browser before any window opens. New passkeys carry Bitwarden's AAGUID (`d548826e-79b4-db40-a3d8-11116f7e8349`) with `none`
+  `signalCurrentUserDetails` renames matching passkeys (after the browser's own handling). `signalUnknownCredential`
+  and `signalAllAcceptedCredentials` raise in-app notices for disowned passkeys without deleting or hiding them
+  (SECURITY.md 11c), deprioritize flagged passkeys in the chooser with a warning label, show a review banner on the
+  item view, and reconcile (clear) notices when `signalAllAcceptedCredentials` re-accepts the credential or when the
+  passkey is used, replaced, or removed. Related Origin Requests are verified via `https://<rpId>/.well-known/webauthn`
+  (`resolveRpId` in `src/background/passkey-rp.ts`, SECURITY.md 11); a call whose RP ID fails both checks goes to the
+  browser before any window opens. New passkeys carry Bitwarden's AAGUID (`d548826e-79b4-db40-a3d8-11116f7e8349`) with `none`
   attestation, as the official extension does.
 * **SSO** (`SSO_ENABLED`): `GET /identity/sso/prevalidate` fails when off. `/identity/connect/authorize`
   with `client_id=browser` always redirects to `<DOMAIN>/sso-connector.html` (any `redirect_uri` is
@@ -307,7 +316,11 @@ the e2e `vectors` group (registration, login, list, edit) on every server that c
   for Warren needs `PASSKEY_LOGIN_EXTRA_ORIGINS=chrome-extension://nkaabaakdmjjoplnpijkcnpmenphaikf` (the e2e
   build's id is `dohmhofkhlkcdphkpjfnljokmonbdiio`, `dev/vaultwarden/docker-compose.yml`); otherwise every
   assertion is "Invalid credential". The RP ID is the host of the server's `DOMAIN`, so an IP address cannot work.
-  Managing them: `GET /api/webauthn` (`prfStatus` 0 enabled, 1 supported, 2 unsupported), `POST
+  Managing them: `GET /api/webauthn` (`prfStatus` 0 enabled, 1 supported, 2 unsupported; Vaultwarden's response does not
+  include `credentialId` or backup eligibility flags, so Warren stores `credentialId` and the authenticator's `BE`
+  flag locally in encrypted `private` storage for passkeys added here, displays Synced/Device-bound status in Settings,
+  and sends a best-effort `PublicKeyCredential.signalUnknownCredential` when removing a passkey whose `credentialId` is
+  known), `POST
   /api/webauthn/attestation-options {masterPasswordHash}`, `POST /api/webauthn {deviceResponse, name, token,
   supportsPrf, encryptedUserKey, encryptedPublicKey, encryptedPrivateKey}` (at most 5, names up to 50), `POST
   /api/webauthn/<id>/delete {masterPasswordHash}`. e2e `webauthn` adds one in the settings and logs in with it

@@ -80,8 +80,17 @@ export async function passkeyAssertion(options: Json): Promise<{ deviceResponse:
   };
 }
 
+function backupEligibleOf(c: PublicKeyCredential): { backupEligible?: boolean } {
+  if (!(c.response instanceof AuthenticatorAttestationResponse)) return {};
+  const authData = new Uint8Array(c.response.getAuthenticatorData());
+  const flags = authData.length > 32 ? authData[32] : undefined;
+  return flags === undefined ? {} : { backupEligible: Boolean(flags & 0x08) };
+}
+
 /** A new login passkey for the server's registration challenge, with its PRF output (refused without one). */
-export async function passkeyRegistration(options: Json): Promise<{ deviceResponse: PasskeyAttestation; prf: string }> {
+export async function passkeyRegistration(
+  options: Json,
+): Promise<{ deviceResponse: PasskeyAttestation; prf: string; backupEligible?: boolean }> {
   const cleaned = withoutNulls(options);
   if (!isCreationOptionsJson(cleaned)) throw new Error(t("passkeyLoginUnavailable", "invalid options"));
   const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(cleaned);
@@ -105,5 +114,20 @@ export async function passkeyRegistration(options: Json): Promise<{ deviceRespon
   return {
     deviceResponse: { id, rawId, type: "public-key", response: { attestationObject: reqStr(res, "attestationObject"), clientDataJSON: reqStr(res, "clientDataJSON") } },
     prf: prfBase64(first),
+    ...backupEligibleOf(c),
   };
+}
+
+const isBase64Url = (v: string): boolean => v.length > 0 && v.length % 4 !== 1 && /^[A-Za-z0-9_-]+$/.test(v);
+
+/** Best-effort Signal API notification after removing a Vaultwarden login passkey. */
+export async function signalUnknownLoginPasskey(rpId: string, credentialId: string): Promise<void> {
+  if (!rpId || !isBase64Url(credentialId)) return;
+  const fn: unknown = typeof PublicKeyCredential === "function" ? Reflect.get(PublicKeyCredential, "signalUnknownCredential") : undefined;
+  if (typeof fn !== "function") return;
+  try {
+    await Reflect.apply(fn, PublicKeyCredential, [{ rpId, credentialId }]);
+  } catch (e) {
+    console.warn("signalUnknownCredential", e);
+  }
 }

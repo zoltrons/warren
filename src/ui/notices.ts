@@ -2,12 +2,62 @@
 // requests. A notice carries item ids only; names come from the list this popup already holds.
 import { type Card, nextCard } from "./request-card.ts";
 import type { LoginRequest, Notice, VaultItem } from "../shared/messages.ts";
-import { ago, type Child, h, plural, send, setUiPref, t, uiPref } from "./dom.ts";
+import { ago, type Child, h, plural, send, sessionNow, setUiPref, t, uiPref } from "./dom.ts";
 import { openEmergency } from "./emergency.ts";
 import { icon, type IconName } from "./icons.ts";
 import { type Ctx, errorBox, goBack, iconButton, open, st, topBar } from "./vault-shared.ts";
 
 let notices: Notice[] | undefined;
+let noticeSession = sessionNow();
+
+export type StalePasskeyNotice = Extract<Notice, { kind: "passkeyStale" }>;
+
+/** Keeps the cached notice list aligned with the current unlocked session and alert count. */
+function syncNotices(ctx: Ctx): void {
+  const cur = sessionNow();
+  if (cur !== noticeSession) {
+    noticeSession = cur;
+    notices = undefined;
+    loadedFor = 0;
+  }
+  const count = ctx.alerts().notices;
+  if (count !== loadedFor) {
+    loadedFor = count;
+    if (count) void load(ctx, { type: "notices" });
+    else notices = [];
+  }
+}
+
+/** Active stale-passkey notice for an item, if any. */
+export function staleNoticeFor(ctx: Ctx, itemId: string): StalePasskeyNotice | undefined {
+  syncNotices(ctx);
+  return notices?.find((n): n is StalePasskeyNotice => n.kind === "passkeyStale" && n.itemId === itemId);
+}
+
+export async function dismissStaleNotice(ctx: Ctx, id: string): Promise<void> {
+  if (notices) notices = notices.filter((n) => n.id !== id);
+  ctx.rerender();
+  await load(ctx, { type: "dismissNotice", id });
+}
+
+/** Warning banner shown on a login item when the site reported its passkey removed (SECURITY 11c). */
+export function stalePasskeyBanner(ctx: Ctx, itemId: string, rpIds: readonly string[], onRemove?: (rpId: string) => void): Child {
+  const notice = rpIds.length ? staleNoticeFor(ctx, itemId) : undefined;
+  if (!notice || !rpIds.includes(notice.rpId.toLowerCase())) return null;
+  const armed = st.confirmDelete > 0 && st.armed === "stale-passkey";
+  return h(
+    "div",
+    { class: "notice warn" },
+    icon("fingerprint"),
+    h("div", { class: "grow" }, t("passkeyStaleBanner", notice.rpId)),
+    h(
+      "div",
+      { class: "row-actions" },
+      onRemove ? h("button", { type: "button", class: `btn text small${armed ? " danger" : ""}`, disabled: st.busy, onclick: () => onRemove(notice.rpId) }, t(armed ? "tapAgainToDelete" : "removePasskey")) : null,
+      h("button", { type: "button", class: "btn text small", disabled: st.busy, onclick: () => void dismissStaleNotice(ctx, notice.id) }, t("keepPasskey")),
+    ),
+  );
+}
 
 /** Logins with a weak or reused password, while Settings → "Weak and reused passwords" is on. */
 const attention = (): number => (uiPref("attentionBanner") === "on" ? (st.list?.items.filter((i) => i.reused || i.weak).length ?? 0) : 0);
@@ -276,12 +326,8 @@ function requestBanner(ctx: Ctx, requests: number): Child {
 
 /** The banner at the top of the unlocked screens: other devices' login requests first, else the newest notice not seen yet. */
 export function headsUp(ctx: Ctx): Child {
-  const { notices: count, loginRequests: requests } = ctx.alerts();
-  if (count !== loadedFor) {
-    loadedFor = count;
-    if (count) void load(ctx, { type: "notices" });
-    else notices = [];
-  }
+  syncNotices(ctx);
+  const { loginRequests: requests } = ctx.alerts();
   const asked = requests ? requestBanner(ctx, requests) : null;
   if (asked) return asked;
   const next = notices?.find((n) => n.at > seenAt());

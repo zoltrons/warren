@@ -7,7 +7,7 @@ import { keepassXmlToExport } from "../shared/import-keepass.ts";
 import type { ExportFormat, Request, Settings } from "../shared/messages.ts";
 import { type Child, errMsg, firstFile, h, inputVal, isRecord, type Props, searchBox, send, sessionNow, switchOf, t, withChevron, withReveal, wordsStartWith } from "./dom.ts";
 import { icon } from "./icons.ts";
-import { passkeyRegistration } from "./login-passkey.ts";
+import { passkeyRegistration, signalUnknownLoginPasskey } from "./login-passkey.ts";
 import { act, draft, render, stateRequest, ui } from "./popup-state.ts";
 import { iconButton, resetVault } from "./vault-shared.ts";
 
@@ -54,6 +54,8 @@ interface LoginPasskey {
   name: string;
   /** 0: opens the vault, 1: could (no key set), 2: can't. */
   prfStatus: number;
+  /** Authenticator backup eligibility (BE flag), known for passkeys registered from this browser. */
+  backupEligible?: boolean;
 }
 
 /**
@@ -69,15 +71,21 @@ export function retryLoginPasskeys(): void {
   if (pk.failed || (pk.list && !pk.canAdd)) pk = freshPk();
 }
 
+type RemovePasskeyResult = { list: LoginPasskey[] | null; removed?: { rpId: string; credentialId: string } };
+
 async function passkeyRequest(req: Request): Promise<void> {
   Object.assign(ui, { busy: true, error: undefined, info: undefined });
   render();
   const asked = pk;
   // `null`: the change went through but the list didn't come back; it loads again.
-  const r = await send<LoginPasskey[] | null>(req);
+  const r = await send<LoginPasskey[] | RemovePasskeyResult | null>(req);
   Object.assign(ui, { busy: false, busyLabel: undefined });
-  if (r.ok) Object.assign(asked, { list: r.data ?? undefined, adding: false, removing: "" });
-  else ui.error = r.error;
+  if (r.ok) {
+    const data = r.data;
+    const list = data && !Array.isArray(data) ? data.list : data;
+    if (data && !Array.isArray(data) && data.removed) void signalUnknownLoginPasskey(data.removed.rpId, data.removed.credentialId);
+    Object.assign(asked, { list: list ?? undefined, adding: false, removing: "" });
+  } else ui.error = r.error;
   render();
 }
 
@@ -130,6 +138,17 @@ function addPasskeyRow(list: LoginPasskey[]): Child {
   return pk.canAdd && list.length < 5 ? row(t("addLoginPasskey"), undefined, icon("plus"), { type: "button", onclick: () => ((pk.adding = true), render()) }, "button") : null;
 }
 
+function loginPasskeyRow(p: LoginPasskey): HTMLElement {
+  const status = t(p.prfStatus === 0 ? "loginPasskeyUnlocks" : "loginPasskeyNoUnlock");
+  const sync = p.backupEligible !== undefined ? h("span", { class: "badge" }, t(p.backupEligible ? "loginPasskeySynced" : "loginPasskeyDeviceBound")) : null;
+  return h(
+    "div",
+    { class: "row" },
+    h("div", { class: "body" }, h("span", { class: "title" }, p.name), h("span", { class: "sub wrap" }, status), sync),
+    iconButton("close", t("removeLoginPasskey", p.name), () => ((pk.removing = pk.removing === p.id ? "" : p.id), render())),
+  );
+}
+
 export function loginPasskeySection(): Child {
   if (pk.session !== sessionNow()) pk = freshPk();
   if (!pk.list && !pk.loading && !pk.failed) {
@@ -149,7 +168,7 @@ export function loginPasskeySection(): Child {
       "div",
       { class: "group" },
       ...pk.list.flatMap((p) => [
-        row(p.name, t(p.prfStatus === 0 ? "loginPasskeyUnlocks" : "loginPasskeyNoUnlock"), iconButton("close", t("removeLoginPasskey", p.name), () => ((pk.removing = pk.removing === p.id ? "" : p.id), render()))),
+        loginPasskeyRow(p),
         pk.removing === p.id
           ? pkForm((f) => void passkeyRequest({ type: "loginPasskeyRemove", id: p.id, password: formValue(f, "password") }), pkPasswordInput(), h("div", { class: "row-actions" }, h("button", { type: "button", class: "btn text small", disabled: ui.busy, onclick: () => ((pk.removing = ""), render()) }, t("cancel")), h("button", { type: "submit", class: "btn tonal small", disabled: ui.busy }, t("delete"))))
           : null,

@@ -90,6 +90,7 @@ if (passkeyServer) await step("passkey login: a passkey added in settings logs i
   await page.getByLabel("Master password", { exact: true }).fill(user.password);
   await click("Add");
   await page.getByText("Logs in and opens the vault", { exact: true }).waitFor({ timeout: 20_000 });
+  await page.getByText(/^(Synced|Device-bound)$/).waitFor({ timeout: 5_000 });
   await logout();
   await click("Log in with passkey");
   await expectUnlocked();

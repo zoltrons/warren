@@ -7,26 +7,11 @@ import { sendAccessChanged, type PreviousAccess, type SendList } from "../shared
 import type { CoreRequest, VaultItem, VaultList } from "../shared/messages.ts";
 import { revisionDate } from "../transport/auth.ts";
 import {
-  addAttachment as apiAddAttachment,
-  deleteAttachment as apiDeleteAttachment,
-  createFileSend,
-  createSend,
-  deleteFolder as apiDeleteFolder,
-  deleteSend as apiDeleteSend,
-  downloadAttachment as apiDownloadAttachment,
-  fullSync,
-  purgeCipher,
-  removeSendPassword as apiRemoveSendPassword,
-  archiveCipher,
-  restoreCipher,
-  saveCipher,
-  saveFolder as apiSaveFolder,
-  setCipherCollections,
-  shareCipher,
-  trashCipher,
-  getSend as apiGetSend,
-  updateSend,
-  uploadSendFile,
+  addAttachment as apiAddAttachment, archiveCipher, createFileSend, createSend,
+  deleteAttachment as apiDeleteAttachment, deleteFolder as apiDeleteFolder, deleteSend as apiDeleteSend,
+  downloadAttachment as apiDownloadAttachment, fullSync, getSend as apiGetSend, purgeCipher,
+  removeSendPassword as apiRemoveSendPassword, restoreCipher, saveCipher, saveFolder as apiSaveFolder,
+  setCipherCollections, shareCipher, trashCipher, updateSend, uploadSendFile,
 } from "../transport/vault.ts";
 import { ApiError } from "../transport/http.ts";
 import { asObject, asString, ci } from "../shared/validate.ts";
@@ -37,7 +22,7 @@ import { assertEpoch, lockEpoch, ownerEpoch, tightenAutoLock } from "./lock.ts";
 import { readPrivate, updatePrivate } from "./private.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
 import { getLocal, getSession, setLocal, vaultCache, type VaultCache } from "./store.ts";
-import { addNotice } from "./notices.ts";
+import { addNotice, clearStaleNotices } from "./notices.ts";
 import { canQueue, enqueue, localCopy, replay, type Replayed, unreachable, withOutbox } from "./outbox.ts";
 
 export const isUnlocked = async (): Promise<boolean> => (await getSession()).unlocked && (await coreAlive());
@@ -264,7 +249,13 @@ export async function save(edited: Record<string, unknown>, collectionIds?: stri
   const existingId = typeof given === "string" && given ? await sentAs(given) : undefined;
   if (existingId) await requireReprompt(existingId);
   const item = existingId ? { ...edited, id: existingId } : edited;
-  return saveEncrypted(await coreCall<Record<string, unknown>>({ op: "prepareSave", item }), () => assertEpoch(epoch), collectionIds);
+  const result = await saveEncrypted(await coreCall<Record<string, unknown>>({ op: "prepareSave", item }), () => assertEpoch(epoch), collectionIds);
+  const creds = asObject(edited.login)?.fido2Credentials;
+  if (existingId && Number(edited.type) === 1) {
+    const kept = new Set(Array.isArray(creds) ? creds.map((c) => asString(asObject(c)?.rpId).toLowerCase()).filter(Boolean) : []);
+    void clearStaleNotices([existingId], undefined, kept);
+  }
+  return result;
 }
 
 export async function moveToOrg(given: string, organizationId: string, collectionIds: string[]): Promise<VaultList> {
@@ -362,7 +353,9 @@ export async function thenSync(change: (base: string, token: string) => Promise<
 async function changeTrash(given: string, change: typeof trashCipher, permission: "canDelete" | "canRestore") {
   const epoch = lockEpoch();
   const id = await requireWritable(given, permission);
-  return thenSync((b, t) => change(b, t, id), epoch);
+  const result = await thenSync((b, t) => change(b, t, id), epoch);
+  if (change === trashCipher || change === purgeCipher) void clearStaleNotices([id]);
+  return result;
 }
 export const trash = (id: string) => changeTrash(id, trashCipher, "canDelete");
 export const restore = (id: string) => changeTrash(id, restoreCipher, "canRestore");

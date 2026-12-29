@@ -4,6 +4,15 @@ All notable changes to Warren. Versions match the `v*` release tags.
 
 ## Unreleased
 
+### Added
+
+- Immediate UI (`uiMode: "immediate"`) now supports combined passkey and saved-password selection (`password: true`)
+  and advertises `immediateGet` in `getClientCapabilities()`.
+- Stale passkeys flagged by sites now show a warning label in the chooser (never hidden) and a Remove / Keep banner on
+  the login item, and clear automatically if the site re-accepts the passkey.
+- Vaultwarden login passkeys added in Settings now show whether they are synced or device-bound and notify the browser
+  via `signalUnknownCredential` when removed.
+
 ### Changed
 
 - TROY cards now show the official logo in the vault list and card details.
@@ -12,6 +21,8 @@ All notable changes to Warren. Versions match the `v*` release tags.
 
 ### Fixed
 
+- Immediate UI now recognizes Chrome 149+ `uiMode: "immediate"` syntax (keeping `mediation: "immediate"` as fallback)
+  and enforces transient user activation.
 - Rounded icon backgrounds no longer cut off the corners of the vault icon.
 - The generator now animates when its tab opens and no longer keeps a separate copy of the last password for animation.
 

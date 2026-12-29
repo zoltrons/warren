@@ -43,3 +43,24 @@ export async function dismissNotice(id: string | undefined): Promise<Notice[]> {
   for (const x of gone) void chrome.notifications.clear(NOTICE_PREFIX + x).catch(() => undefined);
   return s.notices ?? [];
 }
+
+/** Drops stale-passkey notices for `itemIds` (matching `rpId`, or excluding any RP ID still present in `keepRpIds`). */
+export async function clearStaleNotices(itemIds: readonly string[], rpId?: string, keepRpIds?: ReadonlySet<string>): Promise<void> {
+  if (!itemIds.length) return;
+  const ids = new Set(itemIds);
+  const wantRp = rpId?.toLowerCase();
+  const match = (n: Notice) => {
+    if (n.kind !== "passkeyStale" || !ids.has(n.itemId)) return false;
+    const rp = n.rpId.toLowerCase();
+    return (!wantRp || rp === wantRp) && !keepRpIds?.has(rp);
+  };
+  let gone: string[] = [];
+  await updateSession((cur) => {
+    const existing = cur.notices ?? [];
+    const left = existing.filter((n) => !match(n));
+    if (left.length === existing.length) return {};
+    gone = existing.filter(match).map((n) => n.id);
+    return { notices: left.length ? left : undefined };
+  });
+  for (const x of gone) void chrome.notifications.clear(NOTICE_PREFIX + x).catch(() => undefined);
+}

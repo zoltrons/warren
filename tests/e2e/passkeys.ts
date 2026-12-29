@@ -35,7 +35,7 @@ await step("passkeys: page shim and relay are declared statically on every secur
   assert.deepEqual(advertised, [true, true]);
   const caps = await loginPage.evaluate(async () => (PublicKeyCredential.getClientCapabilities ? await PublicKeyCredential.getClientCapabilities() : null));
   if (caps) {
-    for (const k of ["conditionalCreate", "conditionalGet", "passkeyPlatformAuthenticator", "relatedOrigins", "userVerifyingPlatformAuthenticator", "extension:credProps"])
+    for (const k of ["conditionalCreate", "conditionalGet", "extension:credProps", "extension:prf", "immediateGet", "passkeyPlatformAuthenticator", "relatedOrigins", "userVerifyingPlatformAuthenticator"])
       assert.equal(caps[k], true, k);
     assert.deepEqual(Object.keys(caps), Object.keys(caps).sort(), "keys sorted");
   }
@@ -241,25 +241,25 @@ await step("passkeys: a conditional get started while locked appears in the inli
   assert.deepEqual(await got, [1, 2, 3, 4]);
 });
 
-await step("passkeys: immediate mediation opens no window when no passkey matches", async () => {
-  await loginPage.locator("#u").click();
+await step("passkeys: immediate UI opens no window when allowCredentials is set and returns a PasswordCredential when password: true is picked", async () => {
   const cdp = await ctx.newCDPSession(loginPage);
   await cdp.send("WebAuthn.enable", { enableUI: false });
   await cdp.send("WebAuthn.addVirtualAuthenticator", { options: authenticator });
   const opened: Page[] = [];
   const watch = (p: Page) => opened.push(p);
   ctx.on("page", watch);
+  await loginPage.locator("#u").click();
   const res = await loginPage.evaluate(async (ch) => {
     try {
       await navigator.credentials.get({
-        mediation: "immediate" as CredentialMediationRequirement,
+        uiMode: "immediate",
         publicKey: {
           challenge: Uint8Array.from(ch),
           rpId: "localhost",
           allowCredentials: [{ type: "public-key", id: new Uint8Array(16).fill(9) }],
           timeout: 1000,
         },
-      });
+      } as CredentialRequestOptions);
       return "resolved";
     } catch (e) {
       return (e as DOMException).name;
@@ -268,7 +268,26 @@ await step("passkeys: immediate mediation opens no window when no passkey matche
   ctx.off("page", watch);
   await cdp.detach();
   assert.notEqual(res, "resolved");
-  assert.deepEqual(opened.filter((p) => p.url().includes("popup.html?passkey=")), [], "immediate mediation opened Warren's window");
+  assert.deepEqual(opened.filter((p) => p.url().includes("popup.html?passkey=")), [], "immediate UI with allowCredentials opened Warren's window");
+
+  // Unified immediate UI (uiMode: "immediate" + password: true): offers both passkeys and saved passwords.
+  await loginPage.locator("#u").click();
+  const gotPwd = loginPage.evaluate(async (ch) => {
+    const c = await navigator.credentials.get({
+      uiMode: "immediate",
+      password: true,
+      publicKey: { challenge: Uint8Array.from(ch), rpId: "localhost" },
+    } as CredentialRequestOptions);
+    if (!c) return null;
+    const p = c as Credential & { password?: string; name?: string };
+    return { isPwd: c instanceof (globalThis as unknown as { PasswordCredential: new (...a: unknown[]) => Credential }).PasswordCredential, type: c.type, id: c.id, password: p.password, name: p.name };
+  }, [...challenge]);
+  await approve(async (w) => {
+    await w.getByText("Passkeys", { exact: true }).waitFor();
+    await w.getByText("Passwords", { exact: true }).waitFor();
+    await w.getByRole("listitem").filter({ hasText: "local-user" }).click();
+  });
+  assert.deepEqual(await gotPwd, { isPwd: true, type: "password", id: "local-user", password: "local-pass-2", name: "Local app" });
 });
 
 await step("passkeys: closing the window hands the call back to the browser", async () => {
@@ -378,6 +397,38 @@ await step("passkeys: signalCurrentUserDetails renames the site's passkey in the
   for (let i = 0; i < 200 && (await name()) !== "pk-user"; i++) await loginPage.waitForTimeout(25);
   assert.equal(await name(), "pk-user");
   s.done();
+});
+
+await step("passkeys: stale signals flag without hiding and signalAllAcceptedCredentials reconciles them", async () => {
+  const s = await apiSession(vaultUser);
+  const cred = (await s.ciphers()).flatMap((x) => x.login?.fido2Credentials ?? []).find((c: { userHandle: string }) => c.userHandle === "AQIDBA");
+  s.done();
+  assert.ok(cred?.credentialId, "stored passkey exists");
+  const wireId = Buffer.from(cred.credentialId.replace(/-/g, ""), "hex").toString("base64url");
+  await loginPage.evaluate(
+    (credentialId) => (PublicKeyCredential as unknown as { signalUnknownCredential(o: unknown): Promise<void> }).signalUnknownCredential({ rpId: "localhost", credentialId }),
+    wireId,
+  );
+  if (page.isClosed()) await reopenPopup();
+  const staleCount = () =>
+    page.evaluate(async () => {
+      const r = (await chrome.runtime.sendMessage({ type: "notices" })) as { ok: boolean; data?: { kind: string }[] };
+      return (r.data ?? []).filter((n) => n.kind === "passkeyStale").length;
+    });
+  for (let i = 0; i < 100 && (await staleCount()) === 0; i++) await loginPage.waitForTimeout(25);
+  assert.equal(await staleCount(), 1, "signalUnknownCredential raised a stale notice");
+  // Re-accepting the credential reconciles and clears the stale notice without deleting the passkey.
+  await loginPage.evaluate(
+    (credentialId) =>
+      (PublicKeyCredential as unknown as { signalAllAcceptedCredentials(o: unknown): Promise<void> }).signalAllAcceptedCredentials({
+        rpId: "localhost",
+        userId: "AQIDBA",
+        allAcceptedCredentialIds: [credentialId],
+      }),
+    wireId,
+  );
+  for (let i = 0; i < 100 && (await staleCount()) > 0; i++) await loginPage.waitForTimeout(25);
+  assert.equal(await staleCount(), 0, "signalAllAcceptedCredentials cleared the stale notice");
 });
 
 await step("passkeys: a cross-origin frame the page allows gets Warren's passkeys, with crossOrigin and topOrigin", async () => {

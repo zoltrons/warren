@@ -85,10 +85,10 @@ test("passkeys: a site signal names only its own disowned credentials and never 
   const item = (id: string, n: number, rpId: string, userHandle: string) => [id, { id, type: 1, login: { fido2Credentials: [{ credentialId: uuid(n), rpId, userHandle }] } }] as const;
   store.ciphers = new Map([item("a", 1, "bank.test", "dQ"), item("b", 2, "bank.test", "dQ"), item("c", 3, "other.test", "dQ"), item("d", 4, "bank.test", "eA")]);
   const base = { rpId: "bank.test", origin: "https://bank.test" };
-  assert.deepEqual(await passkeyStale({ ...base, unknown: wire(1) }), ["a"]);
-  assert.deepEqual(await passkeyStale({ ...base, unknown: wire(3) }), []);
-  assert.deepEqual(await passkeyStale({ ...base, userHandle: "dQ", accepted: [wire(2)] }), ["a"]);
-  assert.deepEqual(await passkeyStale({ ...base, userHandle: "dQ", accepted: [wire(1), wire(2)] }), []);
+  assert.deepEqual(await passkeyStale({ ...base, unknown: wire(1) }), { stale: ["a"], accepted: [] });
+  assert.deepEqual(await passkeyStale({ ...base, unknown: wire(3) }), { stale: [], accepted: [] });
+  assert.deepEqual(await passkeyStale({ ...base, userHandle: "dQ", accepted: [wire(2)] }), { stale: ["a"], accepted: ["b"] });
+  assert.deepEqual(await passkeyStale({ ...base, userHandle: "dQ", accepted: [wire(1), wire(2)] }), { stale: [], accepted: ["a", "b"] });
   await assert.rejects(passkeyStale({ rpId: "bank.test", origin: "https://evil.test", unknown: wire(1) }), /SecurityError/);
   store.ciphers = undefined;
 });

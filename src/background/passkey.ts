@@ -6,7 +6,6 @@
 // Crypto runs in the worker (offscreen/fido2.ts); credentials are stored as Bitwarden's `login.fido2Credentials[]`.
 import { asObject, ci } from "../shared/validate.ts";
 import {
-  isDirect,
   type PasskeyCall,
   type PasskeyCandidate,
   type PasskeyPrompt,
@@ -20,11 +19,12 @@ import { ApiError } from "../transport/http.ts";
 import { coreCall } from "./core.ts";
 import { assertEpoch, lockEpoch, onLock } from "./lock.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
-import { getLocal, getSettings, getTabState, setTabState } from "./store.ts";
+import { getLocal, getTabState, setTabState } from "./store.ts";
 import { isBlocked } from "./private.ts";
-import { ensureLoaded, isUnlocked, putCipher, requireUnlocked, sync } from "./vault.ts";
+import { isUnlocked, markUsed, putCipher, requireUnlocked, sync } from "./vault.ts";
+import { clearStaleNotices } from "./notices.ts";
 import {
-  candidates, conditionalCreate, curveInput, handleDetailsSignal, handleStaleSignal, NOT_ALLOWED, passkeyError, resolveRpId, type RpScope, withChosenAlg,
+  candidates, conditionalCreate, curveInput, handleDetailsSignal, handleStaleSignal, joinableLogins, markStaleCandidates, NOT_ALLOWED, passkeyError, passwordCandidates, resolveRpId, type RpScope, withChosenAlg,
 } from "./passkey-rp.ts";
 
 export { parseRelatedOrigins, publicSuffixes } from "./passkey-rp.ts";
@@ -139,16 +139,23 @@ function registerPending(ctx: PortContext, call: Exclude<PasskeyCall, { kind: "d
   return p;
 }
 
+const wantsImmediatePasswords = (p: Pending, call: Extract<PasskeyCall, { kind: "get" }>): boolean =>
+  Boolean(call.immediate && call.password && !p.topOrigin);
+
+async function settleMissingImmediate(p: Pending, call: Extract<PasskeyCall, { kind: "get" }>): Promise<boolean> {
+  if (wantsImmediatePasswords(p, call) && (await passwordCandidates(p.origin).catch(() => [])).length) return false;
+  p.done({ fallback: true });
+  return true;
+}
+
 /** Pre-flight for a `get` request: returns true when the request is already settled or waiting passively. */
 async function preflightGet(p: Pending, call: Extract<PasskeyCall, { kind: "get" }>): Promise<boolean> {
   // An immediate call opens no window when nothing matches: with ids of its choice, a page would learn which of them the
   // vault holds. The browser answers those, before anything is looked up.
   if (call.immediate && call.options.allow.length) return (p.done({ fallback: true }), true);
   if (p.startedLocked) {
-    // Locked vault: passive wait for conditional (never nag), instant fallback for immediate mediation.
     if (p.conditional) return true;
-    if (call.immediate) return (p.done({ fallback: true }), true);
-    return false;
+    return call.immediate ? (p.done({ fallback: true }), true) : false;
   }
   const epoch = lockEpoch();
   const found = await candidates(p, call.options.allow).catch(() => []);
@@ -156,10 +163,8 @@ async function preflightGet(p: Pending, call: Extract<PasskeyCall, { kind: "get"
     if (p.conditional && epoch === lockEpoch() && pending.get(p.id) === p) p.notifiedKey = candidateKey(found);
     return false;
   }
-  // Passkey autofill with no matches yet: keep waiting silently so a later sync reveals it without reload.
   if (p.conditional) return true;
-  // WebAuthn L3 immediate mediation: no match right now -> hand off immediately.
-  if (call.immediate) return (p.done({ fallback: true }), true);
+  if (call.immediate) return settleMissingImmediate(p, call);
   // Like the official clients: sync once in case the passkey was created on another device.
   await sync(false).catch(() => false);
   return false;
@@ -332,20 +337,7 @@ export async function resumePasskeys(): Promise<void> {
   }
 }
 
-/**
- * A new passkey can join one of the site's own editable logins (by item id, empty credentialId). The
- * official apps keep one passkey per login: one that holds a passkey already is offered as `replaces`, and
- * passkeyDecision overwrites it only with the user's confirmation.
- */
-async function joinable(p: Pending): Promise<PasskeyCandidate[]> {
-  await ensureLoaded();
-  const { defaultUriMatch } = await getSettings();
-  const items = await coreCall<VaultItem[]>({ op: "matchUri", url: p.origin, defaultMatch: defaultUriMatch });
-  return items
-    // The page opens this window: a login only unsigned server data ties to it is not one of the site's (SECURITY.md 10a).
-    .filter((i) => !i.readOnly && !i.failed && isDirect(i))
-    .map((i) => ({ itemId: i.id, name: i.name, userName: i.sub, credentialId: "", ...(i.hasPasskey ? { replaces: true } : {}) }));
-}
+const joinable = (p: Pending) => joinableLogins(p.origin);
 
 /** Inline menu: stored passkeys matching the conditional request waiting in this frame (or same-origin frame in tab). */
 export async function conditionalCandidates(tabId: number, frameId: number, origin?: string): Promise<PasskeyCandidate[]> {
@@ -387,10 +379,11 @@ export async function passkeyPrompt(id: string): Promise<PasskeyPrompt> {
   const p = getPending(id);
   const base = { origin: p.origin, rpId: p.rpId };
   if (p.call.kind === "get") {
-    const found = await candidates(p, p.call.options.allow);
+    const found = await markStaleCandidates(await candidates(p, p.call.options.allow), p.rpId);
+    const passwords = wantsImmediatePasswords(p, p.call) ? await passwordCandidates(p.origin) : [];
     // Nothing matches: say whether the vault has passkeys for this site at all (the site may know another one).
     const others = !found.length && p.call.options.allow.length ? (await candidates(p, [])).length : 0;
-    return { kind: "get", ...base, candidates: found, ...(others ? { others } : {}) };
+    return { kind: "get", ...base, candidates: found, ...(passwords.length ? { passwords } : {}), ...(others ? { others } : {}) };
   }
   return { kind: "create", ...base, rpName: p.call.options.rpName, userName: p.call.options.user.name, candidates: await joinable(p) };
 }
@@ -430,7 +423,22 @@ async function decidePasskeyGet(p: Pending, call: Extract<PasskeyCall, { kind: "
   });
   // An imported passkey's raised sign counter (offscreen/vault.ts passkeyAssert) is saved before the site gets it.
   if (cipher) await putCipher(cipher, guardPendingSave(p, epoch));
+  void clearStaleNotices([c.itemId], p.rpId);
   p.done({ credential });
+}
+
+async function decidePasswordGet(p: Pending, itemId: string | undefined, epoch: number): Promise<void> {
+  if (p.call.kind !== "get" || !wantsImmediatePasswords(p, p.call))
+    throw new UserError("invalid", msg("errChooseOneOfTheLogins"));
+  const target = (await passwordCandidates(p.origin)).find((x) => x.itemId === itemId);
+  if (!target) throw new UserError("invalid", msg("errChooseOneOfTheLogins"));
+  if (repromptPending(await coreCall<VaultItem>({ op: "cipherSummary", id: target.itemId }))) throw new UserError("reprompt", REPROMPT_MESSAGE);
+  const data = await coreCall<{ username: string; password: string }>({ op: "fillData", id: target.itemId }, () => assertEpoch(epoch));
+  assertEpoch(epoch);
+  if (!data.username || !data.password) throw new UserError("invalid", msg("errChooseOneOfTheLogins"));
+  if (pending.get(p.id) !== p) return;
+  void markUsed(target.itemId);
+  p.done({ password: { id: data.username, password: data.password, name: target.name } });
 }
 
 async function validateJoinTarget(p: Pending, itemId: string, replace: boolean): Promise<void> {
@@ -465,18 +473,22 @@ async function decidePasskeyCreate(p: Pending, call: Extract<PasskeyCall, { kind
       await undoIfTaken(p, itemId, String(r.response.id), r.undo).catch((u: unknown) => console.warn("passkey undo", u));
     throw e;
   });
-  if (pending.get(p.id) === p) return p.done({ credential: r.response });
+  if (pending.get(p.id) === p) {
+    if (itemId) void clearStaleNotices([itemId], p.rpId);
+    return p.done({ credential: r.response });
+  }
   // Cancelled while the save was out: the site will never use the new passkey, so the one it replaced comes back.
   if (r.undo) await putCipher({ ...r.undo, lastKnownRevisionDate: ci(saved, "revisionDate") ?? null });
 }
 
-export async function passkeyDecision(id: string, action: "use" | "fallback", itemId?: string, credentialId?: string, replace = false): Promise<null> {
+export async function passkeyDecision(id: string, action: "use" | "password" | "fallback", itemId?: string, credentialId?: string, replace = false): Promise<null> {
   const epoch = lockEpoch();
   const p = getPending(id);
   if (action === "fallback") return (p.done({ fallback: true }), null);
   await requireUnlocked();
   try {
-    if (p.call.kind === "get") await decidePasskeyGet(p, p.call, itemId, credentialId, epoch);
+    if (action === "password") await decidePasswordGet(p, itemId, epoch);
+    else if (p.call.kind === "get") await decidePasskeyGet(p, p.call, itemId, credentialId, epoch);
     else await decidePasskeyCreate(p, p.call, itemId, replace, epoch);
   } catch (e) {
     if (e instanceof UserError && (e.code === "invalid" || e.code === "reprompt")) throw e;

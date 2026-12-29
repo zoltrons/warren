@@ -130,8 +130,18 @@ export interface VaultList {
   opened?: Record<string, { n: number; at: number }>;
 }
 export interface HistoryEntry { date: number; value: string; }
-export interface PasskeyCandidate { itemId: string; name: string; userName: string; credentialId: string; replaces?: boolean; }
-export interface PasskeyPrompt { kind: "create" | "get"; origin: string; rpId: string; rpName?: string; userName?: string; candidates: PasskeyCandidate[]; others?: number; }
+export interface PasskeyCandidate { itemId: string; name: string; userName: string; credentialId: string; replaces?: boolean; stale?: boolean; }
+export interface PasswordCandidate { itemId: string; name: string; userName: string; }
+export interface PasskeyPrompt {
+  kind: "create" | "get";
+  origin: string;
+  rpId: string;
+  rpName?: string;
+  userName?: string;
+  candidates: PasskeyCandidate[];
+  passwords?: PasswordCandidate[];
+  others?: number;
+}
 export interface SendItem { id: string; type: number; name: string; link: string; deletionDate: string; hasPassword: boolean; emailVerified?: true; disabled: boolean; accessCount: number; maxAccessCount?: number; failed?: boolean; }
 
 export type ErrorCode =

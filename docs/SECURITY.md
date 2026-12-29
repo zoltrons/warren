@@ -145,7 +145,8 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
    content scripts cannot read them.
 
 6a. **What the user does is encrypted too.** Never-save and blocked hosts, last-fill and last-open stamps, generator options,
-    the username generator's address and domain sit in one EncString (`storage.local` "private",
+    the username generator's address and domain, and local login-passkey metadata (credential IDs and backup flags for
+    Vaultwarden login passkeys added from this browser) sit in one EncString (`storage.local` "private",
     `src/background/private.ts`); a custom passphrase list in another ("wordlist"), which never goes back to the
     popup. They are read and written only while unlocked (so a locked vault cannot tell a blocked site and offers only an unlock there), writes are serialized, a record that does not decrypt
     is never written over, and logout removes both. Everything we encrypt ourselves (these, generator history,
@@ -331,9 +332,14 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
     enforces `checkRorRpId` (HTTPS origin, non-IP, non-public-suffix RP ID) before any candidate lookup or signing.
     The service worker runs the check before any window opens and hands a failing call to the browser; the worker
     checks again before it signs. The answers are cached per asking origin, so no site can time what another asked. An
-    "immediate" sign-in, which opens no window when nothing matches, goes to the browser when it names credential ids: a
-    page would learn which of them the vault holds. The relay refuses a sign-in window for a page out of focus, or again
-    within 10 seconds of the last one without a click or key press (`nagging`, `src/autofill/passkey-relay.ts`). Passkey scripts are declared statically in `src/manifest.json` (`world: "MAIN"` and
+    Immediate UI sign-in (`uiMode: "immediate"`, with legacy `mediation: "immediate"` fallback), which opens no window
+    when nothing matches, requires transient user activation (enforced in the isolated relay `passkey-relay.ts`) and goes
+    to the browser when it names credential ids or passes an `AbortSignal`: a page cannot probe which credentials the
+    vault holds. When Immediate UI also passes `password: true` in a top-level or same-origin context (`!topOrigin`),
+    Warren offers direct (`isDirect`, invariant 10a) saved logins alongside passkeys and returns a `PasswordCredential`
+    only after the user picks one, enforcing the same reprompt and `lockEpoch` checks. The relay refuses a modal sign-in
+    window for a page out of focus, or again within 10 seconds of the last one without a click or key press (`nagging`,
+    `src/autofill/passkey-relay.ts`). Passkey scripts are declared statically in `src/manifest.json` (`world: "MAIN"` and
     isolated relay) so early page scripts cannot race registration. Signing happens in the worker, and the private key never leaves it: `getCipher`
     hands out items without `keyValue` and `prepareSave` restores it from the same item only
     (`src/offscreen/passkey-keys.ts`), so a clone does not copy a passkey. A new passkey is put into its item and
@@ -364,9 +370,12 @@ WASM memory that held Argon2id's 64+ MiB and the user key is freed rather than z
     the passkeys of the page's own RP ID (checked like any call) for that user handle, in editable items of an
     unlocked vault: `userName` and `userDisplayName`, nothing else. `signalUnknownCredential` and
     `signalAllAcceptedCredentials` never delete or hide a passkey (any page script could call them): the worker,
-    after the same RP ID check, names the items whose passkey for that RP ID the site disowns, and Warren adds an
-    in-app notice per item (no system notification, at most one open notice per item, rate-limited like renames).
-    The user opens the item and removes the passkey in the editor, or ignores it. Locked: nothing happens.
+    after the same RP ID check, names the items whose passkey for that RP ID the site disowns (and, for
+    `signalAllAcceptedCredentials`, those it still accepts). Warren adds an in-app notice per disowned item (no system
+    notification, at most one open notice per item, rate-limited like renames), deprioritizes flagged passkeys in the
+    chooser with a warning label without hiding them, and shows a review banner on the item view so the user can remove
+    the passkey or dismiss the notice. Notices clear automatically when `signalAllAcceptedCredentials` re-accepts the
+    credential or when the passkey is used, replaced, removed, or trashed. Locked: nothing happens.
 
 11d. **PRF output is derived, never stored, and stays Warren's.** The Bitwarden `fido2Credentials` model has no
     per-credential secret, so the `prf` extension's key is HMAC-SHA-256 of the passkey's own private key with a fixed

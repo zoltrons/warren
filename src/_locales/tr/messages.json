@@ -811,6 +811,34 @@
   "passkeySignInTitle": {
     "message": "Geçiş anahtarıyla giriş yap"
   },
+  "passkeySignInCombinedTitle": {
+    "message": "Giriş yap"
+  },
+  "passkeys": {
+    "message": "Geçiş anahtarları"
+  },
+  "passwords": {
+    "message": "Parolalar"
+  },
+  "passkeyStaleHint": {
+    "message": "$P1$ · site kaldırıldığını bildirdi",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "passkeyStaleBanner": {
+    "message": "$P1$ bu geçiş anahtarının artık kabul edilmediğini bildirdi.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "keepPasskey": {
+    "message": "Sakla"
+  },
   "passkeySaveFor": {
     "message": "$P2$ üzerinde $P1$ için bir geçiş anahtarı kaydedilsin mi?",
     "placeholders": {
@@ -3074,6 +3102,12 @@
   },
   "loginPasskeyNoUnlock": {
     "message": "Yalnızca giriş yapar: başka yerde şifrelemesiz eklenmiş"
+  },
+  "loginPasskeySynced": {
+    "message": "Eşitlenen"
+  },
+  "loginPasskeyDeviceBound": {
+    "message": "Cihaza bağlı"
   },
   "removeLoginPasskey": {
     "message": "$p1$ kaldır",

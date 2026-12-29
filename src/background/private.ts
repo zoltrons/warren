@@ -7,6 +7,11 @@ import { lockEpoch, onLock } from "./lock.ts";
 import { getLocal, removeLocal, setLocal, updateSettings } from "./store.ts";
 import { BLOCK, seal, unseal } from "./seal.ts";
 
+export interface LoginPasskeyMeta {
+  credentialId: string;
+  backupEligible?: boolean;
+}
+
 interface PrivateData {
   /** Hosts the save bar never asks about. */
   neverSave: string[];
@@ -25,6 +30,8 @@ interface PrivateData {
   watch: WatchState;
   /** Third-party sign-in provider remembered per host (e.g. Google / Apple / GitHub / Microsoft). */
   ssoProviders: Record<string, string>;
+  /** Local metadata for Vaultwarden login passkeys added from this browser (keyed by server passkey UUID). */
+  loginPasskeys: Record<string, LoginPasskeyMeta>;
 }
 
 export interface WatchState { leakAt: number; exposed: string[]; emergencyAt: number; seen: string[] }
@@ -38,7 +45,7 @@ const MAX_IDS = 500;
 const MAX_EXPOSED = 20_000;
 
 const emptyWatch = (): WatchState => ({ leakAt: 0, exposed: [], emergencyAt: 0, seen: [] });
-const empty = (): PrivateData => ({ neverSave: [], blocked: [], lastUsed: {}, opened: {}, generator: { options: {}, email: "", domain: "", wordlist: 0 }, watch: emptyWatch(), ssoProviders: {} });
+const empty = (): PrivateData => ({ neverSave: [], blocked: [], lastUsed: {}, opened: {}, generator: { options: {}, email: "", domain: "", wordlist: 0 }, watch: emptyWatch(), ssoProviders: {}, loginPasskeys: {} });
 
 const stamp = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const ids = (v: unknown, max = MAX_IDS): string[] => (Array.isArray(v) ? v.filter((x: unknown): x is string => typeof x === "string").slice(0, max) : []);
@@ -103,6 +110,29 @@ function sanitizeSsoProviders(v: unknown): Record<string, string> {
   return out;
 }
 
+const isValidCredId = (v: string): boolean => v.length > 0 && v.length <= 1024 && v.length % 4 !== 1 && /^[A-Za-z0-9_-]+$/.test(v);
+
+function parseLoginPasskeyMeta(id: string, raw: unknown): LoginPasskeyMeta | undefined {
+  const o = asObject(raw);
+  const cred = typeof o?.credentialId === "string" ? o.credentialId : "";
+  if (!id || id.length > 64 || !isValidCredId(cred)) return undefined;
+  return {
+    credentialId: cred,
+    ...(typeof o?.backupEligible === "boolean" ? { backupEligible: o.backupEligible } : {}),
+  };
+}
+
+function sanitizeLoginPasskeys(v: unknown): Record<string, LoginPasskeyMeta> {
+  const rec = asObject(v);
+  if (!rec) return {};
+  const out: Record<string, LoginPasskeyMeta> = {};
+  for (const [id, raw] of Object.entries(rec).slice(0, 20)) {
+    const entry = parseLoginPasskeyMeta(id, raw);
+    if (entry) out[id] = entry;
+  }
+  return out;
+}
+
 export function ssoProviderFor(priv: PrivateData | undefined, url: string): string | undefined {
   const host = pageHost(url);
   return host && priv && Object.hasOwn(priv.ssoProviders, host) ? priv.ssoProviders[host] : undefined;
@@ -120,6 +150,7 @@ export function sanitize(v: unknown): PrivateData {
   d.opened = sanitizeOpened(rec.opened);
   d.watch = sanitizeWatch(rec.watch);
   d.ssoProviders = sanitizeSsoProviders(rec.ssoProviders);
+  d.loginPasskeys = sanitizeLoginPasskeys(rec.loginPasskeys);
   const gen = asObject(rec.generator);
   if (gen) {
     const n = gen.wordlist;

@@ -31,6 +31,7 @@ import { ApiError, NetworkError } from "../transport/http.ts";
 import { CoreError, coreCall } from "./core.ts";
 import { UserError, msg } from "./errors.ts";
 import { assertEpoch, assertOwner, lockEpoch, lockNow, newOwner, ownerEpoch } from "./lock.ts";
+import { readPrivate, updatePrivate } from "./private.ts";
 import { getDeviceId, getLocal, getSession, removeLocal, setLocal, updateSession } from "./store.ts";
 import {
   afterUnlock,
@@ -241,9 +242,22 @@ export async function passkeyLogin(server: string, challengeToken: string, devic
   }
 }
 
-export async function loginPasskeyList(): Promise<LoginPasskeyInfo[]> {
+export type LoginPasskeyEntry = LoginPasskeyInfo & { backupEligible?: boolean };
+
+export async function loginPasskeyList(): Promise<LoginPasskeyEntry[]> {
   const { base, token } = await auth();
-  return loginPasskeys(base, token);
+  const list = await loginPasskeys(base, token);
+  const meta = (await readPrivate().catch(() => undefined))?.loginPasskeys ?? {};
+  const live = new Set(list.map((p) => p.id));
+  if (Object.keys(meta).some((id) => !live.has(id))) {
+    void updatePrivate((d) => {
+      for (const id of Object.keys(d.loginPasskeys)) if (!live.has(id)) delete d.loginPasskeys[id];
+    }).catch(() => undefined);
+  }
+  return list.map((p) => {
+    const m = Object.hasOwn(meta, p.id) ? meta[p.id] : undefined;
+    return m?.backupEligible !== undefined ? { ...p, backupEligible: m.backupEligible } : p;
+  });
 }
 
 /** Registration options for a new login passkey; the server wants the master password first. */
@@ -255,20 +269,39 @@ export async function loginPasskeyCreateStart(epoch: number, password: string): 
 }
 
 /** Saves the new passkey with a key set for its PRF output, so it can open the vault when it logs in. */
-export async function loginPasskeyAdd(epoch: number, challengeToken: string, deviceResponse: PasskeyAttestation, name: string, prf: string): Promise<void> {
+export async function loginPasskeyAdd(
+  epoch: number,
+  req: { token: string; deviceResponse: PasskeyAttestation; name: string; prf: string; backupEligible?: boolean },
+): Promise<void> {
   const owner = ownerEpoch();
-  const keys = await coreCall<PasskeyKeySet>({ op: "passkeyKeySet", prf }, () => assertEpoch(epoch));
+  const keys = await coreCall<PasskeyKeySet>({ op: "passkeyKeySet", prf: req.prf }, () => assertEpoch(epoch));
   const { base, token } = await auth(owner);
   assertEpoch(epoch);
-  await addLoginPasskey(base, token, { token: challengeToken, deviceResponse, name, keys }).catch((e: unknown) => {
+  const created = await addLoginPasskey(base, token, { token: req.token, deviceResponse: req.deviceResponse, name: req.name, keys }).catch((e: unknown) => {
     throw e instanceof ApiError && e.status === 400 ? new UserError("badServer", `${e.message} ${originHint()}`) : e;
   });
+  if (created?.id && epoch === lockEpoch()) {
+    await updatePrivate((d) => {
+      d.loginPasskeys[created.id] = {
+        credentialId: req.deviceResponse.id,
+        ...(req.backupEligible !== undefined ? { backupEligible: req.backupEligible } : {}),
+      };
+    }).catch(() => undefined);
+  }
 }
 
-export async function loginPasskeyRemove(epoch: number, id: string, password: string): Promise<void> {
+export async function loginPasskeyRemove(epoch: number, id: string, password: string): Promise<{ rpId: string; credentialId: string } | undefined> {
   const { base, token, authHash } = await withPasswordHash(password);
   assertEpoch(epoch);
+  const meta = (await readPrivate().catch(() => undefined))?.loginPasskeys;
+  const credentialId = meta && Object.hasOwn(meta, id) ? meta[id]?.credentialId : undefined;
   await removeLoginPasskey(base, token, id, authHash).catch(passkeyRefused);
+  if (epoch === lockEpoch()) {
+    await updatePrivate((d) => {
+      delete d.loginPasskeys[id];
+    }).catch(() => undefined);
+  }
+  return credentialId ? { rpId: new URL(base).hostname, credentialId } : undefined;
 }
 
 // ---------- SSO (Vaultwarden OpenID Connect) ----------

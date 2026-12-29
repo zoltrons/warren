@@ -811,6 +811,34 @@
   "passkeySignInTitle": {
     "message": "Sign in with passkey"
   },
+  "passkeySignInCombinedTitle": {
+    "message": "Sign in"
+  },
+  "passkeys": {
+    "message": "Passkeys"
+  },
+  "passwords": {
+    "message": "Passwords"
+  },
+  "passkeyStaleHint": {
+    "message": "$P1$ · reported removed by site",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "passkeyStaleBanner": {
+    "message": "$P1$ reported that this passkey is no longer accepted.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "keepPasskey": {
+    "message": "Keep"
+  },
   "passkeySaveFor": {
     "message": "Save a passkey for $P1$ on $P2$?",
     "placeholders": {
@@ -3075,6 +3103,12 @@
   },
   "loginPasskeyNoUnlock": {
     "message": "Logs in only: added elsewhere without encryption"
+  },
+  "loginPasskeySynced": {
+    "message": "Synced"
+  },
+  "loginPasskeyDeviceBound": {
+    "message": "Device-bound"
   },
   "removeLoginPasskey": {
     "message": "Remove $p1$",

@@ -7,6 +7,7 @@ import type { VaultItem } from "../shared/messages.ts";
 import { checkedOf, type Child, firstFile, h, plural, send, switchOf, t, UI_LOCALE, when } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { renderMarkdown } from "./markdown.ts";
+import { stalePasskeyBanner } from "./notices.ts";
 import { pwnedCount } from "./pwned.ts";
 import { startEdit, uriMatchLabel } from "./vault-edit.ts";
 import {
@@ -369,7 +370,17 @@ function loginMetaNodes(ctx: Ctx, item: Json, login: Json | undefined, summary: 
   const reused = summary?.reused ?? 0;
   const fixUri = (from: string, to: string) =>
     void vaultAction(ctx, { type: "saveItem", item: { ...item, login: { ...login, uris: rawUris.map((x) => (str(x.uri) === from ? { ...x, uri: to } : x)) } } }, "saved", false);
+  const creds = jsonList(login?.fido2Credentials);
+  const rpIds = creds.map((c) => str(c.rpId).toLowerCase()).filter(Boolean);
+  const removePasskey = editable && login
+    ? (rpId: string) =>
+        twoTap(ctx, () => {
+          const rest = creds.filter((c) => str(c.rpId).toLowerCase() !== rpId.toLowerCase());
+          void vaultAction(ctx, { type: "saveItem", item: { ...item, login: { ...login, fido2Credentials: rest } } }, "saved", false);
+        }, "stale-passkey")
+    : undefined;
   return [
+    stalePasskeyBanner(ctx, str(item.id), rpIds, removePasskey),
     reused
       ? h("div", { class: "notice warn" }, icon("error"), h("div", { class: "grow" }, plural("reusedNotice", reused)), h("button", { type: "button", class: "btn text small", onclick: () => (narrowTo({ kind: "reused" }), open(ctx, { kind: "list" })) }, t("showReused")))
       : null,

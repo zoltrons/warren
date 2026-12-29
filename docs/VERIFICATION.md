@@ -1,5 +1,25 @@
 # Security verification
 
+## 2026-12-29 passkey Immediate UI, stale reconciliation, and login passkey metadata
+
+- Immediate UI (`uiMode: "immediate"`, with legacy `mediation: "immediate"` fallback) enforces transient user activation
+  in both `src/autofill/passkey-page.ts` and the isolated relay (`src/autofill/passkey-relay.ts`), hands calls with
+  `allowCredentials` or `AbortSignal` to the browser, and reports `immediateGet: true` in `getClientCapabilities()`.
+  `src/autofill/passkey-relay.test.ts` verifies that forged immediate requests without user activation are refused.
+- Combined password + passkey selection (`password: true` with Immediate UI) is restricted to top-level / same-origin
+  contexts and direct (`isDirect`) login matches (`src/background/passkey-rp.ts:passwordCandidates`), enforcing reprompt
+  and `lockEpoch` before returning a `PasswordCredential`. Covered by `src/background/vault-race.test.ts` and the
+  `passkeys` E2E group.
+- Stale passkey reconciliation (`src/offscreen/passkeys.ts:passkeyStale`, `src/background/passkey-rp.ts:handleStaleSignal`,
+  `markStaleCandidates`, `src/background/notices.ts:clearStaleNotices`) flags disowned credentials without deleting or
+  hiding them, deprioritizes flagged candidates in the chooser, surfaces a remove/keep banner on the item view, and
+  clears notices when `signalAllAcceptedCredentials` re-accepts the credential or the passkey is used/replaced/removed.
+  Covered by `src/offscreen/vault.test.ts`, `src/background/vault-race.test.ts`, and the `passkeys` E2E group.
+- Login passkey backup eligibility (`BE`) and `credentialId` are stored inside the encrypted `private` record
+  (`src/background/private.ts:sanitizeLoginPasskeys`, tested in `src/background/private.test.ts` and
+  `src/background/vault-race.test.ts`), shown as Synced / Device-bound in Settings, and used for best-effort
+  `PublicKeyCredential.signalUnknownCredential` after removal.
+
 ## 2026-12-29 generator animation
 
 - The animation tracks a start time in the generator state. It no longer stores the previous password

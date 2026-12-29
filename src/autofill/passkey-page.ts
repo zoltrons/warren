@@ -5,18 +5,22 @@
 // whichever answers first wins, and Warren's side also drives the inline menu entry.
 // Not handled (browser handles them): a create that accepts neither ES256 nor ES384.
 
+type PasswordResult = { id: string; password: string; name?: string };
 type Result =
   | { credential: Record<string, unknown> }
+  | { password: PasswordResult }
   | { fallback: true }
   | { error: { name: string; message: string } };
 export type Answer = { id: string; result: Result };
-type AskOpts = { conditional?: boolean; signal?: AbortSignal | null; immediate?: boolean };
+type AskOpts = { conditional?: boolean; signal?: AbortSignal | null; immediate?: boolean; password?: boolean };
 type CapabilitiesFn = () => Promise<Record<string, boolean> | undefined>;
+type PasswordCredCtor = new (data: PasswordResult) => Credential;
 type SignalDetailsOpts = { rpId: string; userId: string; name: string; displayName: string };
 type SignalDetailsFn = (o: SignalDetailsOpts) => Promise<undefined>;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 const isCapabilitiesFn = (v: unknown): v is CapabilitiesFn => typeof v === "function";
+const isPasswordCredCtor = (v: unknown): v is PasswordCredCtor => typeof v === "function";
 const isSignalDetailsFn = (v: unknown): v is SignalDetailsFn => typeof v === "function";
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
@@ -31,6 +35,9 @@ let nextId = 0;
 function parseResult(v: unknown): Result {
   if (!isRecord(v)) return { fallback: true };
   if (isRecord(v.credential)) return { credential: v.credential };
+  if (isRecord(v.password) && typeof v.password.id === "string" && typeof v.password.password === "string") {
+    return { password: { id: v.password.id, password: v.password.password, ...(typeof v.password.name === "string" ? { name: v.password.name } : {}) } };
+  }
   if (isRecord(v.error)) return { error: { name: str(v.error.name), message: str(v.error.message) } };
   return { fallback: true };
 }
@@ -39,7 +46,7 @@ function parseResult(v: unknown): Result {
  * One call over the relay. `signal` mirrors the page's AbortSignal: aborting drops the pending
  * request in the service worker (and closes its approval window).
  */
-function ask(kind: "create" | "get" | "details" | "signal", options: unknown, { conditional = false, signal, immediate = false }: AskOpts = {}): Promise<Answer> {
+function ask(kind: "create" | "get" | "details" | "signal", options: unknown, { conditional = false, signal, immediate = false, password = false }: AskOpts = {}): Promise<Answer> {
   return new Promise<Answer>((resolve, reject) => {
     const id = `${Date.now()}-${++nextId}`;
     const finish = (fn: () => void) => {
@@ -60,7 +67,8 @@ function ask(kind: "create" | "get" | "details" | "signal", options: unknown, { 
     addEventListener("message", on);
     signal?.addEventListener("abort", abort, { once: true });
     const send = () => {
-      if (!signal?.aborted) postMessage({ warren: "req", id, kind, conditional, ...(immediate ? { immediate: true } : {}), options }, "*");
+      if (!signal?.aborted)
+        postMessage({ warren: "req", id, kind, conditional, ...(immediate ? { immediate: true } : {}), ...(password ? { password: true } : {}), options }, "*");
     };
     // A prerendered page (speculation rules) is not shown yet: Warren hears of the call once the user sees the page.
     if (Reflect.get(document, "prerendering") === true) document.addEventListener("prerenderingchange", send, { once: true });
@@ -174,9 +182,16 @@ const refocused = () =>
         addEventListener("focus", done);
       });
 
+function passwordCredential(p: PasswordResult): Credential {
+  const Ctor: unknown = Reflect.get(globalThis, "PasswordCredential");
+  if (!isPasswordCredCtor(Ctor)) throw new DOMException("The operation failed.", "OperationError");
+  return new Ctor(p);
+}
+
 async function settle(kind: "create" | "get", opts: unknown, fallback: () => Promise<Credential | null>, cfg: AskOpts): Promise<Credential | null> {
   const { result } = await ask(kind, opts, cfg);
   if ("credential" in result) return credential(result.credential, kind);
+  if ("password" in result) return passwordCredential(result.password);
   if ("error" in result) throw new DOMException(result.error.message, result.error.name);
   await refocused();
   return fallback();
@@ -188,8 +203,8 @@ function hintsSecurityKeyOnly(pk: object): boolean {
   return Array.isArray(hints) && hints.length > 0 && hints.every((h) => h === "security-key");
 }
 
-function mediationOf(opts: object | undefined): string | undefined {
-  const m: unknown = opts ? Reflect.get(opts, "mediation") : undefined;
+function stringProp(opts: object | undefined, key: string): string | undefined {
+  const m: unknown = opts ? Reflect.get(opts, key) : undefined;
   return typeof m === "string" ? m : undefined;
 }
 
@@ -260,6 +275,7 @@ function patchCapabilityGetters(): void {
         conditionalGet: true,
         "extension:credProps": true,
         "extension:prf": true,
+        immediateGet: true,
         passkeyPlatformAuthenticator: true,
         relatedOrigins: true,
         userVerifyingPlatformAuthenticator: true,
@@ -396,6 +412,14 @@ function installHook(proto: object | null, c: CredentialsContainer, name: "creat
   Reflect.set(c, name, fn);
 }
 
+const isImmediate = (opts: CredentialRequestOptions | undefined): boolean =>
+  stringProp(opts, "uiMode") === "immediate" || stringProp(opts, "mediation") === "immediate";
+
+function canServeGet(opts: CredentialRequestOptions | undefined, immediate: boolean): boolean {
+  if (!document.hasFocus()) return false;
+  return !immediate || (!opts?.signal && navigator.userActivation.isActive);
+}
+
 function init(): void {
   if (typeof navigator.credentials !== "object" || typeof PublicKeyCredential !== "function") return;
   const c = navigator.credentials;
@@ -412,7 +436,7 @@ function init(): void {
     const pk = opts?.publicKey;
     // Conditional create (an automatic passkey upgrade after a password sign-in) opens nothing: Warren saves it only
     // right after it filled that sign-in, and otherwise refuses, as WebAuthn has it.
-    const conditional = mediationOf(opts) === "conditional";
+    const conditional = stringProp(opts, "mediation") === "conditional";
     // An unfocused document is the browser's to refuse: it must not open (and focus) our window.
     const algs = validCreatePk(pk) && !hintsSecurityKeyOnly(pk) ? warrenAlgs(pk) : [];
     if (!validCreatePk(pk) || !algs.length || (!conditional && !document.hasFocus())) return create(opts);
@@ -422,10 +446,11 @@ function init(): void {
   const getHook = (opts?: CredentialRequestOptions) => {
     const pk = opts?.publicKey;
     if (!validGetPk(pk) || securityKeysOnly(pk)) return get(opts);
-    if (opts?.mediation === "conditional") return conditionalGet(get, opts, pk);
-    const immediate = mediationOf(opts) === "immediate";
-    if (!document.hasFocus()) return get(opts);
-    return settle("get", requestOptions(pk), () => get(opts), { signal: opts?.signal, immediate });
+    const immediate = isImmediate(opts);
+    if (opts?.mediation === "conditional") return immediate ? get(opts) : conditionalGet(get, opts, pk);
+    if (!canServeGet(opts, immediate)) return get(opts);
+    const password = immediate && Reflect.get(opts ?? {}, "password") === true;
+    return settle("get", requestOptions(pk), () => get(opts), { signal: opts?.signal, immediate, password });
   };
 
   installHook(proto, c, "create", createHook);

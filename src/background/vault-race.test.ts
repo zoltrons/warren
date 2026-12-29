@@ -33,6 +33,7 @@ let windowUrl = "";
   i18n,
   storage: { session: area(session), local: area(local) },
   alarms: { create: noop, clear: noop },
+  notifications: { clear: noop },
   tabs: { query: async () => [], sendMessage: noop, get: async () => ({ windowId: 1 }) },
   windows: { get: async () => ({}), create: async ({ url }: { url: string }) => ((windowUrl = url), { id: 9 }), remove: noop, update: noop },
   scripting: { unregisterContentScripts: noop },
@@ -104,13 +105,14 @@ const { ensureLoaded, putCipher, sync } = await import("./vault.ts");
 const { longNotesError } = await import("./vault-io.ts");
 const { breachEmails } = await import("./watch.ts");
 const { clearClipboard } = await import("./clipboard.ts");
-const { dropLoginRequest } = await import("./account.ts");
+const { dropLoginRequest, loginPasskeyAdd, loginPasskeyList, loginPasskeyRemove } = await import("./account.ts");
+const { clearStaleNotices } = await import("./notices.ts");
 const { coreAlive, coreCall } = await import("./core.ts");
-const { lockNow, newOwner } = await import("./lock.ts");
+const { lockEpoch, lockNow, newOwner } = await import("./lock.ts");
 const { addGeneratorHistory, resealLegacy } = await import("./seal.ts");
 const { ApiError } = await import("../transport/http.ts");
-const { onPasskeyPort, passkeyDecision, rememberFill, resumePasskeys } = await import("./passkey.ts");
-const { curveInput, withChosenAlg } = await import("./passkey-rp.ts");
+const { onPasskeyPort, passkeyDecision, passkeyPrompt, rememberFill, resumePasskeys } = await import("./passkey.ts");
+const { curveInput, markStaleCandidates, withChosenAlg } = await import("./passkey-rp.ts");
 const { setTabState } = await import("./store.ts");
 
 test("a save a lock overtook while the account and token were read is never sent", async () => {
@@ -738,6 +740,143 @@ test("login requests dropped at once are all gone", async () => {
   session.session = { unlocked: true, accessToken: "token", accessExpiresAt: Date.now() + 3_600_000, loginRequests: ["a", "b"] };
   await Promise.all([dropLoginRequest("a"), dropLoginRequest("b")]);
   assert.deepEqual((session.session as { loginRequests?: string[] }).loginRequests, []);
+});
+
+test("immediate UI with password: true offers direct password logins and returns a password credential on pick", async () => {
+  unlock();
+  windowUrl = "";
+  reply.passkeyCandidates = [];
+  reply.matchUri = [
+    { id: "direct-1", type: 1, name: "Direct Login", sub: "alice", uris: ["https://a.test"], favorite: false, readOnly: false, hasTotp: false },
+    { id: "regex-1", type: 1, name: "Regex Login", sub: "bob", uris: ["https://a.test"], favorite: false, readOnly: false, hasTotp: false, regexOnly: true },
+    { id: "equiv-1", type: 1, name: "Equiv Login", sub: "carol", uris: ["https://other.test"], favorite: false, readOnly: false, hasTotp: false, equivOnly: true },
+    { id: "nopw-1", type: 1, name: "No PW", sub: "dave", uris: ["https://a.test"], favorite: false, readOnly: false, hasTotp: false, noPassword: true },
+  ];
+  reply.fillData = { username: "alice", password: "s3cret-password" };
+  try {
+    const port = pagePort(21);
+    port.send({ kind: "get", conditional: false, immediate: true, password: true, options: { challenge: "Y2hhbGxlbmdl", allow: [], userVerification: "preferred" } });
+    for (let i = 0; i < 200 && !windowUrl; i++) await new Promise((r) => setTimeout(r, 5));
+    assert.ok(windowUrl, "chooser window opens when direct password login matches");
+    const id = new URL(windowUrl, "chrome-extension://warren/").searchParams.get("passkey")!;
+    const prompt = await passkeyPrompt(id);
+    assert.deepEqual(prompt.passwords, [{ itemId: "direct-1", name: "Direct Login", userName: "alice" }]);
+    await assert.rejects(passkeyDecision(id, "password", "regex-1"), { code: "invalid" });
+    reply.cipherSummary = { id: "direct-1", reprompt: true };
+    await assert.rejects(passkeyDecision(id, "password", "direct-1"), { code: "reprompt" });
+    delete reply.cipherSummary;
+    await passkeyDecision(id, "password", "direct-1");
+    assert.deepEqual(port.posted, [{ password: { id: "alice", password: "s3cret-password", name: "Direct Login" } }]);
+
+    // Cross-origin iframe: never offers saved passwords even when immediate + password: true.
+    windowUrl = "";
+    const framedPosted: unknown[] = [];
+    let framedMsg: ((m: unknown) => void) | undefined;
+    onPasskeyPort({
+      sender: { id: "warren", tab: { id: 23, url: "https://top.test/" }, frameId: 2, origin: "https://a.test" },
+      onDisconnect: { addListener: () => undefined },
+      onMessage: { addListener: (l: (m: unknown) => void) => (framedMsg = l) },
+      postMessage: (m: unknown) => framedPosted.push(m),
+      disconnect: () => undefined,
+    } as unknown as chrome.runtime.Port);
+    framedMsg!({ kind: "get", conditional: false, immediate: true, password: true, ancestors: ["https://top.test"], options: { challenge: "Y2hhbGxlbmdl", allow: [], userVerification: "preferred" } });
+    for (let i = 0; i < 200 && !framedPosted.length; i++) await new Promise((r) => setTimeout(r, 5));
+    assert.deepEqual(framedPosted, [{ fallback: true }]);
+    assert.equal(windowUrl, "", "cross-origin iframe must not open a password chooser");
+  } finally {
+    delete reply.cipherSummary;
+    delete reply.passkeyCandidates;
+    delete reply.matchUri;
+    delete reply.fillData;
+  }
+});
+
+test("clearStaleNotices keeps notices for RP IDs still present on the item", async () => {
+  session.session = {
+    ...(session.session as object),
+    notices: [
+      { id: "n1", at: 1, kind: "passkeyStale", itemId: "item-1", rpId: "a.test" },
+      { id: "n2", at: 2, kind: "passkeyStale", itemId: "item-1", rpId: "b.test" },
+    ],
+  };
+  await clearStaleNotices(["item-1"], undefined, new Set(["b.test"]));
+  const left = (session.session as { notices?: { id: string }[] }).notices ?? [];
+  assert.deepEqual(left.map((n) => n.id), ["n2"]);
+});
+
+test("login passkey metadata records backup eligibility on add, prunes on list, and returns signal info on remove", async () => {
+  unlock();
+  delete local.private;
+  // Pass-through seal/unseal for private.ts in this mock worker.
+  const origSend = (globalThis as unknown as { chrome: { runtime: { sendMessage: unknown } } }).chrome.runtime.sendMessage;
+  const rt = (globalThis as unknown as { chrome: { runtime: { sendMessage: (m: { req: { op: string; values?: string[] } }) => Promise<unknown> } } }).chrome.runtime;
+  rt.sendMessage = async (m) => {
+    if (m.req.op === "encryptText" || m.req.op === "decryptText") return { ok: true, value: m.req.values ?? [] };
+    if (m.req.op === "passkeyKeySet") return { ok: true, value: { encryptedUserKey: "u", encryptedPublicKey: "p", encryptedPrivateKey: "k" } };
+    if (m.req.op === "prepareKey") return { ok: true, value: 1 };
+    if (m.req.op === "authHash") return { ok: true, value: "hash" };
+    return (origSend as (arg: unknown) => Promise<unknown>)(m);
+  };
+  try {
+    const adding = loginPasskeyAdd(lockEpoch(), {
+      token: "t",
+      name: "My Key",
+      prf: "cA",
+      backupEligible: true,
+      deviceResponse: { id: "Y3JlZDE", rawId: "Y3JlZDE", type: "public-key", response: { attestationObject: "YQ", clientDataJSON: "Yg" } },
+    });
+    await answer("/api/webauthn", { id: "pk-1", name: "My Key", prfStatus: 0 });
+    await adding;
+
+    const listing = loginPasskeyList();
+    await answer("/api/webauthn", { data: [{ id: "pk-1", name: "My Key", prfStatus: 0 }, { id: "pk-other", name: "Other", prfStatus: 0 }] });
+    assert.deepEqual(await listing, [
+      { id: "pk-1", name: "My Key", prfStatus: 0, backupEligible: true },
+      { id: "pk-other", name: "Other", prfStatus: 0 },
+    ]);
+
+    const removingKnown = loginPasskeyRemove(lockEpoch(), "pk-1", "pw");
+    await answer("/api/webauthn/pk-1/delete", {});
+    assert.deepEqual(await removingKnown, { rpId: "vault.test", credentialId: "Y3JlZDE" });
+
+    const removingUnknown = loginPasskeyRemove(lockEpoch(), "pk-other", "pw");
+    await answer("/api/webauthn/pk-other/delete", {});
+    assert.equal(await removingUnknown, undefined);
+  } finally {
+    rt.sendMessage = origSend as typeof rt.sendMessage;
+    delete local.private;
+  }
+});
+
+test("stale passkey signals add a notice, deprioritize without hiding, and clear when re-accepted", async () => {
+  unlock();
+  session.session = { ...(session.session as object), notices: [] };
+  reply.passkeyStale = { stale: ["item-a"], accepted: [] };
+  try {
+    const p1 = pagePort(22);
+    p1.send({ kind: "signal", options: { rpId: "a.test", unknown: "Y3JlZA" } });
+    for (let i = 0; i < 200 && !p1.posted.length; i++) await new Promise((r) => setTimeout(r, 5));
+    const notices1 = (session.session as { notices?: { kind: string; itemId: string; rpId: string }[] }).notices ?? [];
+    assert.equal(notices1.filter((n) => n.kind === "passkeyStale" && n.itemId === "item-a").length, 1);
+
+    const ordered = await markStaleCandidates(
+      [
+        { itemId: "item-a", name: "Old", userName: "u1", credentialId: "c1" },
+        { itemId: "item-b", name: "Active", userName: "u2", credentialId: "c2" },
+      ],
+      "a.test",
+    );
+    assert.deepEqual(ordered.map((c) => [c.itemId, Boolean(c.stale)]), [["item-b", false], ["item-a", true]]);
+
+    reply.passkeyStale = { stale: [], accepted: ["item-a"] };
+    const p2 = pagePort(22);
+    p2.send({ kind: "signal", options: { rpId: "a.test", user: "dQ", accepted: ["Y3JlZA"] } });
+    for (let i = 0; i < 200 && !p2.posted.length; i++) await new Promise((r) => setTimeout(r, 5));
+    const notices2 = (session.session as { notices?: { kind: string; itemId: string }[] }).notices ?? [];
+    assert.equal(notices2.filter((n) => n.kind === "passkeyStale" && n.itemId === "item-a").length, 0, "re-accepted credential clears stale notice");
+  } finally {
+    delete reply.passkeyStale;
+  }
 });
 
 // Last: it logs the account out.

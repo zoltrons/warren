@@ -37,7 +37,10 @@ test("a sign-in opens our window only for a page in focus, and not again at once
   page.hidden = true;
   assert.equal(asks("get"), false);
   page.hidden = false;
+  assert.equal(asks("get", { immediate: true }), false, "immediate UI requires transient user activation");
+  page.active = true;
   assert.equal(asks("get", { immediate: true }), true);
+  page.active = false;
   assert.equal(asks("get"), true, "sign-in pages ask on load, also after an immediate call");
   assert.equal(asks("get"), false);
   page.active = true;
