@@ -159,7 +159,7 @@ function wordlistRows(ctx: Ctx, custom: boolean): HTMLElement[] {
       "div",
       { class: "row" },
       h("div", { class: "body" }, h("span", { class: "sub wrap" }, note)),
-      h("label", { class: "btn text small" }, t("wordlistImport"), h("input", { type: "file", class: "sr-only", accept: ".txt,.wordlist,text/plain", disabled: gst.wordlistBusy, onchange: (e: Event) => void importWordlist(ctx, firstFile(e)) })),
+      h("label", { class: "btn tonal small" }, t("wordlistImport"), h("input", { type: "file", class: "sr-only", accept: ".txt,.wordlist,text/plain", disabled: gst.wordlistBusy, onchange: (e: Event) => void importWordlist(ctx, firstFile(e)) })),
     ),
   ];
 }

@@ -378,10 +378,11 @@ export type IconName = keyof typeof icons;
 
 const iconTemplates = new Map<IconName, SVGSVGElement>();
 
-function buildIcon(def: IconDef): SVGSVGElement {
+function buildIcon(name: IconName, def: IconDef): SVGSVGElement {
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("class", def.solid ? "i solid" : "i");
+  svg.setAttribute("data-ic", name);
   svg.setAttribute("aria-hidden", "true");
   for (const d of def.paths) {
     const path = document.createElementNS(NS, "path");
@@ -394,11 +395,11 @@ function buildIcon(def: IconDef): SVGSVGElement {
 export function icon(name: IconName, label?: string): SVGSVGElement {
   let proto = iconTemplates.get(name);
   if (!proto) {
-    proto = buildIcon(icons[name]);
+    proto = buildIcon(name, icons[name]);
     iconTemplates.set(name, proto);
   }
   const cloned = typeof proto.cloneNode === "function" ? proto.cloneNode(true) : undefined;
-  const svg = typeof SVGSVGElement !== "undefined" && cloned instanceof SVGSVGElement ? cloned : buildIcon(icons[name]);
+  const svg = typeof SVGSVGElement !== "undefined" && cloned instanceof SVGSVGElement ? cloned : buildIcon(name, icons[name]);
   if (label) {
     svg.removeAttribute("aria-hidden");
     svg.setAttribute("role", "img");

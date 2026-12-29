@@ -38,12 +38,12 @@ tiles. The chrome keeps the one accent above. Each ink is tuned per theme to 4.5
 
 | Ink | Light | Dark | Used for |
 |---|---|---|---|
-| Red | `#C8283C` | `#F57783` | password symbols, critical |
-| Green | `#297618` | `#82E58A` | success, strong passwords |
-| Blue | `#2664CD` | `#84ABED` | password digits |
-| Violet | `#6F4AC5` | `#BE9DF0` | attention |
-| Cyan | `#0B7187` | `#8FDCE1` | tiles |
-| Yellow | `#866209` | `#EDE797` | warning |
+| Red | `#B51D31` | `#FF8793` | password symbols, critical |
+| Green | `#246C14` | `#82E58A` | success, strong passwords |
+| Blue | `#215BC0` | `#84ABED` | password digits |
+| Violet | `#633EB8` | `#BE9DF0` | attention |
+| Cyan | `#09687D` | `#8FDCE1` | tiles |
+| Yellow | `#7C5906` | `#EDE797` | warning |
 
 Text on a pink fill is night cherry (5.8:1). White text only on raspberry (6.1:1). Snow on pink (3.0:1) is for
 large or decorative marks only; night cherry and raspberry are never paired. `tools/check-contrast.mjs` checks
@@ -59,18 +59,21 @@ take the accent's color; no gradients behind content, glows or glass. Item tiles
 
 ### Popup layout
 
-Use the spacing and shape tokens in `src/ui/popup.css`. In the default popup, the search box, cards, filters and
-footer actions share a 16 px page inset. Start card content and end dividers 12 px inside the card. Leave 12 px
-between blocks and 8 px between a heading and its group. Compact mode tightens the vertical spacing while
+Use the 4 px spacing grid (`--space-1` through `--space-6`), typography (`--fs-*`), icon (`--icon-*`), border (`--border-control`, `--edge-field`) and shape tokens in `src/ui/popup.css`. In the default popup, the search box, cards, filters and
+footer actions share a 16 px page inset (`--page-inset`). Start card content and end dividers 12 px inside the card (`--card-inset`). Leave 12 px
+between blocks and 8 px (`--related`) between a heading and its group. Compact mode tightens the vertical spacing while
 keeping the same columns. Item details and their editor share the same label width and gap. Stack the labels
 above their values when space is tight.
 
 Use 8 px corners on fields and buttons and 12 px corners on cards and menus. Give the active field a 2 px
-inset focus ring so typing never shifts its contents. Keep row dividers 1 px thick.
+inset focus ring so typing never shifts its contents. Keep row dividers 1 px thick, inset 12 px inside cards.
+Headings use 600 weight with tight tracking (`-0.015em`) and `text-wrap: balance`; section headers use 600 weight
+with `0.01em` tracking so they separate cleanly from row subtitles.
 
 ### Controls
 
-Use `.btn.filled` for the main action, `.btn.tonal` for a supporting action and `.btn.text` for a quiet one.
+Use `.btn.filled` for the main action, `.btn.tonal` for a supporting action, `.btn.neutral` (bordered with `--border-control`) for an outlined secondary action, and `.btn.text` for a quiet one.
+Dropdown pickers (`.select`) use a field-like surface and `--edge-field` hairline so choosing a value reads distinctly from tonal action buttons.
 Buttons, choices and selects start at 32 px tall. Full-width actions and footer buttons start at 36 px.
 Allow labels to wrap. Keep the smaller Fill action in vault rows so the item name leads.
 

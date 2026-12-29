@@ -77,6 +77,7 @@ const PAIRS = [
   // Switches: the off track against its card, and the knob against both tracks (WCAG 1.4.11).
   // Field and chip borders: a control's only edge (WCAG 1.4.11).
   ...BGS.map((bg) => ["outline", bg, "ui"]),
+  ...BGS.map((bg) => ["border-control", bg, "ui"]),
   ["focus-ring", "surface", "ui"], ["focus-ring", "surface-container", "ui"],
   ["switch-off", "surface-container", "ui"], ["switch-thumb", "switch-off", "ui"], ["switch-thumb", "switch-on", "ui"],
 ];

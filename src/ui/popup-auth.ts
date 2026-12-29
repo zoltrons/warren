@@ -108,9 +108,9 @@ export function loginView(): HTMLElement {
       h(
         "div",
         { class: "login-links" },
-        h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => void act({ type: "deviceLogin", email: draft.email }, t("busyRequesting")) }, t("logInWithDevice")),
-        h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => void loginWithPasskey() }, t("logInWithPasskey")),
-        h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => void act({ type: "ssoStart" }, t("busyOpeningSso")) }, t("logInSso")),
+        h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => void act({ type: "deviceLogin", email: draft.email }, t("busyRequesting")) }, icon("phone"), t("logInWithDevice")),
+        h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => void loginWithPasskey() }, icon("fingerprint"), t("logInWithPasskey")),
+        h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => void act({ type: "ssoStart" }, t("busyOpeningSso")) }, icon("globe"), t("logInSso")),
       ),
     ),
     h("p", { class: "note" }, t("ssoHint")),
@@ -367,10 +367,10 @@ export function lockedView(s: Extract<State, { phase: "locked" }>): HTMLElement 
       submitButton(t("unlock")),
       // Under the field, not over it: the rabbit and what is typed lead, and the other way in follows.
       bio ? h("button", { type: "button", class: "btn tonal wide", disabled: ui.busy, onclick: () => void unlockBiometric(bio) }, icon("fingerprint"), t("unlockWithBiometrics")) : null,
-      s.pinUnlock ? h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => ((ui.usePassword = !ui.usePassword), (ui.error = undefined), render()) }, t(withPin ? "useMasterPassword" : "usePin")) : null,
-      bio && !inPanel && !inTab ? h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => void chrome.tabs.create({ url: location.href }) }, t("openInTab")) : null,
+      s.pinUnlock ? h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => ((ui.usePassword = !ui.usePassword), (ui.error = undefined), render()) }, icon(withPin ? "key" : "hash"), t(withPin ? "useMasterPassword" : "usePin")) : null,
+      bio && !inPanel && !inTab ? h("button", { type: "button", class: "btn text", disabled: ui.busy, onclick: () => void chrome.tabs.create({ url: location.href }) }, icon("external"), t("openInTab")) : null,
     ),
     // Leaving the account is not an unlock method: set apart and quieter.
-    h("div", { class: "actions apart" }, h("button", { type: "button", class: `btn text small ${ui.armLogout ? "danger" : "quiet"}`, disabled: ui.busy, onclick: armedLogout }, logoutLabel())),
+    h("div", { class: "actions apart" }, h("button", { type: "button", class: `btn text small ${ui.armLogout ? "danger" : "quiet"}`, disabled: ui.busy, onclick: armedLogout }, icon("logout"), logoutLabel())),
   );
 }
