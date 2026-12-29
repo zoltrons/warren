@@ -406,15 +406,18 @@ const REPORT_GAP_MS = 1000;
 let reported = "";
 let lastReport = 0;
 let reportedPress = 0;
+let stopRejectWatch: (() => void) | undefined;
 
 function report(form?: HTMLFormElement | null) {
-  if (!navigator.userActivation.isActive) return;
+  if (!navigator.userActivation.isActive || api.isLoginRejected(form)) return;
   const login = api.readLogin(form);
   if (login) {
     const key = `${login.username}\n${login.password}`;
     if (key === reported || Date.now() - lastReport < REPORT_GAP_MS) return;
     reported = key;
     lastReport = Date.now();
+    stopRejectWatch?.();
+    stopRejectWatch = api.watchRejection(form, () => ((reported = ""), (lastReport = 0), notify({ type: "loginRejected" })));
     return notify({ type: "loginSubmitted", username: login.username, password: login.password, usernames: login.usernames ?? [] });
   }
   // One per press: the bar shows only for a card or address the vault lacks, so each report answers a page's guess.
@@ -526,6 +529,7 @@ chrome.runtime.onMessage.addListener((msg: unknown, _sender, reply: (r: string |
 // A page kept in the back/forward cache misses a lock's teardown (invariant 14): its menu and bar, which show item
 // names, go before it is stored.
 addEventListener("pagehide", (e) => {
+  stopRejectWatch?.();
   if (!e.persisted) return;
   const h = host;
   if (h || triggerIcon) close();

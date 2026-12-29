@@ -636,6 +636,135 @@ scenario("a page emptying its field by command asks for no menu; the user's Back
   await asked(page, 1);
   await page.close();
 });
+scenario("guided password change: allEmpty refuses to overwrite user-typed new passwords, and field-watcher fires again when new-password mounts after current-password", "change", async (page) => {
+  await page.fill("#new", "already-typed");
+  const details = await collect(page);
+  const newId = details.fields.find((f) => f.htmlId === "new").fieldId;
+  const repId = details.fields.find((f) => f.htmlId === "rep").fieldId;
+  const blocked = await page.evaluate((ops) => window.warren.execute({ origin: location.origin, ops, onlyEmpty: true, allEmpty: true }), [
+    { fieldId: newId, value: "generated" },
+    { fieldId: repId, value: "generated" },
+  ]);
+  assert.deepEqual(blocked, { filled: false, reason: "noFields" });
+  assert.deepEqual(await page.evaluate(() => ["new", "rep"].map((i) => document.getElementById(i).value)), ["already-typed", ""]);
+
+  await page.fill("#new", "");
+  const ok = await page.evaluate((ops) => window.warren.execute({ origin: location.origin, ops, onlyEmpty: true, allEmpty: true }), [
+    { fieldId: newId, value: "generated" },
+    { fieldId: repId, value: "generated" },
+  ]);
+  assert.deepEqual(ok, { filled: true });
+  assert.deepEqual(await page.evaluate(() => ["new", "rep"].map((i) => document.getElementById(i).value)), ["generated", "generated"]);
+
+  // Same-URL two-step change flow: visible current-password triggers first pageLoad; a later new-password triggers one more.
+  const watcherPage = await contentPage(`<input id="cur" type="password" autocomplete="current-password">`);
+  await watcherPage.waitForFunction(() => window.sent.filter((m) => m.type === "pageLoad").length === 1, null, { timeout: 2000 });
+  await watcherPage.evaluate(() => {
+    const n = document.createElement("input");
+    n.type = "password";
+    n.autocomplete = "new-password";
+    document.querySelector("form").append(n);
+  });
+  await watcherPage.waitForFunction(() => window.sent.filter((m) => m.type === "pageLoad").length === 2, null, { timeout: 2000 });
+  await watcherPage.close();
+});
+scenario("hidden usernames: readLogin and readFormUsername use explicit hidden autocomplete=username without overriding visible account boxes", "", async (page) => {
+  await page.setContent(`<!doctype html><body>
+    <form id="f1"><input type="hidden" autocomplete="username" value="ada@example.com"><input id="cur" type="password" autocomplete="current-password" value="old"><input id="n1" type="password" autocomplete="new-password" value="fresh-1"></form>
+    <form id="f2"><input type="text" autocomplete="username" value="bob@example.com" style="display:none"><input id="n2" type="password" autocomplete="new-password" value="fresh-2"></form>
+    <form id="f3"><input type="hidden" autocomplete="username" value="stale@example.com"><input type="email" autocomplete="email" value=""><input id="n3" type="password" autocomplete="new-password" value="fresh-3"></form>
+  </body>`);
+  await page.evaluate(bundle);
+  const res = await page.evaluate(() => {
+    const details = window.warren.collect({ origin: location.origin, mode: "FullPage" });
+    const idFor = (id) => details.fields.find((f) => f.htmlId === id).fieldId;
+    return {
+      l1: window.warren.readLogin(document.getElementById("f1")),
+      l2: window.warren.readLogin(document.getElementById("f2")),
+      l3: window.warren.readLogin(document.getElementById("f3")),
+      u1: window.warren.readFormUsername(idFor("n1")),
+      u2: window.warren.readFormUsername(idFor("n2")),
+    };
+  });
+  assert.deepEqual([res.l1.username, res.l1.password], ["ada@example.com", "fresh-1"]);
+  assert.deepEqual([res.l2.username, res.l2.password], ["bob@example.com", "fresh-2"]);
+  assert.equal(res.l3.username, "", "visible empty account box is not overridden by a hidden username");
+  assert.deepEqual([res.u1, res.u2], ["ada@example.com", "bob@example.com"]);
+});
+scenario("rejected password changes: native validity, mismatched confirm, and async server errors suppress or cancel the save prompt", "", async () => {
+  // 1. Native minlength failure blocks loginSubmitted on click.
+  const invalidPage = await contentPage(`<input id="n" type="password" autocomplete="new-password" minlength="12" required>`);
+  await invalidPage.fill("#n", "short");
+  await invalidPage.click("button");
+  await invalidPage.waitForTimeout(100);
+  assert.equal((await sentBy(invalidPage, "loginSubmitted")).length, 0);
+  await invalidPage.close();
+
+  // 2. Mismatched confirm password blocks loginSubmitted.
+  const mismatchPage = await contentPage(`<input id="n" type="password" autocomplete="new-password"><input id="r" type="password" autocomplete="new-password">`);
+  await mismatchPage.fill("#n", "Password-One-123");
+  await mismatchPage.fill("#r", "Password-Two-456");
+  await mismatchPage.click("button");
+  await mismatchPage.waitForTimeout(100);
+  assert.equal((await sentBy(mismatchPage, "loginSubmitted")).length, 0);
+  await mismatchPage.close();
+
+  // 3. Async rejection after submit sends loginRejected and allows a subsequent valid retry with the same new password.
+  const asyncPage = await contentPage(`<p>Password must be at least 12 characters</p><input id="cur" type="password" autocomplete="current-password"><input id="n" type="password" autocomplete="new-password"><input id="r" type="password" autocomplete="new-password"><div id="msg" role="alert"></div>`);
+  await asyncPage.evaluate(() => {
+    let attempts = 0;
+    document.querySelector("form").addEventListener("submit", () => {
+      attempts++;
+      const msg = document.getElementById("msg");
+      if (attempts === 1) setTimeout(() => { msg.textContent = "Current password is incorrect"; }, 40);
+      else msg.textContent = "Password updated successfully";
+    });
+  });
+  await asyncPage.fill("#cur", "wrong-old");
+  await asyncPage.fill("#n", "Fresh-Password-123");
+  await asyncPage.fill("#r", "Fresh-Password-123");
+  await asyncPage.click("button");
+  await asyncPage.waitForFunction(() => window.sent.some((m) => m.type === "loginRejected"), null, { timeout: 2000 });
+  assert.equal((await sentBy(asyncPage, "loginSubmitted")).length, 1);
+  // Retry with corrected current password and the same new password succeeds without another loginRejected.
+  await asyncPage.fill("#cur", "right-old");
+  await asyncPage.click("button");
+  await asyncPage.waitForFunction(() => window.sent.filter((m) => m.type === "loginSubmitted").length === 2, null, { timeout: 2000 });
+  // 4. Static policy checklist + loading spinner inside the form must NOT trigger a false loginRejected.
+  const spinnerPage = await contentPage(`<p>Must match confirmation and cannot be the same as your old password; invalid characters are not allowed.</p><input id="n" type="password" autocomplete="new-password"><input id="r" type="password" autocomplete="new-password">`);
+  await spinnerPage.evaluate(() => {
+    document.querySelector("form").addEventListener("submit", () => {
+      const s = document.createElement("span");
+      s.textContent = "Saving...";
+      document.querySelector("form").append(s);
+    });
+  });
+  await spinnerPage.fill("#n", "Fresh-Password-123");
+  await spinnerPage.fill("#r", "Fresh-Password-123");
+  await spinnerPage.click("button");
+  await spinnerPage.waitForFunction(() => window.sent.filter((m) => m.type === "loginSubmitted").length === 1, null, { timeout: 2000 });
+  await spinnerPage.waitForTimeout(120);
+  assert.equal((await sentBy(spinnerPage, "loginRejected")).length, 0);
+  await spinnerPage.close();
+
+  // 5. An untouched required password box inside another <form> must NOT block a formless login submit.
+  const formlessPage = await context.newPage();
+  await formlessPage.setContent(`<form><input type="password" required></form><div><input id="u" autocomplete="username"><input id="p" type="password"><button id="go" type="button">Sign in</button></div>`);
+  await formlessPage.evaluate(() => {
+    window.sent = [];
+    window.chrome = {
+      runtime: { sendMessage: async (m) => (window.sent.push(m), { ok: true, data: { rows: 0 } }), onMessage: { addListener() {} }, getURL: (p) => `about:blank?${p}` },
+      i18n: { getMessage: (k) => k },
+    };
+  });
+  await formlessPage.evaluate(bundle);
+  await formlessPage.evaluate(contentBundle);
+  await formlessPage.fill("#u", "ada");
+  await formlessPage.fill("#p", "secret-123");
+  await formlessPage.click("#go");
+  await formlessPage.waitForFunction(() => window.sent.filter((m) => m.type === "loginSubmitted").length === 1, null, { timeout: 2000 });
+  await formlessPage.close();
+});
 
 let cursor = 0;
 async function worker() {

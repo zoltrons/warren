@@ -114,9 +114,11 @@ function selectOption(el: HTMLSelectElement, v: string): string | undefined {
   return [...el.options].find((o) => same(o.value) || same(o.text.trim()))?.value;
 }
 
+const hasValue = (el: Field): boolean => (isToggle(el) ? el.checked : el.value !== "");
+
 function resolveOpValue(el: Field, op: ExecuteFill["ops"][number], onlyEmpty: boolean | undefined): string | undefined {
   if (!el.isConnected || !isFillable(el)) return undefined;
-  if (onlyEmpty && (isToggle(el) ? el.checked : el.value !== "")) return undefined;
+  if (onlyEmpty && hasValue(el)) return undefined;
   const value = formatted(op.value, op.format);
   return el instanceof HTMLSelectElement ? selectOption(el, value) : value;
 }
@@ -164,9 +166,16 @@ function applyOp(el: Field | undefined, op: ExecuteFill["ops"][number], req: Exe
   return fillFieldWithEvents(el, value, req.onlyEmpty);
 }
 
+const blockedByFilled = (req: ExecuteFill, byId: Map<number, Field>): boolean =>
+  req.allEmpty === true && req.ops.some((op) => {
+    const el = byId.get(op.fieldId);
+    return el !== undefined && hasValue(el);
+  });
+
 export function executeFill(req: ExecuteFill): FillResult {
   if (location.origin !== req.origin || self.origin !== req.origin) return { filled: false, reason: "origin" };
   const byId = new Map(deepFields().map((el) => [idOf(el), el]));
+  if (blockedByFilled(req, byId)) return { filled: false, reason: "noFields" };
   const filled = new Set<number>();
   if (req.pasteCode && req.ops.length > 1) tryPasteSplitCode(byId.get(req.ops[0]?.fieldId ?? -1), req.pasteCode);
   for (const op of req.ops) if (applyOp(byId.get(op.fieldId), op, req)) filled.add(op.fieldId);

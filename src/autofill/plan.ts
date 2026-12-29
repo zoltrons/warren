@@ -1,7 +1,7 @@
 // Pure fill planning: login/form mapping, custom fields, card formats, and autosubmit ranking.
 import type { ButtonDetails, CollectedPageDetails, FieldDetails, FieldKind } from "../shared/messages.ts";
 import type { ExecuteFill, ValueFormat } from "./types.ts";
-import { AC_TOKENS, DOC_RULES, effectiveAutocompleteToken, fieldHint, FORM_RULES, hasAutocomplete, isFillable, isRealPassword, normalizeText, sharesBlock } from "./clues.ts";
+import { AC_TOKENS, DOC_RULES, effectiveAutocompleteToken, fieldHint, FORM_RULES, hasAutocomplete, isFillable, isPassword, isRealPassword, normalizeText, RE, sharesBlock } from "./clues.ts";
 import { isStandaloneOtp } from "./otp.ts";
 import { analyzePage, resolvePage, sameScope as sameLoginScope, type ScoredField } from "./classify.ts";
 import { compileSafeRegex, type RegexBudget, type SafeRegex } from "./safe-regex.ts";
@@ -21,6 +21,19 @@ export interface FillPlan {
   ops: FillOp[];
   submit?: ExecuteFill["submit"];
 }
+
+export interface ChangePasswordPlan {
+  formId?: number;
+  blockPath: readonly number[];
+  newOps: FillOp[];
+  currentOps: FillOp[];
+  hasCurrent: boolean;
+}
+
+export type ChangePasswordMatch =
+  | { kind: "none" }
+  | { kind: "ambiguous" }
+  | { kind: "match"; plan: ChangePasswordPlan };
 
 const RE_SUBMIT = /log.?in|log.?on|sign.?in|giri[sş]|continue|devam|submit|next/;
 const RE_NEVER = /sign.?up|regist|create|forgot|reset|cancel|back|delete|remove|deactivat|close|unsubscrib|sil|kald[iı]r|google|apple|facebook|microsoft|github|sso|passkey|show|hide|kay[iı]t|unut|iptal|göster/;
@@ -270,4 +283,110 @@ export function planFill(page: CollectedPageDetails, intent: FillIntent): FillPl
   const customIds = new Set(custom.map(([id]) => id));
   const customOps: FillOp[] = custom.map(([fieldId, i]) => ({ fieldId, source: `custom:${i}` }));
   return { ...plan, ops: [...customOps, ...plan.ops.filter((o) => !customIds.has(o.fieldId))] };
+}
+
+const ACCOUNT_INPUT_TYPES = new Set(["text", "email", "tel", ""]);
+
+function addBlockField(
+  byBlock: Map<number, FieldDetails[]>,
+  groups: { formId?: number; fields: FieldDetails[] }[],
+  f: FieldDetails,
+): void {
+  const list = f.blockPath.map((id) => byBlock.get(id)).find(Boolean) ?? [];
+  if (!list.length) groups.push({ fields: list });
+  list.push(f);
+  for (const id of f.blockPath) if (!byBlock.has(id)) byBlock.set(id, list);
+}
+
+function changeGroups(fields: readonly FieldDetails[]): { formId?: number; fields: FieldDetails[] }[] {
+  const byForm = new Map<number, FieldDetails[]>();
+  const byBlock = new Map<number, FieldDetails[]>();
+  const groups: { formId?: number; fields: FieldDetails[] }[] = [];
+  const flat: FieldDetails[] = [];
+  for (const f of fields) {
+    if (f.formId !== undefined) {
+      const list = byForm.get(f.formId) ?? [];
+      if (!list.length) {
+        byForm.set(f.formId, list);
+        groups.push({ formId: f.formId, fields: list });
+      }
+      list.push(f);
+    } else if (!f.blockPath.length) {
+      flat.push(f);
+    } else {
+      addBlockField(byBlock, groups, f);
+    }
+  }
+  if (flat.length) groups.push({ fields: flat });
+  return groups;
+}
+
+function isAccountBox(f: FieldDetails): boolean {
+  const ac = effectiveAutocompleteToken(f);
+  if (ac === "username" || ac === "email" || f.type === "email" || f.inputMode === "email") return true;
+  return ACCOUNT_INPUT_TYPES.has(f.type) && !isPassword(f) && RE.user.test(fieldHint(f));
+}
+
+function looksLikeSignup(
+  page: CollectedPageDetails,
+  formId: number | undefined,
+  anchor: FieldDetails,
+  fillable: readonly FieldDetails[],
+): boolean {
+  if (fillable.some(isAccountBox)) return true;
+  const formText = formId !== undefined ? (page.forms.find((x) => x.formId === formId)?.text ?? "") : "";
+  const buttonText = page.buttons.filter((b) => !b.isHidden && belongsWith(b, anchor)).map((b) => b.text ?? "").join(" ");
+  const text = normalizeText(`${formText} ${buttonText}`);
+  return (RE.signupAttrs.test(text) || RE.signupText.test(text)) && !RE.resetText.test(text);
+}
+
+function changeNewFields(fillable: readonly FieldDetails[]): FieldDetails[] | "ambiguous" {
+  const explicit = fillable.filter((f) => effectiveAutocompleteToken(f) === "new-password");
+  if (!explicit.length) return [];
+  if (explicit.length > 2) return "ambiguous";
+  if (explicit.length === 2) return explicit;
+  const first = explicit[0];
+  const start = first ? fillable.indexOf(first) + 1 : fillable.length;
+  const confirm = fillable.slice(start).filter((f) =>
+    isRealPassword(f) && effectiveAutocompleteToken(f) !== "current-password" && RE.confirm.test(fieldHint(f)),
+  );
+  if (confirm.length > 1) return "ambiguous";
+  return confirm[0] ? [...explicit, confirm[0]] : explicit;
+}
+
+function planChangeGroup(
+  page: CollectedPageDetails,
+  group: { formId?: number; fields: FieldDetails[] },
+): ChangePasswordPlan | "ambiguous" | undefined {
+  const fillable = group.fields.filter(isFillable);
+  const newFields = changeNewFields(fillable);
+  if (newFields === "ambiguous") return "ambiguous";
+  const anchor = newFields[0];
+  if (!anchor) return undefined;
+  const currentFields = fillable.filter((f) => effectiveAutocompleteToken(f) === "current-password");
+  if (currentFields.length > 1) return "ambiguous";
+  if (!currentFields.length && looksLikeSignup(page, group.formId, anchor, fillable)) return undefined;
+  return {
+    ...(group.formId !== undefined ? { formId: group.formId } : {}),
+    blockPath: anchor.blockPath,
+    newOps: newFields.map((f) => ({ fieldId: f.fieldId, source: "new-password" })),
+    currentOps: currentFields.map((f) => ({ fieldId: f.fieldId, source: "current-password" })),
+    hasCurrent: currentFields.length === 1,
+  };
+}
+
+/** Picks one unambiguous change-password form in a frame, keeping new, confirm and current fields in that form. */
+export function planChangePassword(page: CollectedPageDetails): ChangePasswordMatch {
+  const candidates: ChangePasswordPlan[] = [];
+  for (const group of changeGroups(page.fields)) {
+    const hit = planChangeGroup(page, group);
+    if (hit === "ambiguous") return { kind: "ambiguous" };
+    if (hit) candidates.push(hit);
+  }
+  if (!candidates.length) return { kind: "none" };
+  const [only] = candidates;
+  if (candidates.length === 1 && only) return { kind: "match", plan: only };
+  const withCurrent = candidates.filter((c) => c.hasCurrent);
+  const [best] = withCurrent;
+  return withCurrent.length === 1 && best ? { kind: "match", plan: best } : { kind: "ambiguous" };
 }

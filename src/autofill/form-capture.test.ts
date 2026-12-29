@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parsePageRequest } from "../shared/messages.ts";
 import { capIdentityPayload, isCapturableField, isSubmitLabel, parseExpiry } from "./form-capture.ts";
+import { isRejectionMessage } from "./submit-reject.ts";
 
 test("parseExpiry handles MM/YY, MM/YYYY, hyphens, spaces, and rejects invalid months", () => {
   assert.deepEqual(parseExpiry("04/29"), { month: "4", year: "2029" });
@@ -55,5 +56,28 @@ test("isCapturableField rejects checkboxes, radios, buttons, and hidden inputs w
     assert.equal(isCapturableField(fakeInput("password"), false), false);
   } finally {
     if (typeof origInput === "undefined") delete (globalThis as { HTMLInputElement?: unknown }).HTMLInputElement;
+  }
+});
+
+test("isRejectionMessage matches password rejection errors without flagging static hints or success banners", () => {
+  for (const err of [
+    "Current password is incorrect",
+    "Passwords do not match",
+    "Password is too weak",
+    "Password was previously used",
+    "Failed to update password",
+    "Mevcut şifre hatalı",
+    "Şifreler eşleşmiyor",
+  ]) {
+    assert.equal(isRejectionMessage(err), true, err);
+  }
+  for (const ok of [
+    "Password must be at least 12 characters",
+    "New password must match confirmation and cannot be the same as your old password",
+    "Use letters, numbers, and symbols",
+    "Password updated successfully",
+    "Şifreniz başarıyla güncellendi",
+  ]) {
+    assert.equal(isRejectionMessage(ok), false, ok);
   }
 });

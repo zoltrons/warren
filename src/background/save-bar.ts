@@ -254,9 +254,22 @@ async function keptUpdate(tabId: number, password: string, outcome: Awaited<Retu
 }
 
 /** The guided password change (change-password.ts): an update of the login the user picked, waiting for the submit. */
-export async function awaitChangeSubmit(tabId: number, url: string, item: VaultItem, password: string): Promise<void> {
+export async function awaitChangeSubmit(tabId: number, url: string, item: VaultItem, password: string, epoch = lockEpoch()): Promise<void> {
   const update: UpdateSave = { kind: "update", url, username: item.sub, password, token: "", expiresAt: Date.now() + GENERATED_TTL_MS, itemId: item.id, generated: true, untilSubmit: true, ...(item.revisionDate ? { revisionDate: item.revisionDate } : {}) };
-  await applyPendingOutcome(tabId, lockEpoch(), update);
+  await applyPendingOutcome(tabId, epoch, update);
+}
+
+/** A non-navigating form rejected the submission: hide the premature save prompt (keeping a guided update armed for retry). */
+export async function loginRejected(tabId: number, url: string): Promise<void> {
+  const epoch = lockEpoch();
+  const p = await pendingSave(tabId);
+  if (!p || p.kind === "card" || p.kind === "identity" || (p.kind === "update" && p.untilSubmit)) return;
+  if (new URL(p.url).origin !== new URL(url).origin || epoch !== lockEpoch()) return;
+  if (p.kind === "update" && p.generated && p.itemId !== undefined) {
+    await setTabState("save", tabId, { ...p, token: "", untilSubmit: true });
+    return tellBar(tabId, { type: "barHide" });
+  }
+  await dropSave(tabId);
 }
 
 /** A frame of another site never replaces or drops the login prompt that waits: showBar could not even show its own here. */

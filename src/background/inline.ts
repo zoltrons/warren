@@ -11,6 +11,7 @@ import { coreCall } from "./core.ts";
 import { analyzeFocus, customFieldsOf, fillActiveField, fillInFrames, pageDeadline } from "./engine.ts";
 import { lockEpoch, onLock, touchAutoLock } from "./lock.ts";
 import { pageLoadFill } from "./autofill.ts";
+import { continuePasswordChangeFromPage } from "./change-password.ts";
 import { finishFieldPicker } from "./picker.ts";
 import { conditionalCandidates, openConditional, rememberFill } from "./passkey.ts";
 import { getLocal, getSettings, getTabState, setTabState, updateSession } from "./store.ts";
@@ -21,7 +22,7 @@ import { copyToClipboard } from "./clipboard.ts";
 import { ensureLoaded, isUnlocked, markUsed, requireUnlocked } from "./vault.ts";
 import { addGeneratorHistory } from "./seal.ts";
 import { generatorPrefs, isBlocked, pageHost, readPrivate, ssoProviderFor, updatePrivate } from "./private.ts";
-import { handleBarFrame, loginSubmitted, offerGeneratedSave, showBar } from "./save-bar.ts";
+import { handleBarFrame, loginRejected, loginSubmitted, offerGeneratedSave, showBar } from "./save-bar.ts";
 import { cardSubmitted, identitySubmitted } from "./save-form.ts";
 
 export { type AddSave, type LockedSave, type PendingSave, resumeSaves, showBar, type UpdateChoice, type UpdateSave } from "./save-bar.ts";
@@ -152,6 +153,10 @@ async function recordSsoClick(url: string, provider: SsoProvider): Promise<null>
   return null;
 }
 
+const submitOpts = (usernames: string[] | undefined, frameId: number, topHref: string) => ({
+  usernames: usernames ?? [], ...(frameId === 0 ? {} : { framedBy: topHref }),
+});
+
 function handleTabPage(req: Exclude<PageRequest, { type: "pageLoad" }>, url: string, tabUrl: URL | undefined, tabId: number, frameId: number): Promise<unknown> {
   const topHref = tabUrl?.href ?? url;
   switch (req.type) {
@@ -162,7 +167,8 @@ function handleTabPage(req: Exclude<PageRequest, { type: "pageLoad" }>, url: str
     case "cardSubmitted": return cardSubmitted(tabId, topHref, req, showBar).then(() => null);
     case "identitySubmitted": return identitySubmitted(tabId, topHref, req, showBar).then(() => null);
     case "ssoClicked": return recordSsoClick(topHref, req.provider);
-    case "loginSubmitted": return loginSubmitted(tabId, url, req.username, req.password, { usernames: req.usernames ?? [], ...(frameId === 0 ? {} : { framedBy: topHref }) }).then(() => null);
+    case "loginSubmitted": return loginSubmitted(tabId, url, req.username, req.password, submitOpts(req.usernames, frameId, topHref)).then(() => null);
+    case "loginRejected": return loginRejected(tabId, url).then(() => null);
   }
 }
 
@@ -170,7 +176,10 @@ function handleTabPage(req: Exclude<PageRequest, { type: "pageLoad" }>, url: str
 export async function handlePage(req: PageRequest, sender: chrome.runtime.MessageSender): Promise<unknown> {
   // A sandboxed document: the site's address on content the site itself does not trust.
   if (sender.origin === "null") return { rows: 0 };
-  if (req.type === "pageLoad") return pageLoadFill(sender);
+  if (req.type === "pageLoad") {
+    const changed = await continuePasswordChangeFromPage(sender).catch((e: unknown) => (console.warn("password change", e), false));
+    return changed ? { filled: true } : pageLoadFill(sender);
+  }
   const url = httpUrl(sender)?.href;
   const tabId = sender.tab?.id;
   const frameId = sender.frameId;

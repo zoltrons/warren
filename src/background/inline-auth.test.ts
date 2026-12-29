@@ -685,3 +685,47 @@ test("finishing an inline fill does not clear a newer field's menu context", asy
     delete c.scripting;
   }
 });
+
+test("rejected password change: loginRejected drops a premature save and re-arms a guided update, ignoring other origins", async () => {
+  session.session = { unlocked: true };
+  offscreen = true;
+  tabMessages.length = 0;
+  const page = { tab: { id: 1, url: "https://evil.test/" }, frameId: 0, url: "https://evil.test/change" } as chrome.runtime.MessageSender;
+  const other = { tab: { id: 1, url: "https://other.test/" }, frameId: 0, url: "https://other.test/change" } as chrome.runtime.MessageSender;
+
+  // Normal pending save: another origin cannot drop it; same origin drops it and hides the bar.
+  session["save:1"] = { kind: "add", url: "https://evil.test/change", username: "ada", password: "bad", token: "t1", expiresAt: Date.now() + 60_000 };
+  await handlePage(parsePageRequest({ type: "loginRejected" }), other);
+  assert.ok(session["save:1"], "different origin ignored");
+  await handlePage(parsePageRequest({ type: "loginRejected" }), page);
+  assert.equal(session["save:1"], undefined);
+  assert.ok(tabMessages.includes("barHide"));
+
+  // Guided generated update: hides the bar and restores untilSubmit so a successful retry still links to the item.
+  tabMessages.length = 0;
+  session["save:1"] = { kind: "update", url: "https://evil.test/change", username: "ada", password: "fresh", token: "t2", expiresAt: Date.now() + 60_000, itemId: "item-1", generated: true };
+  await handlePage(parsePageRequest({ type: "loginRejected" }), page);
+  const kept = session["save:1"] as { kind: string; untilSubmit?: boolean; token: string; itemId?: string };
+  assert.deepEqual([kept.kind, kept.untilSubmit, kept.token, kept.itemId], ["update", true, "", "item-1"]);
+  assert.ok(tabMessages.includes("barHide"));
+
+  // A lock overtaking loginRejected must never write the pending save back into session storage.
+  session["save:1"] = { kind: "update", url: "https://evil.test/change", username: "ada", password: "fresh", token: "t3", expiresAt: Date.now() + 60_000, itemId: "item-1", generated: true };
+  const realGet = chrome.storage.session.get;
+  let releaseGet!: () => void;
+  chrome.storage.session.get = (async (k: string) => {
+    const val = await realGet(k);
+    if (k === "save:1") await new Promise<void>((r) => (releaseGet = r));
+    return val;
+  }) as typeof chrome.storage.session.get;
+  try {
+    const rejecting = handlePage(parsePageRequest({ type: "loginRejected" }), page);
+    for (let i = 0; i < 100 && !releaseGet; i++) await new Promise((r) => setTimeout(r, 2));
+    await lockNow();
+    releaseGet();
+    await rejecting;
+    assert.equal(session["save:1"], undefined, "lock wiped save; loginRejected must not restore it");
+  } finally {
+    chrome.storage.session.get = realGet;
+  }
+});

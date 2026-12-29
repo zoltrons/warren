@@ -37,7 +37,7 @@ export async function generatorPanel(limits: PasswordConstraints | undefined, ch
     return { value, ...(bits === undefined ? {} : { bits }), options: panelView(type, { ...allowed, ...o, length: type === "pin" ? allowed.length : o.length }) };
   };
   const plain = async () => generate(type === "pin" ? { ...allowed, length: allowed.pinLength } : await withWordlist(allowed));
-  if (!site || type !== "password" || (change.numbers ?? change.special) !== undefined) return plain();
+  if (!site || allowed.type !== "password" || (change.numbers ?? change.special) !== undefined) return plain();
   return generate(await applyOrgGenPolicy({ ...allowed, minLowercase: 1, minUppercase: 1, minNumber: 1, minSpecial: 1, ...site })).catch(plain);
 }
 
@@ -45,3 +45,6 @@ const panelView = (type: GeneratorPanel["options"]["type"], o: Record<string, un
   type, length: Number(o.length), numWords: Number(o.numWords), pinLength: Number(o.pinLength),
   numbers: o.numbers === true, special: o.special === true, capitalize: o.capitalize === true, includeNumber: o.includeNumber === true,
 });
+
+/** Generates a password for a form's website constraints while preserving the active organization policy. */
+export const generateForConstraints = async (limits?: PasswordConstraints): Promise<string> => (await generatorPanel(limits, {}, false)).value;

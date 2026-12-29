@@ -1,7 +1,8 @@
 // The bridge to the autofill engine (src/autofill/classify.ts + plan.ts) and to the page.
 // The engine decides, from what the frame reports, which field takes which value; it only ever sees names, never values.
 import { type AnalyzedField, analyzePage } from "../autofill/classify.ts";
-import { type InlineTarget, inlineScope, type FillIntent, type FillPlan, planFill } from "../autofill/plan.ts";
+import { hasAutocomplete } from "../autofill/clues.ts";
+import { type ChangePasswordPlan, type FillIntent, type FillOp, type FillPlan, type InlineTarget, inlineScope, planChangePassword, planFill } from "../autofill/plan.ts";
 import { isPaymentOrigin } from "../autofill/payment-frames.ts";
 import type { ExecuteFill, FillResult, PageLogin } from "../autofill/types.ts";
 import type { PageApi } from "../autofill/page.ts";
@@ -83,7 +84,7 @@ function passwordConstraints(
   details: CollectedPageDetails,
   analyzed: AnalyzedField[],
   formId: number | undefined,
-  blockPath: number[] = [],
+  blockPath: readonly number[] = [],
 ): PasswordConstraints | undefined {
   const types = new Map(analyzed.map((f) => [f.fieldId, f.designation.autofillType]));
   const sameScope = (f: PageField) =>
@@ -93,10 +94,13 @@ function passwordConstraints(
   const scoped = details.fields.filter((f) => sameScope(f) && !f.isHidden);
   const fields = scoped.filter((f) => isPasswordBox(f, types.get(f.fieldId)));
   const isNew = (f: PageField) => types.get(f.fieldId) === "NewPassword";
-  // A box not read as new sizes the password only with room for one: a PIN drawn as a password field would cap it.
-  const sized = fields.some(isNew) ? fields.filter((f) => isNew(f) || Math.min(f.maxLength ?? Infinity, dataLimit(f, DATA_MAX) ?? Infinity) >= 8) : [];
+  // A box not read as new sizes the password only with room for one: a PIN drawn as a password field would cap it,
+  // and an explicit current-password box may reflect a legacy length limit.
+  const sized = fields.some(isNew)
+    ? fields.filter((f) => isNew(f) || (!hasAutocomplete(f, "current-password") && Math.min(f.maxLength ?? Infinity, dataLimit(f, DATA_MAX) ?? Infinity) >= 8))
+    : [];
   // A field carrying passwordrules is a new password by definition, whatever the classifier made of it.
-  const rules = scoped.find((f) => f.passwordRules?.trim())?.passwordRules;
+  const rules = sized.find((f) => f.passwordRules?.trim())?.passwordRules ?? scoped.find((f) => f.passwordRules?.trim())?.passwordRules;
   const text = sized.length ? wordRules(details, sized, formId) : {};
   const out: PasswordConstraints = { ...(rules ? { rules } : {}), ...lengthLimits(sized), ...(Object.keys(text).length ? { text } : {}) };
   return Object.keys(out).length ? out : undefined;
@@ -336,4 +340,82 @@ export async function fillInFrames(tabId: number, target: Target, req: FillReque
       return { frameId, result: isResult(res?.result) ? res.result : { filled: false } };
     }),
   );
+}
+
+export interface ChangePasswordTarget {
+  frameId: number;
+  documentId: string;
+  origin: string;
+  newOps: FillOp[];
+  currentOps: FillOp[];
+  constraints?: PasswordConstraints;
+}
+
+interface FrameChangeCandidate {
+  frameId: number;
+  documentId: string;
+  page: CollectedPageDetails;
+  plan: ChangePasswordPlan;
+}
+
+function matchChangeFrame(entry: { frameId: number; documentId: string; result: unknown }): FrameChangeCandidate | "ambiguous" | undefined {
+  if (isResult(entry.result)) return undefined;
+  try {
+    const page = parsePageDetails(entry.result);
+    const match = planChangePassword(page);
+    if (match.kind === "ambiguous") return "ambiguous";
+    return match.kind === "match" ? { frameId: entry.frameId, documentId: entry.documentId, page, plan: match.plan } : undefined;
+  } catch (e) {
+    console.warn("change-password plan", e);
+    return undefined;
+  }
+}
+
+/**
+ * Finds the single unambiguous change-password form across the tab's same-origin frames, rejecting forms that submit
+ * to another site or downgrade https to http, and returning that form's password constraints.
+ */
+export async function findChangePasswordTarget(tabId: number, origin: string): Promise<ChangePasswordTarget | undefined> {
+  const [collected, psl] = await Promise.all([
+    pageCall({ tabId, allFrames: true }, "collect", { origin, mode: "FullPage" }),
+    publicSuffixes().catch(() => undefined),
+  ]);
+  const matches: FrameChangeCandidate[] = [];
+  for (const entry of collected) {
+    const hit = matchChangeFrame(entry);
+    if (hit === "ambiguous") return undefined;
+    if (hit) matches.push(hit);
+  }
+  const [hit] = matches;
+  if (matches.length !== 1 || !hit) return undefined;
+  const ops = [...hit.plan.newOps, ...hit.plan.currentOps];
+  if (submitsElsewhere(hit.page, { ops }, origin, psl)) return undefined;
+  const constraints = passwordConstraints(hit.page, analyzePage(hit.page).fields, hit.plan.formId, hit.plan.blockPath);
+  return {
+    frameId: hit.frameId, documentId: hit.documentId, origin,
+    newOps: hit.plan.newOps, currentOps: hit.plan.currentOps,
+    ...(constraints ? { constraints } : {}),
+  };
+}
+
+export async function executeChangeOps(
+  tabId: number,
+  req: { documentId: string; origin: string; ops: readonly FillOp[]; value: string; epoch: number; allEmpty?: boolean },
+): Promise<FillResult> {
+  if (!req.ops.length || !req.value) return { filled: false, reason: "noFields" };
+  const execute: ExecuteFill = {
+    origin: req.origin,
+    ops: req.ops.map((op) => ({ fieldId: op.fieldId, value: req.value, ...(op.format ? { format: op.format } : {}) })),
+    onlyEmpty: true,
+    ...(req.allEmpty ? { allEmpty: true } : {}),
+  };
+  const guard = () => assertEpoch(req.epoch);
+  const [res] = await pageCall({ tabId, documentIds: [req.documentId] }, "execute", execute, guard).catch(() => (guard(), []));
+  return isResult(res?.result) ? res.result : { filled: false };
+}
+
+/** Reads the form's explicit username/email value (visible or hidden) for a targeted field, for account matching. */
+export async function readChangeFormUsername(tabId: number, documentId: string, fieldId: number): Promise<string> {
+  const [res] = await pageCall({ tabId, documentIds: [documentId] }, "readFormUsername", fieldId).catch(() => []);
+  return typeof res?.result === "string" ? res.result : "";
 }

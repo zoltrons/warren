@@ -25,6 +25,8 @@ export interface ExecuteFill {
   pasteCode?: string;
   /** Page load: only empty fields. */
   onlyEmpty?: boolean;
+  /** Guided password change: abort the whole fill if any targeted field already holds a value. */
+  allEmpty?: boolean;
   /** Each only once its password field got a value. A click target that is gone by then submits nothing. */
   submit?: { kind: "click"; fieldId: number; passwordFieldId: number } | { kind: "enter"; fieldId: number };
 }

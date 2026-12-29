@@ -403,6 +403,7 @@ const pageRequestSchema = taggedUnion(
   {
     inlineFocus: { nonce: secret, details: collectedPageDetails },
     loginSubmitted: { username: field, password: field, usernames: opt(bounded(MAX_USERNAME_CHOICES, capped(MAX_PAGE_STRING))) },
+    loginRejected: {},
     cardSubmitted: { cardholderName: capped(128), number: capped(32), expMonth: capped(4), expYear: capped(8), code: capped(8) },
     identitySubmitted: {
       firstName: capped(128), lastName: capped(128), email: capped(200), phone: capped(64), company: capped(200),

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ButtonDetails, CollectedPageDetails, FieldDetails } from "../shared/messages.ts";
 import { analyzePage } from "./classify.ts";
-import { inlineScope, planFill } from "./plan.ts";
+import { inlineScope, planChangePassword, planFill } from "./plan.ts";
 import { compileSafeRegex } from "./safe-regex.ts";
 
 const field = (fieldId: number, type: string, htmlName: string, extra: Partial<FieldDetails> = {}): FieldDetails => ({
@@ -530,6 +530,109 @@ test("a guided password change fills boxes by their autocomplete token: new and 
   ]);
   assert.deepEqual(planFill(p, { kind: "form", keys: ["new-password"] }).ops, [{ fieldId: 3, source: "new-password" }, { fieldId: 4, source: "new-password" }]);
   assert.deepEqual(planFill(p, { kind: "form", keys: ["current-password"] }).ops, [{ fieldId: 2, source: "current-password" }]);
+  const cp = planChangePassword(p);
+  assert.equal(cp.kind, "match");
+  assert.deepEqual(cp.plan.newOps, [{ fieldId: 3, source: "new-password" }, { fieldId: 4, source: "new-password" }]);
+  assert.deepEqual(cp.plan.currentOps, [{ fieldId: 2, source: "current-password" }]);
+});
+
+test("planChangePassword restricts filling to one unambiguous change form and skips login, signup, and ambiguous forms", () => {
+  const multi: CollectedPageDetails = {
+    origin: "https://site.test",
+    forms: [{ formId: 1, action: "/login" }, { formId: 2, action: "/password" }, { formId: 3, action: "/signup" }],
+    fields: [
+      field(1, "text", "u", { formId: 1, autocompleteType: "username" }),
+      field(2, "password", "p", { formId: 1, autocompleteType: "current-password" }),
+      field(3, "password", "cur", { formId: 2, autocompleteType: "current-password" }),
+      field(4, "password", "new", { formId: 2, autocompleteType: "new-password" }),
+      field(5, "password", "confirm_password", { formId: 2 }),
+      field(6, "email", "email", { formId: 3, autocompleteType: "email" }),
+      field(7, "password", "reg_pw", { formId: 3, autocompleteType: "new-password" }),
+    ],
+    buttons: [button(8, "Sign up", true, 3)],
+  };
+  const hit = planChangePassword(multi);
+  assert.equal(hit.kind, "match");
+  assert.equal(hit.plan.formId, 2);
+  assert.deepEqual(hit.plan.newOps, [{ fieldId: 4, source: "new-password" }, { fieldId: 5, source: "new-password" }]);
+  assert.deepEqual(hit.plan.currentOps, [{ fieldId: 3, source: "current-password" }]);
+
+  // Re-authenticated change form (no current-password, hidden username): accepted.
+  const reauthed = page([
+    field(1, "text", "user", { autocompleteType: "username", isHidden: true }),
+    field(2, "password", "new", { autocompleteType: "new-password" }),
+    field(3, "password", "rep", { autocompleteType: "new-password" }),
+  ], [button(4, "Save password", true)]);
+  const reauthHit = planChangePassword(reauthed);
+  assert.equal(reauthHit.kind, "match");
+  assert.deepEqual(reauthHit.plan.newOps.map((o) => o.fieldId), [2, 3]);
+  assert.deepEqual(reauthHit.plan.currentOps, []);
+
+  // Signup form alone (fillable email or signup button, no current-password): skipped.
+  const signup = page([
+    field(1, "email", "email", { autocompleteType: "email" }),
+    field(2, "password", "pw", { autocompleteType: "new-password" }),
+    field(3, "password", "rep", { autocompleteType: "new-password" }),
+  ], [button(4, "Create account", true)]);
+  assert.deepEqual(planChangePassword(signup), { kind: "none" });
+  const signupWords = page([
+    field(1, "password", "pw", { autocompleteType: "new-password" }),
+  ], [button(2, "Create account", true)]);
+  assert.deepEqual(planChangePassword(signupWords), { kind: "none" });
+
+  // Two change-password forms in one frame: ambiguous.
+  const twoChanges: CollectedPageDetails = {
+    origin: "https://site.test",
+    forms: [{ formId: 1 }, { formId: 2 }],
+    fields: [
+      field(1, "password", "c1", { formId: 1, autocompleteType: "current-password" }),
+      field(2, "password", "n1", { formId: 1, autocompleteType: "new-password" }),
+      field(3, "password", "c2", { formId: 2, autocompleteType: "current-password" }),
+      field(4, "password", "n2", { formId: 2, autocompleteType: "new-password" }),
+    ],
+    buttons: [],
+  };
+  assert.deepEqual(planChangePassword(twoChanges), { kind: "ambiguous" });
+
+  // Two new-password-only forms: ambiguous.
+  const twoNewOnly: CollectedPageDetails = {
+    origin: "https://site.test",
+    forms: [{ formId: 1 }, { formId: 2 }],
+    fields: [
+      field(1, "password", "n1", { formId: 1, autocompleteType: "new-password" }),
+      field(2, "password", "n2", { formId: 2, autocompleteType: "new-password" }),
+    ],
+    buttons: [],
+  };
+  assert.deepEqual(planChangePassword(twoNewOnly), { kind: "ambiguous" });
+
+  // Three new-password boxes or two current-password boxes in one form: ambiguous.
+  assert.deepEqual(planChangePassword(page([
+    field(1, "password", "n1", { autocompleteType: "new-password" }),
+    field(2, "password", "n2", { autocompleteType: "new-password" }),
+    field(3, "password", "n3", { autocompleteType: "new-password" }),
+  ])), { kind: "ambiguous" });
+  assert.deepEqual(planChangePassword(page([
+    field(1, "password", "c1", { autocompleteType: "current-password" }),
+    field(2, "password", "c2", { autocompleteType: "current-password" }),
+    field(3, "password", "n1", { autocompleteType: "new-password" }),
+  ])), { kind: "ambiguous" });
+
+  // Formless blocks keep current-password inside the change block only.
+  const formless: CollectedPageDetails = {
+    origin: "https://site.test",
+    forms: [],
+    fields: [
+      field(1, "password", "other", { formId: undefined, blockPath: [10], autocompleteType: "current-password" }),
+      field(2, "password", "cur", { formId: undefined, blockPath: [20], autocompleteType: "current-password" }),
+      field(3, "password", "next", { formId: undefined, blockPath: [20], autocompleteType: "new-password" }),
+    ],
+    buttons: [],
+  };
+  const formlessHit = planChangePassword(formless);
+  assert.equal(formlessHit.kind, "match");
+  assert.deepEqual(formlessHit.plan.newOps.map((o) => o.fieldId), [3]);
+  assert.deepEqual(formlessHit.plan.currentOps.map((o) => o.fieldId), [2]);
 });
 
 test("a generated password goes to the new boxes of a change form, wherever the user is; never to the one in use", () => {

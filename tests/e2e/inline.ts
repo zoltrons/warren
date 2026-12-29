@@ -951,7 +951,24 @@ await step("default password manager: Chrome's own password saving off, then han
 // ---------- context-menu tools and the guided password change, on a host of their own ----------
 // [::1]:8098 serves the pages below: no other login matches that host, and these logins match no other page.
 const TOOLS = "http://[::1]:8098";
-const CHANGE_FORM = `<form onsubmit="return false"><input id="cur" type="password" autocomplete="current-password"><input id="new" type="password" autocomplete="new-password"><input id="rep" type="password" autocomplete="new-password"><button>Change</button></form>`;
+const CHANGE_FORM = `<form onsubmit="return false"><input id="other-cur" type="password" autocomplete="current-password"></form>
+  <div id="mount"></div><script>
+    setTimeout(() => {
+      document.getElementById("mount").innerHTML =
+        '<form id="chg" action="/settings/password" onsubmit="return false">' +
+        '<input type="hidden" autocomplete="username" value="tool-user">' +
+        '<input id="cur" type="password" autocomplete="current-password">' +
+        '<input id="new" type="password" autocomplete="new-password" minlength="10" maxlength="16" passwordrules="required: digit; allowed: lower">' +
+        '<input id="rep" type="password" autocomplete="new-password" maxlength="16">' +
+        '<div id="err" role="alert"></div><button>Change</button></form>';
+      let tries = 0;
+      document.getElementById("chg").addEventListener("submit", () => {
+        const err = document.getElementById("err");
+        if (++tries === 1) setTimeout(() => { err.textContent = "Current password is incorrect"; }, 50);
+        else err.textContent = "";
+      });
+    }, 150);
+  </script>`;
 const TOOLS_PAGE = `<form onsubmit="return false"><input id="a" autocomplete="username"><input id="b" type="password" autocomplete="new-password"></form>
   <form><label>Mother maiden name <input id="c" name="answer1" onpaste="return false"></label></form>
   <table id="t"><tr><td>8146 7652</td><td>2349 1830</td></tr><tr><td>5521 0093</td><td>7710 4426</td></tr></table>`;
@@ -1026,13 +1043,21 @@ await step("guided password change: the site's change form gets the current and 
   await page.getByRole("button", { name: "Change this password on the site" }).click();
   const tab = await opened;
   await tab.waitForURL(`${TOOLS}/settings/password`);
-  // New and confirm first, then the current password (read from the vault once the form is known to be there).
-  await tab.waitForFunction(() => ["new", "cur"].every((i) => (document.getElementById(i) as HTMLInputElement).value !== ""), undefined, { timeout: 10_000 });
-  const [cur, fresh, rep] = await tab.evaluate(() => ["cur", "new", "rep"].map((i) => (document.getElementById(i) as HTMLInputElement).value));
+  // Dynamically mounted form gets filled: new and confirm match the site's rules, current goes only into the change form (not #other-cur).
+  await tab.waitForFunction(() => ["new", "cur"].every((i) => (document.getElementById(i) as HTMLInputElement | null)?.value), undefined, { timeout: 10_000 });
+  const [cur, fresh, rep, otherCur] = await tab.evaluate(() => ["cur", "new", "rep", "other-cur"].map((i) => (document.getElementById(i) as HTMLInputElement).value));
   assert.equal(cur, "password");
+  assert.equal(otherCur, "", "separate login form stays untouched");
   assert.ok(fresh && fresh !== "password" && fresh === rep, "new and confirm hold one fresh password");
+  assert.ok(fresh.length >= 10 && fresh.length <= 16 && /^[a-z0-9]+$/.test(fresh) && /\d/.test(fresh), `fresh password obeys site rules: ${fresh}`);
   // Nothing is saved before the site took it.
   assert.equal((await toolsLogin())?.login.password, "password");
+  // First submit is rejected asynchronously by the site: the update bar disappears and nothing is updated.
+  await tab.getByRole("button", { name: "Change" }).click();
+  await tab.waitForFunction(() => document.getElementById("err")?.textContent?.includes("incorrect"));
+  await tab.waitForFunction(() => !document.querySelector("[data-warren=bar]"), undefined, { timeout: 5000 });
+  assert.equal((await toolsLogin())?.login.password, "password");
+  // Second submit succeeds: the update bar appears and updates the login (matched via the hidden username too).
   await tab.getByRole("button", { name: "Change" }).click();
   const bar = await frameOf(tab, "bar.html");
   await bar.getByText("Update the saved password?").waitFor();

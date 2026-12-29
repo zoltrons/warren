@@ -3,9 +3,10 @@
 // Deciding what a field is happens outside, in the autofill engine; see background/engine.ts.
 import type { CollectedPageDetails } from "../shared/messages.ts";
 import { type CollectMode, collectFrame, isElementVisible, isMaskedInput } from "./collector/collect-frame.ts";
-import { blockPath, deepFields } from "./collector/shadow-dom.ts";
+import { blockPath, deepFields, idOf } from "./collector/shadow-dom.ts";
 import { extractAriaLabel, extractExplicitLabels } from "./collector/tree-walker.ts";
 import { executeFill } from "./executor/fill.ts";
+import { isLoginRejected, watchRejection } from "./submit-reject.ts";
 import { MAX_PAGE_STRING, MAX_USERNAME_CHOICES } from "../shared/page-limits.ts";
 import type { FillResult, PageLogin } from "./types.ts";
 
@@ -38,6 +39,25 @@ const oneTimeCode = (i: HTMLInputElement) => autocompletes(i, "one-time-code");
 // label: "Password (not your 2FA code)" is a password.
 const otpBox = (i: HTMLInputElement) => oneTimeCode(i) || OTP_HINT.test(`${i.name} ${i.id}`.toLowerCase());
 
+const sameScopeInput = (i: HTMLInputElement, form: HTMLFormElement | null, path: Set<number>): boolean =>
+  i.form === form && (form !== null || blockPath(i).some((id) => path.has(id)));
+
+/** Explicit `autocomplete="username"` (or `"email"`) input in the same form/block, including hidden ones. */
+function explicitAccountValue(all: readonly HTMLInputElement[], form: HTMLFormElement | null, path: Set<number>, styles: Map<Element, CSSStyleDeclaration>): string {
+  const candidates = all.filter((i) => sameScopeInput(i, form, path) && !passwordField(i, styles) && !isMaskedInput(i, styles) && i.value.trim());
+  const pick = candidates.find((i) => autocompletes(i, "username")) ?? candidates.find((i) => autocompletes(i, "email"));
+  return pick ? pick.value.trim().slice(0, MAX_PAGE_STRING) : "";
+}
+
+/** Reads the form's explicit username/email value (visible or hidden) for a targeted field id, without exposing any values to `collect`. */
+function readFormUsername(fieldId: number): string {
+  const styles = new Map<Element, CSSStyleDeclaration>();
+  const all = deepFields().filter((el): el is HTMLInputElement => el instanceof HTMLInputElement);
+  const anchor = all.find((el) => idOf(el) === fieldId);
+  if (!anchor) return "";
+  return explicitAccountValue(all, anchor.form, new Set(blockPath(anchor)), styles);
+}
+
 /**
  * A login the user typed. This runs on submit, when the page is about to navigate and there is no time to
  * ask anything outside the frame, so it decides locally.
@@ -46,7 +66,8 @@ function readLogin(form?: HTMLFormElement | null): PageLogin | null {
   // Read-only fields count: sites show the account name in one and only let the password be typed.
   // `form`: the one submitted; a filled but unsent form next to it (a password change) is not read.
   const styles = new Map<Element, CSSStyleDeclaration>();
-  const inputs = deepFields().filter((el): el is HTMLInputElement => el instanceof HTMLInputElement && isElementVisible(el, styles) && (!form || el.form === form));
+  const allInputs = deepFields().filter((el): el is HTMLInputElement => el instanceof HTMLInputElement && (!form || el.form === form));
+  const inputs = allInputs.filter((el) => isElementVisible(el, styles));
   const isPass = (i: HTMLInputElement) => passwordField(i, styles) && !otpBox(i) && i.maxLength !== 1;
   const filled = inputs.filter((i) => isPass(i) && i.value);
   const editable = filled.filter((i) => !i.readOnly);
@@ -56,7 +77,7 @@ function readLogin(form?: HTMLFormElement | null): PageLogin | null {
   if (!pass) return null;
   // Exclude password inputs (even revealed `type=text` ones) and any CSS-masked inputs from username candidates.
   const path = new Set(blockPath(pass));
-  const nearby = inputs.filter((i) => i.form === pass.form && (pass.form || blockPath(i).some((id) => path.has(id))));
+  const nearby = inputs.filter((i) => sameScopeInput(i, pass.form, path));
   const texts = nearby.filter((i) => TEXTISH.includes(i.type) && !isPass(i) && !isMaskedInput(i, styles) && i.value.trim() && !oneTimeCode(i) && !OTP_HINT.test(hint(i)));
   const at = inputs.indexOf(pass);
   // A form is the boundary again; outside one, the fields before the password. A sign-up asks for more than the
@@ -64,11 +85,12 @@ function readLogin(form?: HTMLFormElement | null): PageLogin | null {
   // that asks for the e-mail after the password still names it.
   const near = texts.filter((i) => inputs.indexOf(i) < at);
   const user = near.findLast((i) => autocompletes(i, "username")) ?? near.findLast(accountField) ?? texts.find((i) => inputs.indexOf(i) > at && accountField(i)) ?? near.at(-1);
-  const username = user?.value.trim() ?? "";
-  // Outside a form any box on the page is in `texts` (a search, a newsletter): only the ones that name an account.
-  const others = [...texts.filter(accountField), ...(pass.form ? texts : [])].map((i) => i.value.trim()).filter((v) => v !== username && v.length <= MAX_PAGE_STRING);
   // Outside a form, only a box before the password: a newsletter e-mail in the footer is no sign-up's account.
   const accountBox = nearby.some((i) => TEXTISH.includes(i.type) && !isPass(i) && !isMaskedInput(i, styles) && accountField(i) && (pass.form ? i.form === pass.form : inputs.indexOf(i) < at));
+  // Change-password and re-auth forms often carry a hidden `<input autocomplete="username">` for password managers.
+  const username = user?.value.trim() || (!accountBox ? explicitAccountValue(allInputs, pass.form, path, styles) : "");
+  // Outside a form any box on the page is in `texts` (a search, a newsletter): only the ones that name an account.
+  const others = [...texts.filter(accountField), ...(pass.form ? texts : [])].map((i) => i.value.trim()).filter((v) => v !== username && v.length <= MAX_PAGE_STRING);
   return { url: location.href, username, password: pass.value, usernames: [...new Set(others)].slice(0, MAX_USERNAME_CHOICES), accountBox };
 }
 
@@ -105,6 +127,9 @@ export const api = {
   },
   execute: executeFill,
   readLogin,
+  readFormUsername,
+  isLoginRejected,
+  watchRejection,
   /** The login of the form the inline menu was opened in (setFocused): another form on the page is not read. */
   readFocusedLogin: () => readLogin(focused instanceof HTMLInputElement && focused.isConnected ? focused.form : undefined),
   readIdentifier,

@@ -110,3 +110,17 @@ test("password constraints: a PIN box drawn as a password does not cap the lengt
   });
   assert.deepEqual((await analyzeFocus(details)).password, { text: { digit: 1 } });
 });
+
+test("password constraints: an explicit current-password box's legacy maxlength does not cap the new password", async () => {
+  const details = parsePageDetails({
+    origin: "https://site.test",
+    forms: [{ formId: 1 }],
+    fields: [
+      field(1, { htmlName: "old", autocompleteType: "current-password", maxLength: 10 }),
+      field(2, { htmlName: "new", autocompleteType: "new-password", minLength: 12, maxLength: 32, isActive: true }),
+      field(3, { htmlName: "rep", autocompleteType: "new-password", maxLength: 32 }),
+    ],
+    buttons: [],
+  });
+  assert.deepEqual((await analyzeFocus(details)).password, { minLength: 12, maxLength: 32 });
+});
