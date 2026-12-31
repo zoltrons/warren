@@ -2,6 +2,13 @@
 
 All notable changes to Warren. Versions match the `v*` release tags.
 
+## Unreleased
+
+### Fixed
+
+- Card autofill now fills Turkish checkout forms, split card number inputs, inputs wrapped in `aria-label` labels, and
+  Select2 expiry dropdowns.
+
 ## 0.2.0.1 — 2026-12-29
 
 ### Fixed

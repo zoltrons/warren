@@ -117,6 +117,18 @@ const fixtures = {
   maskedCss: `<form onsubmit="return false"><input id="u" name="username"><input id="p" type="text" name="password" style="-webkit-text-security:disc"><button>Sign in</button></form>`,
   clipZero: `<form onsubmit="return false"><input id="u" name="username" style="clip-path:inset(0)"><input id="p" type="password" style="clip-path:inset(0)"></form>`,
   clipFullInset: `<form onsubmit="return false"><input id="decoy" type="password" style="clip-path:inset(0 100% 0 0)"><input id="u" name="username"><input id="p" type="password"></form>`,
+  select2Card: `<style>.select2-hidden-accessible{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}</style>
+    <form onsubmit="return false">
+      <label for="cn">Kart Üzerindeki Ad Soyad</label><input id="cn" name="name">
+      <label for="p1" aria-label="Kart Numarası"><input id="p1" name="rtaPan01" type="tel" maxlength="4"></label>
+      <label for="p2" aria-label="Kart Numarası"><input id="p2" name="rtaPan02" type="tel" maxlength="4"></label>
+      <label for="p3" aria-label="Kart Numarası"><input id="p3" name="rtaPan03" type="tel" maxlength="4"></label>
+      <label for="p4" aria-label="Kart Numarası"><input id="p4" name="rtaPan04" type="tel" maxlength="4"></label>
+      <label for="m">Ay</label><select id="m" name="expiryDate01" class="select2-hidden-accessible" aria-hidden="true"><option value="">Ay</option><option value="05">05</option></select><span class="select2-container" style="display:inline-block;width:120px;height:32px"></span>
+      <label for="y">Yıl</label><select id="y" name="expiryDate02" class="select2-hidden-accessible" aria-hidden="true"><option value="">Yıl</option><option value="2028">2028</option></select><span class="select2-container" style="display:inline-block;width:120px;height:32px"></span>
+      <div style="display:none"><label for="hm">Ay</label><select id="hm" name="hiddenMonth" class="select2-hidden-accessible" aria-hidden="true"><option value="">Ay</option><option value="05">05</option></select><span class="select2-container" style="display:inline-block;width:120px;height:32px"></span></div>
+      <label for="cvc">CVC2</label><input id="cvc" name="cvc" type="tel" maxlength="3">
+    </form>`,
 };
 
 const server = createServer((req, res) => {
@@ -157,7 +169,13 @@ async function run(page, intent, valueOf, onlyEmpty, origin) {
   if (typeof details.filled === "boolean") return details;
   const plan = planFill(details, intent);
   if (!plan.ops.length) return { filled: false, reason: "noFields" };
-  const ops = plan.ops.map((o) => ({ fieldId: o.fieldId, value: valueOf(o.source), format: o.format })).filter((o) => o.value);
+  const ops = plan.ops
+    .map((o) => {
+      const raw = valueOf(o.source);
+      const value = o.slice && raw ? raw.replace(/\D/g, "").slice(o.slice[0], o.slice[1]) : raw;
+      return { fieldId: o.fieldId, value, format: o.format };
+    })
+    .filter((o) => o.value);
   return page.evaluate((req) => warren.execute({ ...req, origin: location.origin }), { ops, onlyEmpty, submit: plan.submit });
 }
 
@@ -385,6 +403,15 @@ scenario("DOM label walking handles asterisks, trailing labels, data-label and h
   const v = await values(page);
   assert.deepEqual([v.c, v.v, v.n, v.other, v.dl, v.hl], ["4111", "123", "", "123", "4111", ""]);
   assert.match((await analyzed(page, "tu")).field.labelBefore, /E-posta/);
+});
+scenario("Turkish card form fills aria-labelled split PAN boxes and visible Select2 selects while skipping hidden ones", "select2Card", async (page) => {
+  assert.equal((await analyzed(page, "p1")).menu, "card");
+  assert.deepEqual(
+    await formFill(page, { "cc-name": "Ada Test", "cc-number": "4111 2222 3333 4444", "cc-exp-month": "05", "cc-exp-year": "2028", "cc-csc": "789" }),
+    { filled: true },
+  );
+  const v = await values(page);
+  assert.deepEqual([v.cn, v.p1, v.p2, v.p3, v.p4, v.m, v.y, v.hm, v.cvc], ["Ada Test", "4111", "2222", "3333", "4444", "05", "2028", "", "789"]);
 });
 scenario("an element named host does not hang the walk up the tree", "namedHost", async (page) => {
   await fill(page);

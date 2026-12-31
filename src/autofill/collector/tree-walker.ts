@@ -76,7 +76,7 @@ export function walkDomForLabel(el: Field, direction: "BACKWARD" | "FORWARD"): s
 }
 
 export function extractExplicitLabels(el: Field): string {
-  return [...(el.labels ?? [])].map((l) => l.textContent).join(" ").trim();
+  return [...(el.labels ?? [])].map((l) => l.textContent.trim() || l.getAttribute("aria-label") || "").join(" ").trim();
 }
 
 export function extractAriaLabel(el: Field): string {

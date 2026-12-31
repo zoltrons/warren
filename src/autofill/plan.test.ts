@@ -660,3 +660,33 @@ test("a generated password goes to the new boxes of a change form, wherever the 
   // A saved login still goes to the one in use.
   assert.deepEqual(planFill(page([pw(1, "current_password"), pw(2, "new_password"), pw(3, "confirm_password")]), { kind: "login", passwordOnly: true }).ops.map((o) => o.fieldId), [1]);
 });
+
+test("Turkish checkout card form with split 4-digit PAN boxes and Ay/Yıl selects plans every card field and opens card menu", () => {
+  const p = page([
+    field(1, "text", "accountAliasName", { htmlId: "accountAliasName", placeholder: "Kartım", maxLength: 20 }),
+    field(2, "text", "name", { htmlId: "masterCardNameSurname", label: "Kart Üzerindeki Ad Soyad", maxLength: 100 }),
+    field(3, "tel", "rtaPan01", { htmlId: "rtaPan01", label: "Kart Numarası", maxLength: 4, autocompleteType: "off" }),
+    field(4, "tel", "rtaPan02", { htmlId: "rtaPan02", label: "Kart Numarası", maxLength: 4, autocompleteType: "off" }),
+    field(5, "tel", "rtaPan03", { htmlId: "rtaPan03", label: "Kart Numarası", maxLength: 4, autocompleteType: "off" }),
+    field(6, "tel", "rtaPan04", { htmlId: "rtaPan04", label: "Kart Numarası", maxLength: 4, autocompleteType: "off" }),
+    field(7, "select", "expiryDate01", { htmlId: "expiryDate01", label: "Ay" }),
+    field(8, "select", "expiryDate02", { htmlId: "expiryDate02", label: "Yıl" }),
+    field(9, "tel", "cvc", { htmlId: "cvc", label: "CVC2", placeholder: "000", maxLength: 3 }),
+  ]);
+  const analyzed = analyzePage(p);
+  assert.equal(analyzed.forms.find((f) => f.formId === 1)?.designation, "Payment");
+  for (const id of [2, 3, 4, 5, 6, 9]) assert.equal(analyzed.fields.find((f) => f.fieldId === id)?.menu, "card", `field ${id}`);
+  assert.equal(analyzed.fields.find((f) => f.fieldId === 1)?.menu, undefined);
+
+  const plan = planFill(p, { kind: "form", keys: ["cc-name", "cc-number", "cc-exp-month", "cc-exp-year", "cc-exp", "cc-csc"] });
+  assert.deepEqual(plan.ops, [
+    { fieldId: 2, source: "cc-name" },
+    { fieldId: 3, source: "cc-number", slice: [0, 4] },
+    { fieldId: 4, source: "cc-number", slice: [4, 8] },
+    { fieldId: 5, source: "cc-number", slice: [8, 12] },
+    { fieldId: 6, source: "cc-number", slice: [12, 16] },
+    { fieldId: 7, source: "cc-exp-month" },
+    { fieldId: 8, source: "cc-exp-year" },
+    { fieldId: 9, source: "cc-csc" },
+  ]);
+});

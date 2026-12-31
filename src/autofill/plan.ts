@@ -15,6 +15,7 @@ export interface FillOp {
   fieldId: number;
   source: string;
   format?: ValueFormat;
+  slice?: readonly [number, number];
 }
 
 export interface FillPlan {
@@ -219,6 +220,43 @@ function formKey(f: FieldDetails, keys: Set<string>): string | undefined {
   return hintedKey(fieldHint(f), keys);
 }
 
+const isCardSegment = (f: FieldDetails | undefined, anchor?: FieldDetails): f is FieldDetails =>
+  f !== undefined && CARD_TYPES.has(f.type) && (f.maxLength ?? 0) >= 3 && (f.maxLength ?? 0) <= 6 && (!anchor || sameLoginScope(f, anchor));
+
+function cardSegmentAt(ops: readonly FillOp[], i: number, byId: ReadonlyMap<number, FieldDetails>, anchor?: FieldDetails): FieldDetails | undefined {
+  const op = ops[i];
+  if (op?.source !== "cc-number") return undefined;
+  const f = byId.get(op.fieldId);
+  return isCardSegment(f, anchor) ? f : undefined;
+}
+
+function sliceCardRun(ops: FillOp[], start: number, end: number, byId: ReadonlyMap<number, FieldDetails>): void {
+  const count = end - start;
+  const total = ops.slice(start, end).reduce((n, o) => n + (byId.get(o.fieldId)?.maxLength ?? 0), 0);
+  if (count < 3 || count > 4 || total < 15 || total > 19) return;
+  let offset = 0;
+  for (let j = start; j < end; j++) {
+    const op = ops[j];
+    const len = op ? (byId.get(op.fieldId)?.maxLength ?? 0) : 0;
+    if (!op) continue;
+    op.slice = [offset, offset + len];
+    delete op.format;
+    offset += len;
+  }
+}
+
+/** Four 4-digit boxes (or Amex 4-6-5) in one scope share a single card number by digit slices. */
+function applySplitCardNumber(ops: FillOp[], byId: ReadonlyMap<number, FieldDetails>): void {
+  for (let i = 0; i < ops.length; ) {
+    const first = cardSegmentAt(ops, i, byId);
+    if (!first) { i++; continue; }
+    let end = i + 1;
+    while (end < ops.length && cardSegmentAt(ops, end, byId, first)) end++;
+    sliceCardRun(ops, i, end, byId);
+    i = end;
+  }
+}
+
 function planForm(page: CollectedPageDetails, keys: readonly string[]): FillPlan {
   const keySet = new Set(keys);
   const ops: FillOp[] = [];
@@ -234,6 +272,7 @@ function planForm(page: CollectedPageDetails, keys: readonly string[]): FillPlan
     const format = key === "street-address" && f.type !== "textarea" ? "oneLine" : cardFormatFor(key, f);
     ops.push(format ? { fieldId: f.fieldId, source: key, format } : { fieldId: f.fieldId, source: key });
   }
+  applySplitCardNumber(ops, new Map(page.fields.map((f) => [f.fieldId, f])));
   return { ops };
 }
 

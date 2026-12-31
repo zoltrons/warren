@@ -63,39 +63,39 @@ export const RE = {
   sshKey: /ssh.?key|public.?key/,
   // Fields only a bank account, a driver's license, a passport or an SSH key fills: the inline menu offers those there.
   menuDocument: /iban|swift|routing.?(num|no)|sort.?code|account.?(num|no)|hesap.?no|kontonummer|passport|pasaport|reisepass|passeport|pasaporte|licen[cs]e.?(num|no)|driver.?s?.?licen|ehliyet|f[uü]hrerschein|permis.?de.?conduire|ssh.?key|public.?key/,
-  menuCard: /card.?num|cc.?num|cvc|cvv|csc|card.?holder|expir|kartennummer|karteninhaber|num[eé]ro.?de.?(la.?)?carte|n[uú]mero.?d[eo].?(la.?)?(tarjeta|cart[aã]o)|numero.?(della.?)?carta|номер.?карт|numer.?karty|kaartnummer/,
+  menuCard: /card.?num|cc.?num|cvc|cvv|csc|card.?holder|expir|kartennummer|karteninhaber|num[eé]ro.?de.?(la.?)?carte|n[uú]mero.?d[eo].?(la.?)?(tarjeta|cart[aã]o)|numero.?(della.?)?carta|номер.?карт|numer.?karty|kaartnummer|kart.?(numaras[iı]|no\b|sahibi|hamili|[uü]zerindeki)|son.?kullanma/,
   menuLogin: /user|login|e-?mail|account|kullan[iı]c[iı]|e-?posta|kimlik|tckn|tc.?no|benutzer|usuario|usu[aá]rio|utilisateur|identifiant|utente|gebruiker|u[zż]ytkownik|пользовател|логин|почта|correo|courriel/,
 } as const;
 
-// Card, identity and address labels in English, German, French, Spanish, Italian, Portuguese, Russian, Polish and
-// Dutch. Order matters: the first rule an item has a value for wins, so full-name phrases come before given names
+// Card, identity and address labels in English, German, French, Spanish, Italian, Portuguese, Russian, Polish, Dutch
+// and Turkish. Order matters: the first rule an item has a value for wins, so full-name phrases come before given names
 // and a card holder before both.
 export const FORM_RULES: readonly (readonly [string, RegExp])[] = [
-  ["cc-number", /card.?(num|number)|cc.?(num|number)|cardnumber|kartennummer|num[eé]ro.?de.?(la.?)?carte|n[uú]mero.?d[eo].?(la.?)?(tarjeta|cart[aã]o)|numero.?(della.?)?carta|номер.?карт|numer.?karty|kaartnummer/],
+  ["cc-number", /card.?(num|number)|cc.?(num|number)|cardnumber|kartennummer|num[eé]ro.?de.?(la.?)?carte|n[uú]mero.?d[eo].?(la.?)?(tarjeta|cart[aã]o)|numero.?(della.?)?carta|номер.?карт|numer.?karty|kaartnummer|kart.?(numaras[iı]|no\b)/],
   ["cc-csc", /cvc|cvv|csc|security.?code|pr[uü]fziffer|kartenpr[uü]fnummer|cryptogramme|c[oó]digo.?de.?seguridad|c[oó]digo.?de.?seguran[cç]a|codice.?di.?sicurezza|beveiligingscode/],
-  ["cc-name", /card.?holder|name.?(on|of).?card|cc.?name|karteninhaber|titulaire.?de.?la.?carte|nom.?sur.?la.?carte|titular.?(de.?la.?tarjeta|do.?cart)|nombre.?en.?la.?tarjeta|titolare.?della.?carta|nome.?(no|do).?cart[aã]o|владел.*карт|имя.?на.?карт|w[lł]a[sś]ciciel.?karty|kaarthouder|naam.?op.?de.?kaart/],
-  ["cc-exp-month", /exp.*(month|\bmm\b)|(^|\W)month|monat|(^|\W)mois($|\W)|(^|\W)m[eê]s($|\W)|(^|\W)mese($|\W)|месяц|miesi[aą]c|(^|\W)maand($|\W)/],
-  ["cc-exp-year", /exp.*(year|\byy|yyyy)|(^|\W)year|jahr|ann[eé]e|(^|\W)(a[nñ]o|anno|rok|jaar)($|\W)|(^|[\s_])год($|[\s_])/],
-  ["cc-exp", /expir|exp.?(date|iration)|valid.?thru|\bmm.?(yy|yyyy)\b|ablauf|g[uü]ltig.?bis|vencimiento|caducidad|scadenza|validade|vencimento|срок.?действ|годен|wa[zż]no[sś][cć]|vervaldatum|geldig.?tot/],
-  ["cc-type", /card.?type|brand|kartentyp|type.?de.?carte|tipo.?d[ie].?(tarjeta|carta|cart[aã]o)|тип.?карт|typ.?karty|kaarttype/],
-  ["name", /nombre.?(y.?apellidos?|completo)|nome.?(e.?cognome|completo)|nom.?complet|vollst[aä]ndiger.?name|imi[eę].?i.?nazwisko|имя.?и.?фамилия|(^|[\s_])фио($|[\s_])|volledige.?naam/],
-  ["given-name", /first.?name|fname|given|vorname|pr[eé]nom|(^|[\W_])(nombre|nome)($|[\W_])|имя|imi[eę]|voornaam/],
+  ["cc-name", /card.?holder|name.?(on|of).?card|cc.?name|karteninhaber|titulaire.?de.?la.?carte|nom.?sur.?la.?carte|titular.?(de.?la.?tarjeta|do.?cart)|nombre.?en.?la.?tarjeta|titolare.?della.?carta|nome.?(no|do).?cart[aã]o|владел.*карт|имя.?на.?карт|w[lł]a[sś]ciciel.?karty|kaarthouder|naam.?op.?de.?kaart|kart.?(sahibi|hamili|[uü]zerindeki)/],
+  ["cc-exp-month", /exp.*(month|\bmm\b)|(^|\W)month|monat|(^|\W)mois($|\W)|(^|\W)m[eê]s($|\W)|(^|\W)mese($|\W)|месяц|miesi[aą]c|(^|\W)maand($|\W)|(?<!\p{L})ay[iı]?(?!\p{L})/u],
+  ["cc-exp-year", /exp.*(year|\byy|yyyy)|(^|\W)year|jahr|ann[eé]e|(^|\W)(a[nñ]o|anno|rok|jaar)($|\W)|(^|[\s_])год($|[\s_])|(?<!\p{L})y[iı]l[iı]?(?!\p{L})/u],
+  ["cc-exp", /expir|exp.?(date|iration)|valid.?thru|\bmm.?(yy|yyyy)\b|ablauf|g[uü]ltig.?bis|vencimiento|caducidad|scadenza|validade|vencimento|срок.?действ|годен|wa[zż]no[sś][cć]|vervaldatum|geldig.?tot|son.?kullanma|(?<!\p{L})skt(?!\p{L})/u],
+  ["cc-type", /card.?type|brand|kartentyp|type.?de.?carte|tipo.?d[ie].?(tarjeta|carta|cart[aã]o)|тип.?карт|typ.?karty|kaarttype|kart.?(tipi|t[uü]r[uü])/],
+  ["name", /nombre.?(y.?apellidos?|completo)|nome.?(e.?cognome|completo)|nom.?complet|vollst[aä]ndiger.?name|imi[eę].?i.?nazwisko|имя.?и.?фамилия|(^|[\s_])фио($|[\s_])|volledige.?naam|ad.?(ve.?)?soyad/],
+  ["given-name", /first.?name|fname|given|vorname|pr[eé]nom|(^|[\W_])(nombre|nome)($|[\W_])|имя|imi[eę]|voornaam|(?<!\p{L})(ad[iı]n[iı]z|isim)(?!\p{L})/u],
   ["additional-name", /middle.?name|mname|segundo.?nombre|отчество|tussenvoegsel/],
   // A lone French "Nom" sits beside "Prénom" on most forms, so it is the family name.
-  ["family-name", /last.?name|lname|surname|family|nachname|(^|\W)nom($|\W)|apellido|cognome|sobrenome|фамилия|nazwisko|achternaam/],
+  ["family-name", /last.?name|lname|surname|family|nachname|(^|\W)nom($|\W)|apellido|cognome|sobrenome|фамилия|nazwisko|achternaam|soyad|soyisim/],
   ["name", /full.?name|(^|\W)name($|\W)|your.?name|(^|\W)naam($|\W)/],
-  ["email", /e-?mail|courriel|correo|почта/],
+  ["email", /e-?mail|courriel|correo|почта|e-?posta/],
   ["tel", /phone|mobile|tel\b|tel[eé]f|t[eé]l[eé]phone|телефон|handy|celular|cellulare|portable|mobiel/],
-  ["organization", /company|organi[sz]ation|firma|unternehmen|soci[eé]t[eé]|entreprise|empresa|azienda|организац|компани|bedrijf/],
+  ["organization", /company|organi[sz]ation|firma|unternehmen|soci[eé]t[eé]|entreprise|empresa|azienda|организац|компани|bedrijf|[sş]irket/],
   // Before the whole address: "Address 2" is an address too. Never "Address (max 25 characters)".
   ["address-line2", /(?:address|adres+e?|direcci[oó]n|indirizzo|endere[cç]o|адрес|street|stra(?:ss|ß)e|straat)\D{0,8}2(?!\d)/],
   ["address-line1", /address.?(1|line.?1)|street|stra(ss|ß)e|(^|\W)rue($|\W)|calle|(^|\W)rua($|\W)|улица|ulica|straat/],
   ["street-address", /street|address|adres|direcci[oó]n|indirizzo|endere[cç]o|адрес/],
-  ["address-level2", /city|town|stadt|(^|\W)ort($|\W)|wohnort|ville|ciudad|citt[aà]|cidade|localidad|город|miasto|miejscowo|plaats/],
-  ["address-level1", /state|province|region|county|bundesland|provin[cz]|r[eé]gion|(^|\W)estado($|\W)|regione|regi[aã]o|област|wojew[oó]dztwo/],
+  ["address-level2", /city|town|stadt|(^|\W)ort($|\W)|wohnort|ville|ciudad|citt[aà]|cidade|localidad|город|miasto|miejscowo|plaats|[sş]ehir/],
+  ["address-level1", /state|province|region|county|bundesland|provin[cz]|r[eé]gion|(^|\W)estado($|\W)|regione|regi[aã]o|област|wojew[oó]dztwo|b[oö]lge|eyalet/],
   // Not the Italian "CAP": captcha boxes are named "cap" too (e-Devlet).
-  ["postal-code", /zip|postal|postcode|postleitzahl|(^|\W)(plz|cep)($|\W)|почтов.*индекс|(^|[\s_])индекс($|[\s_])|kod.?pocztowy/],
-  ["country", /country|(^|\W)land($|\W)|(^|\W)pays($|\W)|pa[ií]s|paese|nazione|страна|(^|\W)kraj($|\W)/],
+  ["postal-code", /zip|postal|postcode|postleitzahl|(^|\W)(plz|cep)($|\W)|почтов.*индекс|(^|[\s_])индекс($|[\s_])|kod.?pocztowy|posta.?kodu/],
+  ["country", /country|(^|\W)land($|\W)|(^|\W)pays($|\W)|pa[ií]s|paese|nazione|страна|(^|\W)kraj($|\W)|[uü]lke/],
 ];
 
 /**

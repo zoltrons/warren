@@ -24,10 +24,11 @@ const LABELS: Record<string, string[]> = {
   ru: ["Имя", "Фамилия", "Электронная почта", "Телефон", "Организация", "Улица", "Город", "Область", "Почтовый индекс", "Страна", "Номер карты", "CVC", "Владелец карты", "Месяц", "Год", "Срок действия"],
   pl: ["Imię", "Nazwisko", "E-mail", "Telefon", "Firma", "Ulica", "Miasto", "Województwo", "Kod pocztowy", "Kraj", "Numer karty", "CVV", "Właściciel karty", "Miesiąc", "Rok", "Data ważności"],
   nl: ["Voornaam", "Achternaam", "E-mailadres", "Telefoonnummer", "Bedrijf", "Straat", "Plaats", "Provincie", "Postcode", "Land", "Kaartnummer", "Beveiligingscode", "Naam op de kaart", "Maand", "Jaar", "Vervaldatum"],
+  tr: ["Adınız", "Soyadınız", "E-posta", "Telefon", "Şirket", "Adres", "Şehir", "Bölge", "Posta kodu", "Ülke", "Kart Numarası", "CVC2", "Kart Üzerindeki Ad Soyad", "Ay", "Yıl", "Son Kullanma Tarihi"],
 };
 
-// Italian forms label the street line "Indirizzo" (address); "Via" is too common a word to match on its own.
-const STREET_FALLBACK: Record<string, string> = { it: "street-address" };
+// Italian and Turkish forms label the street line "Indirizzo" / "Adres" (address); "Via" / "Cadde" are too vague on their own.
+const STREET_FALLBACK: Record<string, string> = { it: "street-address", tr: "street-address" };
 
 for (const [lang, labels] of Object.entries(LABELS)) {
   test(`a ${lang} identity and card form fills each field from its own value`, () => {
@@ -54,4 +55,10 @@ test("a username label that holds a name word stays the login's username", () =>
     const ops = planFill(p, { kind: "login" }).ops;
     assert.deepEqual(ops.map((o) => [o.fieldId, o.source]), [[1, "username"], [2, "password"]], label);
   }
+});
+
+test("Turkish words containing ay/yıl/isim as substrings do not false-match card or name rules", () => {
+  const p = page(labelled(["Çay", "Ayında", "Yılında", "İsimler"]));
+  const ops = planFill(p, { kind: "form", keys: [...IDENTITY, ...CARD] }).ops;
+  assert.deepEqual(ops, []);
 });

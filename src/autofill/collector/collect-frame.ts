@@ -142,16 +142,29 @@ const isOffscreen = (box: DOMRect) =>
 
 const unavailable = (el: HTMLElement) => el.matches(":disabled, [aria-disabled=true]") || !!el.closest("[inert]");
 
+/** The element whose screen box represents `el`: `el` itself, or a Select2 `<select>`'s sibling `.select2-container`. */
+function visibilityTarget(el: Field): HTMLElement | undefined {
+  if (unavailable(el) || (el instanceof HTMLInputElement && el.type === "hidden")) return undefined;
+  if (el instanceof HTMLSelectElement && el.classList.contains("select2-hidden-accessible")) {
+    const next = el.nextElementSibling;
+    return next instanceof HTMLElement && next.classList.contains("select2-container") && next.getAttribute("aria-hidden") !== "true"
+      ? next
+      : undefined;
+  }
+  return el.getAttribute("aria-hidden") === "true" ? undefined : el;
+}
+
 /** False for fields nobody can see: zero-size decoys are a favourite of login pages. */
 export function isElementVisible(el: Field, styles?: Map<Element, CSSStyleDeclaration>, rects?: Map<Element, DOMRect>): boolean {
-  if (unavailable(el) || (el instanceof HTMLInputElement && el.type === "hidden") || el.getAttribute("aria-hidden") === "true") return false;
+  const target = visibilityTarget(el);
+  if (!target) return false;
   // Fast native C++ visibility filter first: skips display:none / visibility:hidden / opacity:0 with 0 style walks.
-  if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
-  const box = el.getBoundingClientRect();
+  if (!target.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+  const box = target.getBoundingClientRect();
   const toggle = el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio");
   if (!hasVisibleSize(box.width, box.height, toggle) || isOffscreen(box)) return false;
-  if (filteredOut(styleOf(el, styles))) return false;
-  const r = visibleRect(el, box, styles, rects);
+  if (filteredOut(styleOf(target, styles))) return false;
+  const r = visibleRect(target, box, styles, rects);
   return hasVisibleSize(r.width, r.height, toggle);
 }
 

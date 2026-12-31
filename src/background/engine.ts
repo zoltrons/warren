@@ -326,6 +326,10 @@ export async function fillInFrames(tabId: number, target: Target, req: FillReque
           if (op.source === "totp" && p.ops.length > 1) {
             return value.length === p.ops.length ? [{ fieldId: op.fieldId, value: value.charAt(index) }] : [];
           }
+          if (op.slice) {
+            const chunk = value.replace(/\D/g, "").slice(op.slice[0], op.slice[1]);
+            return chunk ? [{ fieldId: op.fieldId, value: chunk }] : [];
+          }
           return value ? [{ fieldId: op.fieldId, value, format: op.format }] : [];
         }),
         ...(splitTotp.length === p.ops.length ? { pasteCode: splitTotp } : {}),

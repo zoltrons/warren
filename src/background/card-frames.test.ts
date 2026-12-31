@@ -171,3 +171,34 @@ test("page-load login autofill blocks a cross-site form action (including .co.uk
     globalThis.fetch = realFetch;
   }
 });
+
+test("split 4-box card number receives 4-digit chunks with non-digits stripped", async () => {
+  executed.length = 0;
+  customCollect = () => [{
+    frameId: 0, documentId: "top",
+    result: {
+      value: {
+        origin: "https://shop.test",
+        forms: [{ formId: 1 }],
+        fields: [1, 2, 3, 4].map((i) => ({
+          fieldId: i, formId: 1, type: "tel", htmlName: `rtaPan0${i}`, label: "Kart Numarası", maxLength: 4, dataAttributes: {}, blockPath: [1],
+        })),
+        buttons: [],
+      },
+    },
+  }];
+  try {
+    const res = await fillInFrames(1, { frameIds: [0] }, {
+      mode: "form", origin: "https://shop.test", values: { "cc-number": "4111 2222-3333 4444" }, epoch: lockEpoch(),
+    });
+    assert.equal(res[0]?.result.filled, true);
+    assert.deepEqual(executed[0]?.ops, [
+      { fieldId: 1, value: "4111" },
+      { fieldId: 2, value: "2222" },
+      { fieldId: 3, value: "3333" },
+      { fieldId: 4, value: "4444" },
+    ]);
+  } finally {
+    customCollect = undefined;
+  }
+});
