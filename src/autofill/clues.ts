@@ -66,6 +66,11 @@ export const RE = {
   federated: /google|apple|facebook|microsoft|github|linkedin|twitter|\bsso\b|passkey/,
   changeEmail: /change.?e-?mail|new.?e-?mail|update.?e-?mail/,
   sshKey: /ssh.?key|public.?key/,
+  giftCard: /gift.?card|hediye.?kart/,
+  combinedExp: /\b(?:mm|aa)\s*[/-]\s*(?:yy|yyyy)\b/,
+  addressLabel: /adres.?(?:ba[sş]l[iı][gğ]|ad[iı]|etiket)|address.?(?:title|alias|nick|label|name)/,
+  birthday: /birth|bday|(^|\W)dob($|\W)|nacimiento|naissance|geburt|do[gğ]um/,
+  dayField: /(^|\W)(?:day|dob|birth|g[uü]n|tag|jour|d[ií]a)($|\W)/,
   // Fields only a bank account, a driver's license, a passport or an SSH key fills: the inline menu offers those there.
   menuDocument: /iban|swift|routing.?(num|no)|sort.?code|account.?(num|no)|hesap.?no|kontonummer|passport|pasaport|reisepass|passeport|pasaporte|licen[cs]e.?(num|no)|driver.?s?.?licen|ehliyet|s[uü]r[uü]c[uü].?belge|t\.?c\.?.?kimlik|f[uü]hrerschein|permis.?de.?conduire|ssh.?key|public.?key|genel.?anahtar/,
   menuCard: /card.?num|cc.?num|cvc|cvv|csc|card.?holder|expir|kartennummer|karteninhaber|num[eé]ro.?de.?(la.?)?carte|n[uú]mero.?d[eo].?(la.?)?(tarjeta|cart[aã]o)|numero.?(della.?)?carta|номер.?карт|numer.?karty|kaartnummer|kart.?(numaras[iı]|no\b|sahibi|hamili|[uü]zerindeki)|son.?kullanma/,
@@ -76,32 +81,33 @@ export const RE = {
 // and Turkish. Order matters: the first rule an item has a value for wins, so full-name phrases come before given names
 // and a card holder before both.
 export const FORM_RULES: readonly (readonly [string, RegExp])[] = [
-  ["cc-number", /card.?(num|number)|cc.?(num|number)|cardnumber|kartennummer|num[eé]ro.?de.?(la.?)?carte|n[uú]mero.?d[eo].?(la.?)?(tarjeta|cart[aã]o)|numero.?(della.?)?carta|номер.?карт|numer.?karty|kaartnummer|kart.?(numaras[iı]|no\b)/],
+  ["cc-number", /card.?(num|number)|cc.?(num|number)|cardnumber|kartennummer|num[eé]ro.?de.?(la.?)?carte|n[uú]mero.?d[eo].?(la.?)?(tarjeta|cart[aã]o)|numero.?(della.?)?carta|номер.?(?:кредитной.?)?карт|numer.?karty|kaartnummer|kart.?(numaras[iı]|no\b)/],
   ["cc-csc", /cvc|cvv|csc|security.?code|g[uü]venlik.?kodu|pr[uü]fziffer|kartenpr[uü]fnummer|cryptogramme|c[oó]digo.?de.?seguridad|c[oó]digo.?de.?seguran[cç]a|codice.?di.?sicurezza|beveiligingscode/],
-  ["cc-name", /card.?holder|name.?(on|of).?card|cc.?name|karteninhaber|titulaire.?de.?la.?carte|nom.?sur.?la.?carte|titular.?(de.?la.?tarjeta|do.?cart)|nombre.?en.?la.?tarjeta|titolare.?della.?carta|nome.?(no|do).?cart[aã]o|владел.*карт|имя.?на.?карт|w[lł]a[sś]ciciel.?karty|kaarthouder|naam.?op.?de.?kaart|kart.?(sahibi|hamili|[uü]zerindeki)/],
+  ["cc-name", /card.?holder|name.?(on|of).?card|cc.?name|karteninhaber|(?:titulaire|d[eé]tenteur).?de.?la.?carte|nom.?sur.?la.?carte|titular.?(de.?la.?tarjeta|do.?cart)|nombre.?(?:en.?la|de).?tarjeta|titolare.?(?:della.?)?carta|nome.?(no|do).?cart[aã]o|владел.*карт|имя.?на.?карт|w[lł]a[sś]ciciel.?karty|kaarthouder|naam.?op.?de.?kaart|kart.?(sahibi|hamili|[uü]zerindeki)/],
   ["cc-exp", /\b(?:mm|aa)\s*[/-]\s*(?:yy|yyyy)\b/],
   ["cc-exp-month", /exp.*(month|\bmm\b)|(^|\W)month|monat|(^|\W)mois($|\W)|(^|\W)m[eê]s($|\W)|(^|\W)mese($|\W)|месяц|miesi[aą]c|(^|\W)maand($|\W)|(?<!\p{L})ay[iı]?(?!\p{L})/u],
   ["cc-exp-year", /exp.*(year|\byy|yyyy)|(^|\W)year|jahr|ann[eé]e|(^|\W)(a[nñ]o|anno|rok|jaar)($|\W)|(^|[\s_])год($|[\s_])|(?<!\p{L})y[iı]l[iı]?(?!\p{L})/u],
   ["cc-exp", /expir|exp.?(date|iration)|valid.?thru|ablauf|g[uü]ltig.?bis|vencimiento|caducidad|scadenza|validade|vencimento|срок.?действ|годен|wa[zż]no[sś][cć]|vervaldatum|geldig.?tot|son.?kullanma|(?<!\p{L})skt(?!\p{L})/u],
   ["cc-type", /card.?type|brand|kartentyp|type.?de.?carte|tipo.?d[ie].?(tarjeta|carta|cart[aã]o)|тип.?карт|typ.?karty|kaarttype|kart.?(tipi|t[uü]r[uü])/],
-  ["name", /nombre.?(y.?apellidos?|completo)|nome.?(e.?cognome|completo)|nom.?complet|vollst[aä]ndiger.?name|imi[eę].?i.?nazwisko|имя.?и.?фамилия|(^|[\s_])фио($|[\s_])|volledige.?naam|(?<!\p{L})ad[iı]?(?:n[iı]z)?.?(?:ve.?)?soyad/u],
+  ["organization", /company|organi[sz]ation|firm(?:a|en)|ragione.?sociale|unternehmen|soci[eé]t[eé]|entreprise|empresa|azienda|организац|компани|bedrijf|[sş]irket/],
+  ["name", /first.?(?:and|&).?last.?name|nombre.?(y.?apellidos?|completo)|nome.?(e.?cognome|completo)|nom.?complet|vollst[aä]ndiger.?name|imi[eę].?i.?nazwisko|имя.?и.?фамилия|(^|[\s_])фио($|[\s_])|volledige.?naam|(?<!\p{L})ad[iı]?(?:n[iı]z)?.?(?:ve.?)?soyad/u],
   ["given-name", /first.?name|fname|given|vorname|pr[eé]nom|(^|[\W_])(nombre|nome)($|[\W_])|имя|imi[eę]|voornaam|(?<!\p{L})(?:ad[iı]n[iı]z|isim|isminiz)(?!\p{L})|(?<![-_\p{L}])ad(?![-_\p{L}])/u],
   ["additional-name", /middle.?name|mname|segundo.?nombre|отчество|tussenvoegsel/],
   // A lone French "Nom" sits beside "Prénom" on most forms, so it is the family name.
   ["family-name", /last.?name|lname|surname|family|nachname|(^|\W)nom($|\W)|apellido|cognome|sobrenome|фамилия|nazwisko|achternaam|soyad|soyisim/],
   ["name", /full.?name|(^|\W)name($|\W)|your.?name|(^|\W)naam($|\W)/],
-  ["email", /e-?mail|courriel|correo|почта|e-?posta/],
+  ["email", /e-?mail|courriel|correo|почт[аыуе]|e-?posta/],
   ["tel", /phone|mobile|tel\b|tel[eé]f|t[eé]l[eé]phone|телефон|handy|celular|cellulare|portable|mobiel/],
-  ["organization", /company|organi[sz]ation|firma|unternehmen|soci[eé]t[eé]|entreprise|empresa|azienda|организац|компани|bedrijf|[sş]irket/],
-  // Before the whole address: "Address 2" is an address too. Never "Address (max 25 characters)".
-  ["address-line2", /(?:address|adres+e?|direcci[oó]n|indirizzo|endere[cç]o|адрес|street|stra(?:ss|ß)e|straat)\D{0,8}2(?!\d)/],
-  ["address-line1", /address.?(1|line.?1)|street|stra(ss|ß)e|(^|\W)rue($|\W)|calle|(^|\W)rua($|\W)|улица|ulica|straat/],
-  ["street-address", /street|address|adres|direcci[oó]n|indirizzo|endere[cç]o|адрес/],
-  ["address-level2", /city|town|stadt|(^|\W)ort($|\W)|wohnort|ville|ciudad|citt[aà]|cidade|localidad|город|miasto|miejscowo|plaats|[sş]ehir|(?<!\p{L})(?:il[cç]e(?:si|niz)?|semt)(?!\p{L})/u],
-  ["address-level1", /state|province|region|county|bundesland|provin[cz]|r[eé]gion|(^|\W)estado($|\W)|regione|regi[aã]o|област|wojew[oó]dztwo|b[oö]lge|eyalet|(?<![-_\p{L}])il(?:i|iniz)?(?![-_\p{L}])/u],
+  // Specific address parts before generic `street-address` so structured names like `shippingAddress.city` or `adres.postaKodu` map to their own part.
+  ["country", /country|(?<![-_\p{L}])land(?![-_\p{L}])|(^|\W)pays($|\W)|pa[ií]s|paese|nazione|страна|(^|\W)kraj($|\W)|[uü]lke/u],
   // Not the Italian "CAP": captcha boxes are named "cap" too (e-Devlet).
   ["postal-code", /zip|postal|postcode|postleitzahl|(^|\W)(plz|cep)($|\W)|почтов.*индекс|(^|[\s_])индекс($|[\s_])|kod.?pocztowy|posta.?kodu/],
-  ["country", /country|(^|\W)land($|\W)|(^|\W)pays($|\W)|pa[ií]s|paese|nazione|страна|(^|\W)kraj($|\W)|[uü]lke/],
+  ["address-level2", /city|town|stadt|(^|\W)ort($|\W)|wohnort|ville|ciudad|poblaci[oó]n|citt[aà]|cidade|localidad|город|населенный.?пункт|miasto|miejscowo|plaats|[sş]ehir|(?<!\p{L})(?:il[cç]e(?:si|niz)?|semt)(?!\p{L})/u],
+  ["address-level1", /state|province|region|county|bundesland|provin[cz]|r[eé]gion|(^|\W)estado($|\W)|regione|regi[aã]o|област|wojew[oó]dztwo|b[oö]lge|eyalet|(?<![-_\p{L}])il(?:i|iniz)?(?![-_\p{L}])/u],
+  // Before the whole address: "Address 2" is an address too. Never "Address (max 25 characters)".
+  ["address-line2", /(?:address|adres+e?|direcci[oó]n|indirizzo|endere[cç]o|адрес|street|stra(?:ss|ß)e|straat)\D{0,8}2(?!\d)|complemento/],
+  ["address-line1", /address.?(1|line.?1)|street|stra(ss|ß)e|(^|\W)rue($|\W)|calle|(^|\W)rua($|\W)|улица|ulica|straat/],
+  ["street-address", /street|address|adres|direcci[oó]n|indirizzo|endere[cç]o|адрес/],
 ];
 
 /**
@@ -195,3 +201,8 @@ export function isRealPassword(f: FieldDetails): boolean {
 
 export const isTextPassword = (f: FieldDetails): boolean =>
   (f.type === "text" || f.type === "") && RE.textPass.test(fieldHint(f)) && !RE.passHint.test(fieldHint(f));
+
+export const isBlockedFormKey = (key: string, h: string): boolean =>
+  (key.startsWith("cc-") && (RE.giftCard.test(h) || RE.birthday.test(h))) ||
+  ((key === "street-address" || key.startsWith("address-line")) && RE.addressLabel.test(h)) ||
+  (key === "given-name" && RE.birthday.test(h));

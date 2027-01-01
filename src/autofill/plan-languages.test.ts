@@ -198,3 +198,72 @@ test("TR and global multi-type labeled corpus maintains 100% precision and recal
   }
   assert.deepEqual({ fp, fn }, { fp: 0, fn: 0 }, `corpus TP=${tp} FP=${fp} FN=${fn}`);
 });
+
+test("Adres Başlığı, gift card numbers, and birthday month/year selects are never misfilled", () => {
+  const f = (fieldId: number, type: string, htmlName: string, extra: Partial<FieldDetails> = {}): FieldDetails => ({
+    fieldId, formId: 1, type, htmlName, dataAttributes: {}, blockPath: [1], ...extra,
+  });
+  const p = page([
+    f(1, "text", "al", { label: "Adres Başlığı:" }),
+    f(2, "text", "a1", { label: "Adres:" }),
+    f(3, "text", "giftCardNumber", { label: "Enter gift card number" }),
+    f(4, "text", "hediyeKart", { label: "Hediye Kartı Numarası" }),
+    f(5, "select", "day", { label: "DOB:" }),
+    f(6, "select", "month", { placeholder: "MM" }),
+    f(7, "select", "year", { placeholder: "YY" }),
+    f(8, "select", "month_select", { label: "Fecha de Nacimiento *" }),
+    f(9, "text", "cc", { label: "Credit card number:" }),
+    f(10, "select", "expiration_month", { label: "Credit card expiration:" }),
+    f(11, "select", "expiration_year"),
+  ]);
+  const got = Object.fromEntries(planFill(p, { kind: "form", keys: [...IDENTITY, "street-address", ...CARD] }).ops.map((o) => [o.fieldId, o.source]));
+  assert.deepEqual(got, { 2: "street-address", 9: "cc-number", 10: "cc-exp-month", 11: "cc-exp-year" });
+
+  // Gift card boxes never open the card inline menu or designate a form as Payment.
+  const giftOnly = page([f(1, "text", "giftCardNumber", { label: "Enter gift card number" })]);
+  assert.equal(analyzePage(giftOnly).fields[0]?.menu, undefined);
+  assert.equal(analyzePage(giftOnly).forms[0]?.designation, "None");
+
+  // US Month/Day/Year birthday selects are skipped, and two MM/YY expiry boxes stay cc-exp.
+  const usDobAndDualExp = page([
+    f(1, "select", "month", { placeholder: "MM" }),
+    f(2, "select", "day", { placeholder: "DD" }),
+    f(3, "select", "year", { placeholder: "YYYY" }),
+    f(4, "text", "exp1", { placeholder: "MM/YY" }),
+    f(5, "text", "exp2", { placeholder: "AA/YY" }),
+  ]);
+  const dualGot = Object.fromEntries(planFill(usDobAndDualExp, { kind: "form", keys: CARD }).ops.map((o) => [o.fieldId, o.source]));
+  assert.deepEqual(dualGot, { 4: "cc-exp", 5: "cc-exp" });
+});
+
+test("adjacent split expiry boxes, Company Name / Firmenname, First and Last Name, and i18n card labels", () => {
+  const f = (fieldId: number, type: string, htmlName: string, extra: Partial<FieldDetails> = {}): FieldDetails => ({
+    fieldId, formId: 1, type, htmlName, dataAttributes: {}, blockPath: [1], ...extra,
+  });
+  const p = page([
+    f(1, "text", "cm1", { label: "Company Name:" }),
+    f(2, "text", "cm2", { label: "Firmenname:" }),
+    f(3, "text", "cm3", { label: "Ragione Sociale:" }),
+    f(4, "text", "fn", { label: "First and Last Name:" }),
+    f(5, "text", "c1", { label: "Nombre de Tarjeta:" }),
+    f(6, "text", "c2", { label: "Номер кредитной карты:" }),
+    f(7, "text", "c3", { label: "Date d'expiration:" }),
+    f(8, "text", "c4", { label: "Date d'expiration:" }),
+  ]);
+  const got = Object.fromEntries(planFill(p, { kind: "form", keys: [...IDENTITY, ...CARD] }).ops.map((o) => [o.fieldId, o.source]));
+  assert.deepEqual(got, {
+    1: "organization", 2: "organization", 3: "organization", 4: "name",
+    5: "cc-name", 6: "cc-number", 7: "cc-exp-month", 8: "cc-exp-year",
+  });
+
+  // Structured prefixes containing "address"/"adres" still map city, state, zip, and country to their own parts.
+  const structured = page([
+    f(1, "text", "shipmentAddress.city", { label: "City:" }),
+    f(2, "select", "shipmentAddress.state", { label: "State:" }),
+    f(3, "text", "teslimatAdresi.postaKodu", { label: "Posta Kodu:" }),
+    f(4, "select", "countryId", { label: "Country or region" }),
+    f(5, "text", "cc", { label: "Land-mark:" }),
+  ]);
+  const sGot = Object.fromEntries(planFill(structured, { kind: "form", keys: [...IDENTITY, "street-address"] }).ops.map((o) => [o.fieldId, o.source]));
+  assert.deepEqual(sGot, { 1: "address-level2", 2: "address-level1", 3: "postal-code", 4: "country" });
+});

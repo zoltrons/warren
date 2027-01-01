@@ -11,6 +11,10 @@ All notable changes to Warren. Versions match the `v*` release tags.
 
 ### Fixed
 
+- Form autofill now skips address title/nickname fields (`Adres Başlığı` / `Address Title`), gift card number boxes
+  (`gift card` / `Hediye Kartı`), and birthday month/year selects, splits adjacent expiry boxes into month and year,
+  and prioritizes `organization`, `country`, `postal-code`, `city`, and `state` ahead of generic `street-address` /
+  `name` rules for structured field names (`shippingAddress.city`, `teslimatAdresi.postaKodu`).
 - Login autofill now pairs formless split shadow-DOM and single-field wrapper logins, supports HTML5 `type="url"`
   usernames in fill, inline menu, and save capture, and fills `type="text"` password fields on explicit user fill.
 - Turkish and international form autofill now fills `AA/YY` card expiry and `Güvenlik Kodu` security code inputs

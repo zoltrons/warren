@@ -1,7 +1,7 @@
 // Pure fill planning: login/form mapping, custom fields, card formats, and autosubmit ranking.
 import type { ButtonDetails, CollectedPageDetails, FieldDetails, FieldKind } from "../shared/messages.ts";
 import type { ExecuteFill, ValueFormat } from "./types.ts";
-import { AC_TOKENS, DOC_RULES, effectiveAutocompleteToken, fieldHint, FORM_RULES, hasAutocomplete, isFillable, isPassword, isRealPassword, normalizeText, RE, sharesBlock } from "./clues.ts";
+import { AC_TOKENS, DOC_RULES, effectiveAutocompleteToken, fieldHint, FORM_RULES, hasAutocomplete, isBlockedFormKey, isFillable, isPassword, isRealPassword, normalizeText, RE, sharesBlock } from "./clues.ts";
 import { isStandaloneOtp } from "./otp.ts";
 import { analyzePage, resolvePage, sameScope as sameLoginScope, type ScoredField } from "./classify.ts";
 import { compileSafeRegex, type RegexBudget, type SafeRegex } from "./safe-regex.ts";
@@ -11,30 +11,10 @@ export type FillIntent =
   | { kind: "login"; onlyEmpty?: boolean; passwordOnly?: boolean; generated?: boolean; hasTotp?: boolean; autosubmit?: boolean; customFields?: readonly string[] }
   | { kind: "form"; keys: readonly string[]; customFields?: readonly string[] };
 
-export interface FillOp {
-  fieldId: number;
-  source: string;
-  format?: ValueFormat;
-  slice?: readonly [number, number];
-}
-
-export interface FillPlan {
-  ops: FillOp[];
-  submit?: ExecuteFill["submit"];
-}
-
-export interface ChangePasswordPlan {
-  formId?: number;
-  blockPath: readonly number[];
-  newOps: FillOp[];
-  currentOps: FillOp[];
-  hasCurrent: boolean;
-}
-
-export type ChangePasswordMatch =
-  | { kind: "none" }
-  | { kind: "ambiguous" }
-  | { kind: "match"; plan: ChangePasswordPlan };
+export interface FillOp { fieldId: number; source: string; format?: ValueFormat; slice?: readonly [number, number] }
+export interface FillPlan { ops: FillOp[]; submit?: ExecuteFill["submit"] }
+export interface ChangePasswordPlan { formId?: number; blockPath: readonly number[]; newOps: FillOp[]; currentOps: FillOp[]; hasCurrent: boolean }
+export type ChangePasswordMatch = { kind: "none" } | { kind: "ambiguous" } | { kind: "match"; plan: ChangePasswordPlan };
 
 const RE_SUBMIT = /log.?in|log.?on|sign.?in|giri[sş]|continue|devam|submit|next/;
 const RE_NEVER = /sign.?up|regist|create|forgot|reset|cancel|back|delete|remove|deactivat|close|unsubscrib|sil|kald[iı]r|google|apple|facebook|microsoft|github|sso|passkey|show|hide|kay[iı]t|unut|iptal|göster/;
@@ -53,10 +33,7 @@ function bestSubmitButton(buttons: readonly ButtonDetails[], password: FieldDeta
     const text = normalizeText(b.text ?? "");
     if (RE_NEVER.test(text)) continue;
     const score = (b.isSubmit ? 2 : 0) + (RE_SUBMIT.test(text) ? 3 : 0);
-    if (score > top) {
-      top = score;
-      best = b;
-    }
+    if (score > top) [top, best] = [score, b];
   }
   return best;
 }
@@ -209,7 +186,10 @@ function planLogin(
 
 function hintedKey(hint: string, keys: Set<string>): string | undefined {
   // A second line the item does not have stays empty: the rules after it would type the whole address again.
-  const key = (FORM_RULES.find(([t, re]) => (keys.has(t) || t === "address-line2") && re.test(hint)) ?? DOC_RULES.find(([t, re]) => keys.has(t) && re.test(hint)))?.[0];
+  const key = (
+    FORM_RULES.find(([t, re]) => (keys.has(t) || t === "address-line2") && re.test(hint) && !isBlockedFormKey(t, hint)) ??
+    DOC_RULES.find(([t, re]) => keys.has(t) && re.test(hint))
+  )?.[0];
   return key && keys.has(key) ? key : undefined;
 }
 
@@ -231,17 +211,14 @@ function cardSegmentAt(ops: readonly FillOp[], i: number, byId: ReadonlyMap<numb
 }
 
 function sliceCardRun(ops: FillOp[], start: number, end: number, byId: ReadonlyMap<number, FieldDetails>): void {
-  const count = end - start;
   const total = ops.slice(start, end).reduce((n, o) => n + (byId.get(o.fieldId)?.maxLength ?? 0), 0);
-  if (count < 3 || count > 4 || total < 15 || total > 19) return;
-  let offset = 0;
-  for (let j = start; j < end; j++) {
+  if (end - start < 3 || end - start > 4 || total < 15 || total > 19) return;
+  for (let j = start, offset = 0; j < end; j++) {
     const op = ops[j];
     const len = op ? (byId.get(op.fieldId)?.maxLength ?? 0) : 0;
     if (!op) continue;
-    op.slice = [offset, offset + len];
+    [op.slice, offset] = [[offset, offset + len], offset + len];
     delete op.format;
-    offset += len;
   }
 }
 
@@ -257,33 +234,78 @@ function applySplitCardNumber(ops: FillOp[], byId: ReadonlyMap<number, FieldDeta
   }
 }
 
+const isCombinedExp = (f: FieldDetails): boolean =>
+  effectiveAutocompleteToken(f) === "cc-exp" || RE.combinedExp.test(fieldHint(f));
+
+const splitExpField = (op: FillOp | undefined, byId: ReadonlyMap<number, FieldDetails>): FieldDetails | undefined => {
+  const f = op?.source === "cc-exp" ? byId.get(op.fieldId) : undefined;
+  return f && !isCombinedExp(f) ? f : undefined;
+};
+
+const isSplitExpiryPair = (a: FillOp | undefined, b: FillOp | undefined, byId: ReadonlyMap<number, FieldDetails>, order: ReadonlyMap<number, number>): [FieldDetails, FieldDetails] | undefined => {
+  const [fa, fb] = [splitExpField(a, byId), splitExpField(b, byId)];
+  if (!fa || !fb || !sameLoginScope(fa, fb)) return undefined;
+  return (order.get(fb.fieldId) ?? -1) === (order.get(fa.fieldId) ?? -2) + 1 ? [fa, fb] : undefined;
+};
+
+/** Two adjacent expiry boxes in one scope without explicit `autocomplete="cc-exp"` or `MM/YY` are month then year. */
+function applySplitCardExpiry(ops: FillOp[], byId: ReadonlyMap<number, FieldDetails>, order: ReadonlyMap<number, number>, keys: Set<string>): void {
+  if (!keys.has("cc-exp-month") || !keys.has("cc-exp-year")) return;
+  for (let i = 0; i + 1 < ops.length; i++) {
+    const [a, b] = [ops[i], ops[i + 1]];
+    const pair = isSplitExpiryPair(a, b, byId, order);
+    if (!pair || !a || !b) continue;
+    [a.source, b.source] = ["cc-exp-month", "cc-exp-year"];
+    delete a.format;
+    const yf = cardFormatFor("cc-exp-year", pair[1]);
+    if (yf) b.format = yf; else delete b.format;
+    i++;
+  }
+}
+
+const isBareDatePart = (key: string, f: FieldDetails): boolean =>
+  (key === "cc-exp-month" || key === "cc-exp-year") && !effectiveAutocompleteToken(f)?.startsWith("cc-") && !/exp|card|kart|skt|son.?kullanma/.test(fieldHint(f));
+
+const startsUsBirthday = (f: FieldDetails, next: FieldDetails | undefined, key: string, keySet: Set<string>): boolean =>
+  key === "cc-exp-month" && isBareDatePart(key, f) && next !== undefined && sameLoginScope(f, next) && !formKey(next, keySet) && RE.dayField.test(fieldHint(next));
+
+function toFormOp(f: FieldDetails, rawKey: string, keySet: Set<string>): FillOp | undefined {
+  let key = rawKey;
+  if (f.type === "textarea" && key !== "doc-ssh-public") {
+    if (!key.startsWith("street-address") && !key.startsWith("address-line")) return undefined;
+    if (keySet.has("street-address")) key = "street-address";
+  }
+  // A one-line box drops line breaks: "12 Main St" and "Apt 4" would run together.
+  const format = key === "street-address" && f.type !== "textarea" ? "oneLine" : cardFormatFor(key, f);
+  return format ? { fieldId: f.fieldId, source: key, format } : { fieldId: f.fieldId, source: key };
+}
+
 function planForm(page: CollectedPageDetails, keys: readonly string[]): FillPlan {
   const keySet = new Set(keys);
   const ops: FillOp[] = [];
-  for (const f of page.fields) {
-    if (!isFillable(f)) continue;
-    let key = formKey(f, keySet);
-    if (!key) continue;
-    if (f.type === "textarea" && key !== "doc-ssh-public") {
-      if (!key.startsWith("street-address") && !key.startsWith("address-line")) continue;
-      if (keySet.has("street-address")) key = "street-address";
+  const fillable = page.fields.filter(isFillable);
+  let birthdayRun: FieldDetails | undefined;
+  for (let i = 0; i < fillable.length; i++) {
+    const f = fillable[i];
+    if (!f) continue;
+    const key = formKey(f, keySet);
+    if (!key) { birthdayRun = RE.dayField.test(fieldHint(f)) ? f : undefined; continue; }
+    if ((birthdayRun && sameLoginScope(f, birthdayRun) && isBareDatePart(key, f)) || startsUsBirthday(f, fillable[i + 1], key, keySet)) {
+      birthdayRun = f;
+      continue;
     }
-    // A one-line box drops line breaks: "12 Main St" and "Apt 4" would run together.
-    const format = key === "street-address" && f.type !== "textarea" ? "oneLine" : cardFormatFor(key, f);
-    ops.push(format ? { fieldId: f.fieldId, source: key, format } : { fieldId: f.fieldId, source: key });
+    birthdayRun = undefined;
+    const op = toFormOp(f, key, keySet);
+    if (op) ops.push(op);
   }
-  applySplitCardNumber(ops, new Map(page.fields.map((f) => [f.fieldId, f])));
+  const byId = new Map(fillable.map((f) => [f.fieldId, f]));
+  const order = new Map(fillable.map((f, idx) => [f.fieldId, idx]));
+  applySplitCardNumber(ops, byId);
+  applySplitCardExpiry(ops, byId, order, keySet);
   return { ops };
 }
 
-export interface InlineTarget {
-  frameId: number;
-  fieldId: number;
-  formId?: number;
-  kind: FieldKind;
-  signup: boolean;
-  autofillType?: string;
-}
+export interface InlineTarget { frameId: number; fieldId: number; formId?: number; kind: FieldKind; signup: boolean; autofillType?: string }
 
 /** The menu analyzed one form. Revalidate its anchor before planning against a fresh collection. */
 export function inlineScope(page: CollectedPageDetails, target: InlineTarget): CollectedPageDetails | undefined {

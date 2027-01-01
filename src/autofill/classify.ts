@@ -2,7 +2,7 @@
 import type { CollectedPageDetails, FieldDetails, FieldKind } from "../shared/messages.ts";
 import {
   AC_TOKENS, type AutofillType, codeText, displayText, effectiveAutocompleteToken, fieldHint,
-  FORM_RULES, hasAutocomplete, hasWeakWord, isAvoided, isFillable, isLoneCode, isPassword, isRealPassword, isTextPassword,
+  FORM_RULES, hasAutocomplete, hasWeakWord, isAvoided, isBlockedFormKey, isFillable, isLoneCode, isPassword, isRealPassword, isTextPassword,
   normalizeText, RE, sharesBlock, TEXTLIKE, W, WEAK_USER,
 } from "./clues.ts";
 import { hasSignInButton, signupTexts } from "./form-buttons.ts";
@@ -24,7 +24,7 @@ function declaredType(f: FieldDetails, h: string): AutofillType {
   if (RE.captcha.test(h)) return "None";
   if (RE.standaloneOtp.test(h)) return "OneTimeCode";
   if (f.type === "email" || f.inputMode === "email") return "Email";
-  const matched = FORM_RULES.find(([, re]) => re.test(h));
+  const matched = FORM_RULES.find(([t, re]) => re.test(h) && !isBlockedFormKey(t, h));
   return matched ? (AC_TOKENS.get(matched[0]) ?? "None") : "None";
 }
 
@@ -83,7 +83,7 @@ function isSignupIn(page: CollectedPageDetails, formId: number | undefined, bloc
 }
 
 function designateNonLogin(page: CollectedPageDetails, formId: number | undefined, members: readonly FieldDetails[]): FormDesignation {
-  if (members.some((f) => hasAutocomplete(f, "cc-number") || hasAutocomplete(f, "cc-csc") || RE.menuCard.test(fieldHint(f)))) return "Payment";
+  if (members.some((f) => hasAutocomplete(f, "cc-number") || hasAutocomplete(f, "cc-csc") || (RE.menuCard.test(fieldHint(f)) && !RE.giftCard.test(fieldHint(f))))) return "Payment";
   const form = formId !== undefined ? page.forms.find((f) => f.formId === formId) : undefined;
   const formText = form ? normalizeText(`${form.action ?? ""} ${form.text ?? ""}`) : "";
   if (members.some((f) => RE.sshKey.test(fieldHint(f)))) return "SshKey";
@@ -388,7 +388,7 @@ function textMenuKind(state: ResolvedPage, f: ScoredField, hasPass: boolean, ac:
 const looseLoginMenu = (f: ScoredField): FieldKind | undefined => (f.correctOff && f.kind !== "none" ? "login" : undefined);
 
 const isCardMenu = (state: ResolvedPage, f: ScoredField, ac: string, h: string, realPass: boolean): boolean =>
-  ac.startsWith("cc-") || (f.ty === "CcCsc" && state.forms.get(f.details.formId) === "Payment") || RE.menuCard.test(realPass ? codeText(f.details) : h);
+  !RE.giftCard.test(h) && (ac.startsWith("cc-") || (f.ty === "CcCsc" && state.forms.get(f.details.formId) === "Payment") || RE.menuCard.test(realPass ? codeText(f.details) : h));
 
 function menuKindOf(state: ResolvedPage, f: ScoredField, anyPassword: boolean, formPasswords: ReadonlySet<number>): FieldKind | undefined {
   const d = f.details;
