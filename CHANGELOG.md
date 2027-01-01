@@ -6,6 +6,12 @@ All notable changes to Warren. Versions match the `v*` release tags.
 
 ### Fixed
 
+- Login autofill now pairs formless split shadow-DOM and single-field wrapper logins, supports HTML5 `type="url"`
+  usernames in fill, inline menu, and save capture, and fills `type="text"` password fields on explicit user fill.
+- Turkish and international form autofill now fills `AA/YY` card expiry and `Güvenlik Kodu` security code inputs
+  (without triggering card menus on login captchas), Turkish address and identity fields (`Ad`, `Soyad`, `İl`, `İlçe`,
+  `Semt`), phone/customer-ID logins and SMS OTPs (`Onay Kodu`, `Tek Kullanımlık`, `SMS Kodu`), Turkish documents
+  (`Sürücü Belgesi`, `T.C. Kimlik`, `Genel Anahtar`), and `autocomplete="tel-national"` phone fields.
 - Multi-step sign-ins now remember the account chosen or submitted in an earlier step and narrow follow-up password,
   verification code, and shortcut autofill suggestions on the same site to that account.
 - Card autofill now fills Turkish checkout forms, split card number inputs, inputs wrapped in `aria-label` labels, and

@@ -57,8 +57,70 @@ test("a username label that holds a name word stays the login's username", () =>
   }
 });
 
-test("Turkish words containing ay/yıl/isim as substrings do not false-match card or name rules", () => {
-  const p = page(labelled(["Çay", "Ayında", "Yılında", "İsimler"]));
+test("Turkish words containing ay/yıl/isim as substrings and snake_case ad/il identifiers do not false-match", () => {
+  const p = page([
+    ...labelled(["Çay", "Ayında", "Yılında", "İsimler"]),
+    { fieldId: 5, formId: 1, type: "text", htmlName: "ad_title", dataAttributes: {}, blockPath: [1] },
+    { fieldId: 6, formId: 1, type: "text", htmlName: "ad-id", dataAttributes: {}, blockPath: [1] },
+    { fieldId: 7, formId: 1, type: "text", htmlName: "il_code", dataAttributes: {}, blockPath: [1] },
+  ]);
   const ops = planFill(p, { kind: "form", keys: [...IDENTITY, ...CARD] }).ops;
   assert.deepEqual(ops, []);
+});
+
+test("Turkish e-commerce address, payment (AA/YY + Güvenlik Kodu), phone login, and SMS OTP", () => {
+  const trAddress = page([
+    { fieldId: 1, formId: 1, type: "text", htmlName: "ad", label: "Ad", dataAttributes: {}, blockPath: [1] },
+    { fieldId: 2, formId: 1, type: "text", htmlName: "soyad", label: "Soyad", dataAttributes: {}, blockPath: [1] },
+    { fieldId: 3, formId: 1, type: "email", htmlName: "eposta", label: "E-posta Adresi", dataAttributes: {}, blockPath: [1] },
+    { fieldId: 4, formId: 1, type: "tel", htmlName: "cepTel", label: "Cep Telefonu", dataAttributes: {}, blockPath: [1] },
+    { fieldId: 5, formId: 1, type: "text", htmlName: "firmaAdi", label: "Firma Adı", dataAttributes: {}, blockPath: [1] },
+    { fieldId: 6, formId: 1, type: "text", htmlName: "il", label: "İl", dataAttributes: {}, blockPath: [1] },
+    { fieldId: 7, formId: 1, type: "text", htmlName: "ilce", label: "İlçe", dataAttributes: {}, blockPath: [1] },
+    { fieldId: 8, formId: 1, type: "textarea", htmlName: "acikAdres", label: "Açık Adres", dataAttributes: {}, blockPath: [1] },
+    { fieldId: 9, formId: 1, type: "text", htmlName: "postaKodu", label: "Posta Kodu", dataAttributes: {}, blockPath: [1] },
+    { fieldId: 10, formId: 1, type: "text", htmlName: "ulke", label: "Ülke", dataAttributes: {}, blockPath: [1] },
+  ]);
+  const addrGot = Object.fromEntries(planFill(trAddress, { kind: "form", keys: [...IDENTITY, "street-address"] }).ops.map((o) => [o.fieldId, o.source]));
+  assert.deepEqual(addrGot, {
+    1: "given-name", 2: "family-name", 3: "email", 4: "tel", 5: "organization",
+    6: "address-level1", 7: "address-level2", 8: "street-address", 9: "postal-code", 10: "country",
+  });
+
+  const trCard = page([
+    { fieldId: 1, formId: 1, type: "text", htmlName: "kartSahibi", label: "Kart Üzerindeki İsim", dataAttributes: {}, blockPath: [1] },
+    { fieldId: 2, formId: 1, type: "tel", htmlName: "kartNo", label: "Kart Numarası", dataAttributes: {}, blockPath: [1] },
+    { fieldId: 3, formId: 1, type: "text", htmlId: "exp", htmlName: "skt", label: "Son Kullanma Tarihi", placeholder: "AA/YY", dataAttributes: {}, blockPath: [1] },
+    { fieldId: 4, formId: 1, type: "tel", htmlName: "guvenlikKodu", label: "Güvenlik Kodu", maxLength: 3, dataAttributes: {}, blockPath: [1] },
+    { fieldId: 5, formId: 1, type: "select", htmlName: "taksit", label: "Taksit Seçeneği", dataAttributes: {}, blockPath: [1] },
+  ]);
+  const cardGot = Object.fromEntries(planFill(trCard, { kind: "form", keys: CARD }).ops.map((o) => [o.fieldId, o.source]));
+  assert.deepEqual(cardGot, { 1: "cc-name", 2: "cc-number", 3: "cc-exp", 4: "cc-csc" });
+  assert.equal(analyzePage(trCard).fields[3]?.menu, "card");
+
+  const trLoginCaptcha = page([
+    { fieldId: 1, formId: 1, type: "text", htmlName: "tckn", label: "T.C. Kimlik No", dataAttributes: {}, blockPath: [1] },
+    { fieldId: 2, formId: 1, type: "password", htmlName: "sifre", label: "Şifre", dataAttributes: {}, blockPath: [1] },
+    { fieldId: 3, formId: 1, type: "text", htmlName: "guvenlikKodu", label: "Güvenlik Kodu", dataAttributes: {}, blockPath: [1] },
+  ]);
+  assert.equal(analyzePage(trLoginCaptcha).fields[2]?.avoid, true);
+  assert.equal(analyzePage(trLoginCaptcha).fields[2]?.menu, undefined);
+
+  const telNational = page([
+    { fieldId: 1, formId: 1, type: "tel", htmlName: "p", autocompleteType: "tel-national", dataAttributes: {}, blockPath: [1] },
+  ]);
+  assert.deepEqual(planFill(telNational, { kind: "form", keys: ["tel", "tel-national"] }).ops, [{ fieldId: 1, source: "tel-national" }]);
+
+  const trPhoneLogin = page([
+    { fieldId: 1, formId: 1, type: "tel", htmlName: "cepTel", label: "Cep Telefonu", dataAttributes: {}, blockPath: [1] },
+    { fieldId: 2, formId: 1, type: "password", htmlName: "sifre", label: "Şifreniz", dataAttributes: {}, blockPath: [1] },
+  ]);
+  assert.equal(analyzePage(trPhoneLogin).fields[0]?.menu, "login");
+  assert.deepEqual(planFill(trPhoneLogin, { kind: "login" }).ops.map((o) => [o.fieldId, o.source]), [[1, "username"], [2, "password"]]);
+
+  const trOtp = page([
+    { fieldId: 1, formId: 1, type: "text", htmlName: "onayKodu", label: "SMS Onay Kodu", inputMode: "numeric", maxLength: 6, isActive: true, dataAttributes: {}, blockPath: [1] },
+  ]);
+  assert.equal(analyzePage(trOtp).fields[0]?.designation.autofillType, "OneTimeCode");
+  assert.deepEqual(planFill(trOtp, { kind: "login", hasTotp: true }).ops, [{ fieldId: 1, source: "totp" }]);
 });

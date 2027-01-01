@@ -21,7 +21,8 @@ function declaredType(f: FieldDetails, h: string): AutofillType {
   const token = effectiveAutocompleteToken(f);
   const fromAc = token !== undefined ? AC_TOKENS.get(token) : undefined;
   if (fromAc !== undefined) return fromAc;
-  if (RE.standaloneOtp.test(h) && !RE.captcha.test(h)) return "OneTimeCode";
+  if (RE.captcha.test(h)) return "None";
+  if (RE.standaloneOtp.test(h)) return "OneTimeCode";
   if (f.type === "email" || f.inputMode === "email") return "Email";
   const matched = FORM_RULES.find(([, re]) => re.test(h));
   return matched ? (AC_TOKENS.get(matched[0]) ?? "None") : "None";
@@ -386,14 +387,16 @@ function textMenuKind(state: ResolvedPage, f: ScoredField, hasPass: boolean, ac:
 /** A box the page switched autocomplete off on that still reads as an account box. */
 const looseLoginMenu = (f: ScoredField): FieldKind | undefined => (f.correctOff && f.kind !== "none" ? "login" : undefined);
 
+const isCardMenu = (state: ResolvedPage, f: ScoredField, ac: string, h: string, realPass: boolean): boolean =>
+  ac.startsWith("cc-") || (f.ty === "CcCsc" && state.forms.get(f.details.formId) === "Payment") || RE.menuCard.test(realPass ? codeText(f.details) : h);
+
 function menuKindOf(state: ResolvedPage, f: ScoredField, anyPassword: boolean, formPasswords: ReadonlySet<number>): FieldKind | undefined {
   const d = f.details;
   if (d.isDisabled || d.isReadOnly) return undefined;
   const h = fieldHint(d);
   const ac = effectiveAutocompleteToken(d) ?? "";
   const realPass = isRealPassword(d);
-  const isCard = ac.startsWith("cc-") || f.ty === "CcCsc" || (realPass ? RE.menuCard.test(codeText(d)) : RE.menuCard.test(h));
-  if (isCard) return "card";
+  if (isCardMenu(state, f, ac, h, realPass)) return "card";
   if (f.ty === "OneTimeCode") return isStandaloneOtp(state, f) ? "login" : undefined;
   if (realPass) return "login";
   const hasPass = d.formId !== undefined ? formPasswords.has(d.formId) : anyPassword;

@@ -424,7 +424,7 @@ function identityFormValues(i: Json): Record<string, string> {
   return {
     name: [s(i.firstName), s(i.middleName), s(i.lastName)].filter(Boolean).join(" "),
     "given-name": s(i.firstName), "additional-name": s(i.middleName), "family-name": s(i.lastName),
-    email: s(i.email), tel: s(i.phone), organization: s(i.company), username: s(i.username),
+    email: s(i.email), tel: s(i.phone), "tel-national": s(i.phone), organization: s(i.company), username: s(i.username),
     "street-address": lines.join("\n"), "address-line1": s(i.address1), "address-line2": s(i.address2),
     "address-line3": s(i.address3), "address-level2": s(i.city), "address-level1": s(i.state),
     "postal-code": s(i.postalCode), country: s(i.country), "country-name": s(i.country),

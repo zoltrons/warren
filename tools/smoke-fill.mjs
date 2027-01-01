@@ -121,6 +121,15 @@ const fixtures = {
   maskedCss: `<form onsubmit="return false"><input id="u" name="username"><input id="p" type="text" name="password" style="-webkit-text-security:disc"><button>Sign in</button></form>`,
   clipZero: `<form onsubmit="return false"><input id="u" name="username" style="clip-path:inset(0)"><input id="p" type="password" style="clip-path:inset(0)"></form>`,
   clipFullInset: `<form onsubmit="return false"><input id="decoy" type="password" style="clip-path:inset(0 100% 0 0)"><input id="u" name="username"><input id="p" type="password"></form>`,
+  trCheckout: `<form onsubmit="return false">
+    <label for="ad">Ad</label><input id="ad" name="ad">
+    <label for="soyad">Soyad</label><input id="soyad" name="soyad">
+    <label for="firma">Firma Adı</label><input id="firma" name="firmaAdi">
+    <label for="il">İl</label><input id="il" name="il">
+    <label for="ilce">İlçe</label><input id="ilce" name="ilce">
+    <label for="exp">Son Kullanma Tarihi</label><input id="exp" name="skt" placeholder="AA/YY">
+    <label for="gk">Güvenlik Kodu</label><input id="gk" name="guvenlikKodu" type="tel" maxlength="3">
+  </form>`,
   select2Card: `<style>.select2-hidden-accessible{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}</style>
     <form onsubmit="return false">
       <label for="cn">Kart Üzerindeki Ad Soyad</label><input id="cn" name="name">
@@ -200,6 +209,22 @@ const analyzed = async (page, id) => {
 };
 
 const focusOn = (page, id) => page.evaluate((id) => warren.setFocused(document.getElementById(id)), id);
+
+scenario("Turkish checkout fills Ad, Soyad, Firma Adı, İl, İlçe, AA/YY expiry, and Güvenlik Kodu", "trCheckout", async (page) => {
+  await formFill(page, {
+    "given-name": "Ada",
+    "family-name": "Yılmaz",
+    name: "Ada Yılmaz",
+    organization: "Örnek A.Ş.",
+    "address-level1": "İstanbul",
+    "address-level2": "Kadıköy",
+    "cc-exp": "05/28",
+    "cc-exp-year": "2028",
+    "cc-csc": "742",
+  });
+  const v = await values(page);
+  assert.deepEqual([v.ad, v.soyad, v.firma, v.il, v.ilce, v.exp, v.gk], ["Ada", "Yılmaz", "Örnek A.Ş.", "İstanbul", "Kadıköy", "05/28", "742"]);
+});
 
 scenario("formless split shadow hosts directly under body still pair username and password", "formlessSplitShadow", async (page) => {
   assert.deepEqual(await fill(page), { filled: true });

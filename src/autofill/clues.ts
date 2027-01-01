@@ -38,17 +38,18 @@ export const TEXTLIKE: ReadonlySet<string> = new Set(["text", "email", "tel", ""
 export const OTP_TYPES: ReadonlySet<string> = new Set(["text", "tel", "number", "password", ""]);
 
 const PASS_BASE = "passw|passwd|password|pwd|parola|[sş]ifre|passwort|kennwort|mot.?de.?passe|contrase[nñ]a|senha|wachtwoord|has[lł]o|парол|密码|密碼|パスワード|비밀번호";
+const OTP_BASE = "one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification.?code|do[gğ]rulama.?kodu|onay.?kodu|tek.?kullan[iı]ml[iı]k|sms.?kodu|sicherheitscode|best[aä]tigungscode|code.?de.?v[eé]rification|c[oó]digo.?de.?verifica(ci[oó]n|[cç][aã]o)|codice.?di.?verifica|код.?подтвержд|kod.?weryfikacyjny|verificatiecode";
 
 export const RE = {
-  otp: /one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification|confirmation.?code|security.?code|captcha|do[gğ]rulama.?kodu|sicherheitscode|best[aä]tigungscode|code.?de.?v[eé]rification|c[oó]digo.?de.?verifica(ci[oó]n|[cç][aã]o)|codice.?di.?verifica|код.?подтвержд|kod.?weryfikacyjny|verificatiecode/,
-  passOtp: /one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification.?code|confirmation.?code|security.?code|captcha|do[gğ]rulama.?kodu|sicherheitscode|best[aä]tigungscode|code.?de.?v[eé]rification|c[oó]digo.?de.?verifica(ci[oó]n|[cç][aã]o)|codice.?di.?verifica|код.?подтвержд|kod.?weryfikacyjny|verificatiecode/,
-  standaloneOtp: /one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification.?code|authenticator|do[gğ]rulama.?kodu|sicherheitscode|best[aä]tigungscode|code.?de.?v[eé]rification|c[oó]digo.?de.?verifica(ci[oó]n|[cç][aã]o)|codice.?di.?verifica|код.?подтвержд|kod.?weryfikacyjny|verificatiecode/,
+  otp: new RegExp(`${OTP_BASE}|verification|confirmation.?code|security.?code|g[uü]venlik.?kodu|captcha`),
+  passOtp: new RegExp(`${OTP_BASE}|confirmation.?code|security.?code|g[uü]venlik.?kodu|captcha`),
+  standaloneOtp: new RegExp(`${OTP_BASE}|authenticator`),
   captcha: /captcha/,
   // A field labelled only "Code" (Instagram 2FA): an OTP only when alone in its form, see isLoneCode.
   bareCode: /^(?:enter\s+)?(?:the\s+|your\s+)?(?:\d+.digit\s+)?(?:code|kod|kodu)$/,
   skip: /search|(^|\s)q(\s|$)|query|newsletter|subscribe|promo|coupon|discount|voucher|gift.?card|quantity|suche|recherche|buscar|b[uú]squeda|cerca|pesquis|поиск|szukaj|zoek|gutschein|cup[oó]n|cupom|промокод|kupon|kortingscode/,
   honeypot: /honeypot|(^|\W)hp_|leave.?(this.?)?(field.?)?(blank|empty)|do.?not.?fill/,
-  user: /user|logon|login|sign.?in|e-?mail|mail|account|acct|identifier|customer|member|client|usr|uname|handle|nick|correo|benutzer|usuario|utilisateur|utente|gebruiker|kullan[iı]c[iı]|e-?posta|kimlik|tckn|tc.?no|nutzername|identifiant|usu[aá]rio|utilizador|u[zż]ytkownik|пользовател|логин|почта/,
+  user: /user|logon|login|sign.?in|e-?mail|mail|account|acct|identifier|customer|member|client|usr|uname|handle|nick|correo|benutzer|usuario|utilisateur|utente|gebruiker|kullan[iı]c[iı]|e-?posta|kimlik|tckn|tc.?no|m[uü][sş]teri|nutzername|identifiant|usu[aá]rio|utilizador|u[zż]ytkownik|пользовател|логин|почта/,
   pass: new RegExp(`${PASS_BASE}|\\bpass\\b|\\bpin\\b`),
   textPass: new RegExp(PASS_BASE),
   passHint: /\bhint\b|question|answer|ipucu|soru/,
@@ -66,9 +67,9 @@ export const RE = {
   changeEmail: /change.?e-?mail|new.?e-?mail|update.?e-?mail/,
   sshKey: /ssh.?key|public.?key/,
   // Fields only a bank account, a driver's license, a passport or an SSH key fills: the inline menu offers those there.
-  menuDocument: /iban|swift|routing.?(num|no)|sort.?code|account.?(num|no)|hesap.?no|kontonummer|passport|pasaport|reisepass|passeport|pasaporte|licen[cs]e.?(num|no)|driver.?s?.?licen|ehliyet|f[uü]hrerschein|permis.?de.?conduire|ssh.?key|public.?key/,
+  menuDocument: /iban|swift|routing.?(num|no)|sort.?code|account.?(num|no)|hesap.?no|kontonummer|passport|pasaport|reisepass|passeport|pasaporte|licen[cs]e.?(num|no)|driver.?s?.?licen|ehliyet|s[uü]r[uü]c[uü].?belge|t\.?c\.?.?kimlik|f[uü]hrerschein|permis.?de.?conduire|ssh.?key|public.?key|genel.?anahtar/,
   menuCard: /card.?num|cc.?num|cvc|cvv|csc|card.?holder|expir|kartennummer|karteninhaber|num[eé]ro.?de.?(la.?)?carte|n[uú]mero.?d[eo].?(la.?)?(tarjeta|cart[aã]o)|numero.?(della.?)?carta|номер.?карт|numer.?karty|kaartnummer|kart.?(numaras[iı]|no\b|sahibi|hamili|[uü]zerindeki)|son.?kullanma/,
-  menuLogin: /user|login|e-?mail|account|kullan[iı]c[iı]|e-?posta|kimlik|tckn|tc.?no|benutzer|usuario|usu[aá]rio|utilisateur|identifiant|utente|gebruiker|u[zż]ytkownik|пользовател|логин|почта|correo|courriel/,
+  menuLogin: /user|login|e-?mail|account|phone|kullan[iı]c[iı]|e-?posta|kimlik|tckn|tc.?no|m[uü][sş]teri|cep.?tel|telefon|gsm|benutzer|usuario|usu[aá]rio|utilisateur|identifiant|utente|gebruiker|u[zż]ytkownik|пользовател|логин|почта|correo|courriel/,
 } as const;
 
 // Card, identity and address labels in English, German, French, Spanish, Italian, Portuguese, Russian, Polish, Dutch
@@ -76,14 +77,15 @@ export const RE = {
 // and a card holder before both.
 export const FORM_RULES: readonly (readonly [string, RegExp])[] = [
   ["cc-number", /card.?(num|number)|cc.?(num|number)|cardnumber|kartennummer|num[eé]ro.?de.?(la.?)?carte|n[uú]mero.?d[eo].?(la.?)?(tarjeta|cart[aã]o)|numero.?(della.?)?carta|номер.?карт|numer.?karty|kaartnummer|kart.?(numaras[iı]|no\b)/],
-  ["cc-csc", /cvc|cvv|csc|security.?code|pr[uü]fziffer|kartenpr[uü]fnummer|cryptogramme|c[oó]digo.?de.?seguridad|c[oó]digo.?de.?seguran[cç]a|codice.?di.?sicurezza|beveiligingscode/],
+  ["cc-csc", /cvc|cvv|csc|security.?code|g[uü]venlik.?kodu|pr[uü]fziffer|kartenpr[uü]fnummer|cryptogramme|c[oó]digo.?de.?seguridad|c[oó]digo.?de.?seguran[cç]a|codice.?di.?sicurezza|beveiligingscode/],
   ["cc-name", /card.?holder|name.?(on|of).?card|cc.?name|karteninhaber|titulaire.?de.?la.?carte|nom.?sur.?la.?carte|titular.?(de.?la.?tarjeta|do.?cart)|nombre.?en.?la.?tarjeta|titolare.?della.?carta|nome.?(no|do).?cart[aã]o|владел.*карт|имя.?на.?карт|w[lł]a[sś]ciciel.?karty|kaarthouder|naam.?op.?de.?kaart|kart.?(sahibi|hamili|[uü]zerindeki)/],
+  ["cc-exp", /\b(?:mm|aa)\s*[/-]\s*(?:yy|yyyy)\b/],
   ["cc-exp-month", /exp.*(month|\bmm\b)|(^|\W)month|monat|(^|\W)mois($|\W)|(^|\W)m[eê]s($|\W)|(^|\W)mese($|\W)|месяц|miesi[aą]c|(^|\W)maand($|\W)|(?<!\p{L})ay[iı]?(?!\p{L})/u],
   ["cc-exp-year", /exp.*(year|\byy|yyyy)|(^|\W)year|jahr|ann[eé]e|(^|\W)(a[nñ]o|anno|rok|jaar)($|\W)|(^|[\s_])год($|[\s_])|(?<!\p{L})y[iı]l[iı]?(?!\p{L})/u],
-  ["cc-exp", /expir|exp.?(date|iration)|valid.?thru|\bmm.?(yy|yyyy)\b|ablauf|g[uü]ltig.?bis|vencimiento|caducidad|scadenza|validade|vencimento|срок.?действ|годен|wa[zż]no[sś][cć]|vervaldatum|geldig.?tot|son.?kullanma|(?<!\p{L})skt(?!\p{L})/u],
+  ["cc-exp", /expir|exp.?(date|iration)|valid.?thru|ablauf|g[uü]ltig.?bis|vencimiento|caducidad|scadenza|validade|vencimento|срок.?действ|годен|wa[zż]no[sś][cć]|vervaldatum|geldig.?tot|son.?kullanma|(?<!\p{L})skt(?!\p{L})/u],
   ["cc-type", /card.?type|brand|kartentyp|type.?de.?carte|tipo.?d[ie].?(tarjeta|carta|cart[aã]o)|тип.?карт|typ.?karty|kaarttype|kart.?(tipi|t[uü]r[uü])/],
-  ["name", /nombre.?(y.?apellidos?|completo)|nome.?(e.?cognome|completo)|nom.?complet|vollst[aä]ndiger.?name|imi[eę].?i.?nazwisko|имя.?и.?фамилия|(^|[\s_])фио($|[\s_])|volledige.?naam|ad.?(ve.?)?soyad/],
-  ["given-name", /first.?name|fname|given|vorname|pr[eé]nom|(^|[\W_])(nombre|nome)($|[\W_])|имя|imi[eę]|voornaam|(?<!\p{L})(ad[iı]n[iı]z|isim)(?!\p{L})/u],
+  ["name", /nombre.?(y.?apellidos?|completo)|nome.?(e.?cognome|completo)|nom.?complet|vollst[aä]ndiger.?name|imi[eę].?i.?nazwisko|имя.?и.?фамилия|(^|[\s_])фио($|[\s_])|volledige.?naam|(?<!\p{L})ad[iı]?(?:n[iı]z)?.?(?:ve.?)?soyad/u],
+  ["given-name", /first.?name|fname|given|vorname|pr[eé]nom|(^|[\W_])(nombre|nome)($|[\W_])|имя|imi[eę]|voornaam|(?<!\p{L})(?:ad[iı]n[iı]z|isim|isminiz)(?!\p{L})|(?<![-_\p{L}])ad(?![-_\p{L}])/u],
   ["additional-name", /middle.?name|mname|segundo.?nombre|отчество|tussenvoegsel/],
   // A lone French "Nom" sits beside "Prénom" on most forms, so it is the family name.
   ["family-name", /last.?name|lname|surname|family|nachname|(^|\W)nom($|\W)|apellido|cognome|sobrenome|фамилия|nazwisko|achternaam|soyad|soyisim/],
@@ -95,8 +97,8 @@ export const FORM_RULES: readonly (readonly [string, RegExp])[] = [
   ["address-line2", /(?:address|adres+e?|direcci[oó]n|indirizzo|endere[cç]o|адрес|street|stra(?:ss|ß)e|straat)\D{0,8}2(?!\d)/],
   ["address-line1", /address.?(1|line.?1)|street|stra(ss|ß)e|(^|\W)rue($|\W)|calle|(^|\W)rua($|\W)|улица|ulica|straat/],
   ["street-address", /street|address|adres|direcci[oó]n|indirizzo|endere[cç]o|адрес/],
-  ["address-level2", /city|town|stadt|(^|\W)ort($|\W)|wohnort|ville|ciudad|citt[aà]|cidade|localidad|город|miasto|miejscowo|plaats|[sş]ehir/],
-  ["address-level1", /state|province|region|county|bundesland|provin[cz]|r[eé]gion|(^|\W)estado($|\W)|regione|regi[aã]o|област|wojew[oó]dztwo|b[oö]lge|eyalet/],
+  ["address-level2", /city|town|stadt|(^|\W)ort($|\W)|wohnort|ville|ciudad|citt[aà]|cidade|localidad|город|miasto|miejscowo|plaats|[sş]ehir|(?<!\p{L})(?:il[cç]e(?:si|niz)?|semt)(?!\p{L})/u],
+  ["address-level1", /state|province|region|county|bundesland|provin[cz]|r[eé]gion|(^|\W)estado($|\W)|regione|regi[aã]o|област|wojew[oó]dztwo|b[oö]lge|eyalet|(?<![-_\p{L}])il(?:i|iniz)?(?![-_\p{L}])/u],
   // Not the Italian "CAP": captcha boxes are named "cap" too (e-Devlet).
   ["postal-code", /zip|postal|postcode|postleitzahl|(^|\W)(plz|cep)($|\W)|почтов.*индекс|(^|[\s_])индекс($|[\s_])|kod.?pocztowy|posta.?kodu/],
   ["country", /country|(^|\W)land($|\W)|(^|\W)pays($|\W)|pa[ií]s|paese|nazione|страна|(^|\W)kraj($|\W)|[uü]lke/],
@@ -123,11 +125,11 @@ export const DOC_RULES: readonly (readonly [string, RegExp])[] = [
   ["doc-birth-place", /place.?of.?birth|birth.?place|do[gğ]um.?yeri|geburtsort|lieu.?de.?naissance|lugar.?de.?nacimiento/],
   ["doc-dob", /birth|(^|\W)dob($|\W)|do[gğ]um.?tarih|geburtsdatum|naissance|nacimiento/],
   ["doc-nationality", /nationality|uyruk|nationalit|nacionalidad|staatsangeh/],
-  ["doc-license-class", /licen[cs]e.?(class|categor)|ehliyet.?s[iı]n[iı]f|f[uü]hrerscheinklasse/],
-  ["doc-national-id", /national.?id|tc.?kimlik|tckn|identity.?(num|no)|personalausweis|(^|\W)dni($|\W)/],
+  ["doc-license-class", /licen[cs]e.?(class|categor)|(?:ehliyet|s[uü]r[uü]c[uü].?belge\w*|belge).?s[iı]n[iı]f|f[uü]hrerscheinklasse/],
+  ["doc-national-id", /national.?id|t\.?c\.?.?kimlik|tckn|identity.?(num|no)|personalausweis|(^|\W)dni($|\W)/],
   ["doc-passport-number", /passport|pasaport|reisepass|passnummer|passeport|pasaporte/],
-  ["doc-license-number", /licen[cs]e.?(num|no)|driver.?s?.?licen|ehliyet.?(no|num)|f[uü]hrerschein|permis.?de.?conduire|licencia|licen[cs]e/],
-  ["doc-ssh-public", /ssh|public.?key|(^|\W)key($|\W)/],
+  ["doc-license-number", /licen[cs]e.?(num|no)|driver.?s?.?licen|ehliyet.?(no|num)|s[uü]r[uü]c[uü].?belge|f[uü]hrerschein|permis.?de.?conduire|licencia|licen[cs]e/],
+  ["doc-ssh-public", /ssh|public.?key|genel.?anahtar|(^|\W)key($|\W)/],
 ];
 
 export const WEAK_USER = new Set(["username", "email", "userid", "login"]);

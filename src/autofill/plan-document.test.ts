@@ -55,3 +55,17 @@ test("the inline menu offers documents on document fields without a password nex
   const login = analyzePage(page([field(1, "text", "account_number"), field(2, "password", "password")]));
   assert.equal(login.fields.find((f) => f.fieldId === 1)?.menu, "login");
 });
+
+test("Turkish driver's license (Sürücü Belgesi), T.C. Kimlik No, and SSH public key map and open document menu", () => {
+  const p = page([
+    field(1, "text", "f1", { label: "T.C. Kimlik Numarası" }),
+    field(2, "text", "f2", { label: "Sürücü Belgesi Numarası" }),
+    field(3, "text", "f3", { label: "Sürücü Belgesi Sınıfı" }),
+    field(4, "textarea", "f4", { label: "Genel Anahtar" }),
+  ]);
+  assert.deepEqual(sources(p, ["doc-national-id", "doc-license-number", "doc-license-class", "doc-ssh-public"]), {
+    1: "doc-national-id", 2: "doc-license-number", 3: "doc-license-class", 4: "doc-ssh-public",
+  });
+  const res = analyzePage(p);
+  for (const id of [1, 2, 3]) assert.equal(res.fields.find((f) => f.fieldId === id)?.menu, "document", `field ${id}`);
+});
