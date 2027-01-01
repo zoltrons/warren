@@ -12,6 +12,7 @@ import { asObject, asString } from "../shared/validate.ts";
 import type { fullSync } from "../transport/vault.ts";
 import type { HistoryEntry, KdfParams, Notice, Settings, TwoFactorChallenge } from "../shared/messages.ts";
 import type { InlineContext, PendingSave } from "./inline.ts";
+import type { LoginStep } from "./login-step.ts";
 import type { PickedField } from "./picker.ts";
 import type { QueuedSave } from "./outbox.ts";
 
@@ -107,6 +108,8 @@ interface TabState {
   filled: { origin: string; itemId: string; at: number };
   /** The username a two-step sign-in's first page took (no password yet): its password page names no account. */
   ident: { origin: string; username: string; at: number };
+  /** The login chosen or entered on an earlier step of a multi-step sign-in in this tab (login-step.ts). */
+  step: LoginStep;
   /** What the open menu's "Use a strong password" / "Use a private username" rows show and fill, for that document (`nonce`) only. */
   suggest: { nonce: string; username: string };
   /** A guided password change opened in this tab (change-password.ts): which login, for which site, since when, and
@@ -125,11 +128,13 @@ export const setTabState = <K extends keyof TabState>(kind: K, tabId: number, va
 /** Submitted logins waiting in a save bar, and a menu's suggested username, are secrets: they must not outlive the lock. `alsoNames`
  * (logout): the usernames two-step sign-ins took go too, which survive a lock. */
 export async function clearPendingSaves(alsoNames = false): Promise<void> {
-  const keys = Object.keys(await chrome.storage.session.get(null)).filter((k) => k.startsWith("save:") || k.startsWith("suggest:") || (alsoNames && k.startsWith("ident:")));
+  const keys = Object.keys(await chrome.storage.session.get(null)).filter((k) =>
+    k.startsWith("save:") || k.startsWith("suggest:") || (alsoNames && (k.startsWith("ident:") || k.startsWith("step:"))),
+  );
   await chrome.storage.session.remove(keys);
 }
 
-export const clearTabState = (tabId: number) => chrome.storage.session.remove([`inline:${tabId}`, `save:${tabId}`, `filled:${tabId}`, `ident:${tabId}`, `suggest:${tabId}`, `change:${tabId}`]);
+export const clearTabState = (tabId: number) => chrome.storage.session.remove([`inline:${tabId}`, `save:${tabId}`, `filled:${tabId}`, `ident:${tabId}`, `step:${tabId}`, `suggest:${tabId}`, `change:${tabId}`]);
 
 /** Biometric unlock: the user key wrapped with a key derived from the authenticator's PRF output. */
 export interface Biometric {

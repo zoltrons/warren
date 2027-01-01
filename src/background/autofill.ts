@@ -1,5 +1,6 @@
 // Autofill on the active tab from the popup, Ctrl+Shift+L or the context menu.
 import type { FillResult, PageLogin } from "../autofill/types.ts";
+import { narrowForStep, rememberLoginStep } from "./login-step.ts";
 import { rememberFill } from "./passkey.ts";
 import type { LookalikeWarning } from "../shared/lookalike.ts";
 import { isDirect, type PageMatches, type VaultItem, type VaultList } from "../shared/messages.ts";
@@ -140,10 +141,11 @@ type FillTarget =
   | { kind: "form"; id: string; values: Record<string, string>; isCard: boolean }
   | { kind: "login"; id: string; matched: boolean };
 
-async function resolveFillTarget(url: URL, id: string | undefined, anyway: boolean): Promise<FillTarget> {
+async function resolveFillTarget(tabId: number, url: URL, id: string | undefined, anyway: boolean): Promise<FillTarget> {
   if (!id) {
     // "Fill the first match" is a fill nobody confirmed: skip items that need a re-prompt or unauthenticated match rules.
-    const item = (await matches(url)).find((i) => !i.reprompt && isDirect(i));
+    const direct = (await matches(url)).filter((i) => !i.reprompt && isDirect(i));
+    const item = (await narrowForStep(tabId, url.href, direct))[0];
     return item ? { kind: "login", id: item.id, matched: true } : { kind: "none" };
   }
   // The "On this site" list may offer a card or identity: fill it by its own field map.
@@ -162,11 +164,12 @@ async function resolveFillTarget(url: URL, id: string | undefined, anyway: boole
   return { kind: "none" };
 }
 
-async function finishLoginFill(tabId: number, origin: string, target: { id: string; matched: boolean }, totp: string | undefined, epoch: number): Promise<void> {
+async function finishLoginFill(tabId: number, url: URL, target: { id: string; matched: boolean }, filled: { username: string; totp?: string }, epoch: number): Promise<void> {
   await markUsed(target.id);
-  if (target.matched) await rememberFill(tabId, origin, target.id);
+  await rememberLoginStep(tabId, url.href, target.id, filled.username, epoch);
+  if (target.matched) await rememberFill(tabId, url.origin, target.id);
   // Not onto the clipboard of a vault that locked after the fill.
-  if (totp && (await getSettings()).autoCopyTotp && epoch === lockEpoch()) await copyToClipboard(totp);
+  if (filled.totp && (await getSettings()).autoCopyTotp && epoch === lockEpoch()) await copyToClipboard(filled.totp);
 }
 
 /** Fills `id` (or the first match) into the tab. Only items saved for this site are filled. */
@@ -175,7 +178,7 @@ async function fillTab(tab: chrome.tabs.Tab | undefined, id?: string, anyway = f
   const epoch = lockEpoch();
   const url = httpUrl(tab);
   if (!url || tab?.id === undefined) throw new UserError("invalid", msg("errThisPageCannotBeFilled"));
-  const target = await resolveFillTarget(url, id, anyway);
+  const target = await resolveFillTarget(tab.id, url, id, anyway);
   if (target.kind === "none") return { filled: false, reason: "noMatch" };
   if (target.kind === "form") {
     const req: FillRequest = {
@@ -192,7 +195,7 @@ async function fillTab(tab: chrome.tabs.Tab | undefined, id?: string, anyway = f
     mode: "login", origin: url.origin, username: filled.username, password: filled.password,
     totp: filled.totp, autosubmit, customFields: await customFieldsOf(target.id), epoch,
   });
-  if (r.filled) await finishLoginFill(tab.id, url.origin, target, filled.totp, epoch);
+  if (r.filled) await finishLoginFill(tab.id, url, target, filled, epoch);
   return r;
 }
 

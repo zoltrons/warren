@@ -729,3 +729,114 @@ test("rejected password change: loginRejected drops a premature save and re-arms
     chrome.storage.session.get = realGet;
   }
 });
+
+test("multi-step login: picking an account on step 1 narrows password and OTP inline menus, while step 1 still lists all", async () => {
+  delete session["step:1"];
+  delete session["ident:1"];
+  session.session = { unlocked: true };
+  offscreen = true;
+  const c = chrome as unknown as { runtime: { sendMessage: (m: { req: { op: string; id?: string } }) => Promise<unknown> }; scripting?: unknown };
+  const worker = c.runtime.sendMessage;
+  const saved = [
+    { id: "a1", type: 1, name: "Site", sub: "alice@evil.test", uris: ["https://evil.test"], hasTotp: true, readOnly: false },
+    { id: "b2", type: 1, name: "Site", sub: "bob@evil.test", uris: ["https://evil.test"], hasTotp: true, readOnly: false },
+  ];
+  const emailField = { fieldId: 1, formId: 1, type: "email", htmlName: "email", autocompleteType: "username", isActive: true, dataAttributes: {}, blockPath: [1] };
+  const passField = { fieldId: 2, formId: 2, type: "password", htmlName: "password", autocompleteType: "current-password", isActive: true, dataAttributes: {}, blockPath: [2] };
+  const otpField = { fieldId: 3, formId: 3, type: "text", htmlName: "otp", autocompleteType: "one-time-code", isActive: true, dataAttributes: {}, blockPath: [3] };
+  const step1Details = { origin: "https://evil.test", forms: [{ formId: 1 }], fields: [emailField], buttons: [{ fieldId: 10, formId: 1, text: "Next", isSubmit: true, blockPath: [1] }] };
+  const step2Details = { origin: "https://evil.test", forms: [{ formId: 2 }], fields: [passField], buttons: [] };
+  const step3Details = { origin: "https://evil.test", forms: [{ formId: 3 }], fields: [otpField], buttons: [] };
+  const page = { tab: { id: 1, url: "https://evil.test/signin" }, frameId: 0, url: "https://evil.test/signin" } as chrome.runtime.MessageSender;
+
+  c.runtime.sendMessage = async (m) => {
+    if (m.req.op === "matchUri") return { ok: true, value: saved };
+    if (m.req.op === "cipherSummary") return { ok: true, value: saved.find((s) => s.id === m.req.id) };
+    if (m.req.op === "fillData") return { ok: true, value: { username: "bob@evil.test", password: "secret" } };
+    if (m.req.op === "customFieldValues") return { ok: true, value: [] };
+    if (m.req.op === "encryptText") return { ok: true, value: ["2.e|e|e"] };
+    return worker(m as never);
+  };
+  c.scripting = {
+    executeScript: async (i: { args?: unknown[] }) => [
+      { frameId: 0, documentId: "d1", result: { value: i.args?.[0] === "collect" ? step1Details : { filled: true } } },
+    ],
+  };
+
+  try {
+    // Step 1: email field lists both accounts.
+    const f1 = (await handlePage(parsePageRequest({ type: "inlineFocus", nonce: "ms1", details: step1Details }), page)) as { rows: number };
+    assert.equal(f1.rows, 2);
+    const l1 = (await handleFrame(parseFrameRequest({ type: "inlineList", nonce: "ms1" }), 1)) as MenuData;
+    assert.deepEqual(l1.items.map((i) => i.id), ["a1", "b2"]);
+
+    // User picks bob (b2) on Step 1.
+    const res = await handleFrame(parseFrameRequest({ type: "inlineFill", id: "b2", nonce: "ms1" }), 1);
+    assert.deepEqual(res, { filled: true });
+
+    // Step 2: password field narrows to only bob (b2).
+    const f2 = (await handlePage(parsePageRequest({ type: "inlineFocus", nonce: "ms2", details: step2Details }), page)) as { rows: number };
+    assert.equal(f2.rows, 1);
+    const l2 = (await handleFrame(parseFrameRequest({ type: "inlineList", nonce: "ms2" }), 1)) as MenuData;
+    assert.deepEqual(l2.items.map((i) => i.id), ["b2"]);
+
+    // Step 3: OTP field also narrows to only bob (b2).
+    const f3 = (await handlePage(parsePageRequest({ type: "inlineFocus", nonce: "ms3", details: step3Details }), page)) as { rows: number };
+    assert.equal(f3.rows, 1);
+    const l3 = (await handleFrame(parseFrameRequest({ type: "inlineList", nonce: "ms3" }), 1)) as MenuData;
+    assert.deepEqual(l3.items.map((i) => i.id), ["b2"]);
+
+    // Going back to Step 1 (email field) shows all accounts again so the user can switch.
+    const fBack = (await handlePage(parsePageRequest({ type: "inlineFocus", nonce: "ms4", details: step1Details }), page)) as { rows: number };
+    assert.equal(fBack.rows, 2);
+    const lBack = (await handleFrame(parseFrameRequest({ type: "inlineList", nonce: "ms4" }), 1)) as MenuData;
+    assert.deepEqual(lBack.items.map((i) => i.id), ["a1", "b2"]);
+
+    // Typed identifier (even with savePrompt off) narrows a login password box carrying autocomplete="new-password".
+    local.settings = { savePrompt: false };
+    await handlePage(parsePageRequest({ type: "loginSubmitted", username: "alice@evil.test", password: "" }), page);
+    const antiAutoPass = { ...passField, autocompleteType: "new-password" };
+    const antiAutoDetails = { origin: "https://evil.test", forms: [{ formId: 2 }], fields: [antiAutoPass], buttons: [{ fieldId: 11, formId: 2, text: "Sign in", isSubmit: true, blockPath: [2] }] };
+    const fAnti = (await handlePage(parsePageRequest({ type: "inlineFocus", nonce: "ms5", details: antiAutoDetails }), page)) as { rows: number };
+    assert.equal(fAnti.rows, 1);
+    const lAnti = (await handleFrame(parseFrameRequest({ type: "inlineList", nonce: "ms5" }), 1)) as MenuData;
+    assert.deepEqual(lAnti.items.map((i) => i.id), ["a1"]);
+
+    // A foreign iframe submitting an email must not overwrite the tab's tracked account.
+    const foreign = { tab: { id: 1, url: "https://evil.test/signin" }, frameId: 3, url: "https://other.test/embed" } as chrome.runtime.MessageSender;
+    await handlePage(parsePageRequest({ type: "loginSubmitted", username: "bob@evil.test", password: "" }), foreign);
+    const lStill = (await handleFrame(parseFrameRequest({ type: "inlineList", nonce: "ms5" }), 1)) as MenuData;
+    assert.deepEqual(lStill.items.map((i) => i.id), ["a1"]);
+
+    // Submitting a single-step login with another account updates the follow-up OTP step.
+    await handlePage(parsePageRequest({ type: "loginSubmitted", username: "bob@evil.test", password: "typed" }), page);
+    const fOtp2 = (await handlePage(parsePageRequest({ type: "inlineFocus", nonce: "ms6", details: step3Details }), page)) as { rows: number };
+    assert.equal(fOtp2.rows, 1);
+    const lOtp2 = (await handleFrame(parseFrameRequest({ type: "inlineList", nonce: "ms6" }), 1)) as MenuData;
+    assert.deepEqual(lOtp2.items.map((i) => i.id), ["b2"]);
+
+    // Shortcut fill without an explicit id uses the tracked step account (b2), not the first alphabetical match (a1).
+    const filledIds: string[] = [];
+    const innerSend = c.runtime.sendMessage;
+    c.runtime.sendMessage = async (m) => {
+      if (m.req.op === "fillData" && m.req.id) filledIds.push(m.req.id);
+      return innerSend(m);
+    };
+    const { autofillFromGesture } = await import("./autofill.ts");
+    const tab = { id: 1, url: "https://evil.test/signin", active: true } as chrome.tabs.Tab;
+    c.scripting = {
+      executeScript: async (i: { args?: unknown[] }) => [
+        { frameId: 0, documentId: "d2", result: { value: i.args?.[0] === "collect" ? step2Details : { filled: true } } },
+      ],
+    };
+    const gestureRes = await autofillFromGesture(tab);
+    assert.equal(gestureRes.filled, true);
+    assert.deepEqual(filledIds, ["b2"]);
+  } finally {
+    delete local.settings;
+    c.runtime.sendMessage = worker;
+    delete c.scripting;
+    delete session["step:1"];
+    delete session["ident:1"];
+  }
+});

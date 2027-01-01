@@ -4,7 +4,7 @@ import { coreCall } from "./core.ts";
 import { UserError, msg } from "./errors.ts";
 import { pageCall, parsePageLogin } from "./engine.ts";
 import { lockEpoch } from "./lock.ts";
-import { publicSuffixes } from "./passkey.ts";
+import { rememberTypedIdentifier, sameSite } from "./login-step.ts";
 import { getLocal, getSettings, getTabState, setTabState } from "./store.ts";
 import { REPROMPT_MESSAGE, repromptPending } from "./reprompt.ts";
 import { ensureLoaded, isUnlocked, list, save, saveEncrypted } from "./vault.ts";
@@ -273,15 +273,24 @@ export async function loginRejected(tabId: number, url: string): Promise<void> {
 }
 
 /** A frame of another site never replaces or drops the login prompt that waits: showBar could not even show its own here. */
+const isForeignFrame = async (url: string, framedBy: string | undefined): Promise<boolean> =>
+  Boolean(framedBy && !(await sameSite(new URL(framedBy), new URL(url))));
+
 async function keepsWaiting(tabId: number, url: string, framedBy: string | undefined): Promise<boolean> {
   const p = framedBy ? await pendingSave(tabId) : undefined;
   if (!framedBy || !p || p.kind === "card" || p.kind === "identity" || new URL(p.url).origin === new URL(url).origin) return false;
-  return !(await sameSite(new URL(framedBy), new URL(url)));
+  return isForeignFrame(url, framedBy);
+}
+
+async function recordSubmittedStep(tabId: number, url: string, username: string, opts: Submitted): Promise<void> {
+  if (!username || opts.resumed || opts.beforeSubmit || (await isForeignFrame(url, opts.framedBy))) return;
+  await rememberTypedIdentifier(tabId, url, username);
 }
 
 export async function loginSubmitted(tabId: number, url: string, username: string, password: string, opts: Submitted = {}): Promise<void> {
   const epoch = lockEpoch();
   const settings = await getSettings();
+  await recordSubmittedStep(tabId, url, username, opts);
   if (!settings.savePrompt || (await keepsWaiting(tabId, url, opts.framedBy))) return;
   const origin = new URL(url).origin;
   // The first page of a two-step sign-in (Google, Microsoft, Okta): only an account name. Its password page,
@@ -343,13 +352,6 @@ async function onSameSite(tabId: number, url: string): Promise<boolean> {
     return false; // no such tab, or a page we cannot read (chrome://, the web store)
   }
   return sameSite(now, new URL(url));
-}
-
-async function sameSite(now: URL, then: URL): Promise<boolean> {
-  if (now.origin === then.origin) return true;
-  if (now.protocol !== then.protocol || now.port !== then.port) return false;
-  const psl = await publicSuffixes().catch(() => undefined);
-  return !!psl && psl.baseDomain(now.hostname) === psl.baseDomain(then.hostname) && !psl.isPublicSuffix(psl.baseDomain(then.hostname));
 }
 
 /**

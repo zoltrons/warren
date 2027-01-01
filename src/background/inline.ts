@@ -13,6 +13,7 @@ import { lockEpoch, onLock, touchAutoLock } from "./lock.ts";
 import { pageLoadFill } from "./autofill.ts";
 import { continuePasswordChangeFromPage } from "./change-password.ts";
 import { finishFieldPicker } from "./picker.ts";
+import { narrowForStep, rememberLoginStep } from "./login-step.ts";
 import { conditionalCandidates, openConditional, rememberFill } from "./passkey.ts";
 import { getLocal, getSettings, getTabState, setTabState, updateSession } from "./store.ts";
 import { generateAlias, readyAliasVendor } from "./alias.ts";
@@ -56,12 +57,18 @@ const MENU_TYPES: Record<Exclude<FieldKind, "login">, number[]> = { card: [3], i
 const pickMenuItem = ({ id, type, name, sub, uris, equivOnly }: VaultItem): MenuItem =>
   ({ id, type, name, sub, ...(equivOnly ? { site: parseUri(uris[0] ?? "")?.host ?? uris[0] } : {}) });
 
-async function items({ kind, url, autofillType }: InlineContext): Promise<MenuItem[]> {
+/** Follow-up steps of a multi-step sign-in (password or OTP) narrow to the account chosen on step 1. */
+const isFollowUpStep = (ctx: InlineContext): boolean =>
+  ctx.kind === "login" && !ctx.signup && (passwordBox(ctx) || ctx.autofillType === "OneTimeCode");
+
+async function items(tabId: number, ctx: InlineContext): Promise<MenuItem[]> {
+  const { kind, url, autofillType } = ctx;
   if (kind === "login") {
     await ensureLoaded();
     const { defaultUriMatch } = await getSettings();
     // The page opens this menu itself: a login it matched only through a regular expression would be a lure (VaultItem.regexOnly).
-    return (await coreCall<VaultItem[]>({ op: "matchUri", url, defaultMatch: defaultUriMatch })).filter((m) => !m.regexOnly && (autofillType !== "OneTimeCode" || m.hasTotp)).map(pickMenuItem);
+    const matched = (await coreCall<VaultItem[]>({ op: "matchUri", url, defaultMatch: defaultUriMatch })).filter((m) => !m.regexOnly && (autofillType !== "OneTimeCode" || m.hasTotp));
+    return (isFollowUpStep(ctx) ? await narrowForStep(tabId, url, matched) : matched).map(pickMenuItem);
   }
   const settings = await getSettings();
   if (kind === "card" && !settings.inlineMenuCards) return [];
@@ -255,7 +262,7 @@ async function privateUsername(ctx: InlineContext): Promise<Record<string, unkno
 async function loadMenuIngredients(tabId: number, ctx: InlineContext) {
   const origin = new URL(ctx.url).origin;
   const [matched, pk, naming, alias, ssoHint] = await Promise.all([
-    items(ctx),
+    items(tabId, ctx),
     allowsPasskey(ctx) ? conditionalCandidates(tabId, ctx.frameId, origin).then(slicePasskeys) : Promise.resolve({ passkeys: [], morePasskeys: false }),
     privateUsername(ctx),
     offerAlias(ctx),
@@ -366,7 +373,10 @@ async function executeInlineLoginFill(tabId: number, ctx: InlineContext, id: str
     const [first] = await fillInFrames(tabId, { frameIds: [ctx.frameId] }, {
       mode: "otp", inline: ctx, origin, totp: code, epoch,
     });
-    if (first?.result.filled) await markUsed(id);
+    if (first?.result.filled) {
+      await markUsed(id);
+      await rememberLoginStep(tabId, ctx.url, id, undefined, epoch);
+    }
     return first?.result ?? { filled: false };
   }
   const { username, password, totp } = await coreCall<{ username: string; password: string; totp?: string }>({ op: "fillData", id });
@@ -375,6 +385,7 @@ async function executeInlineLoginFill(tabId: number, ctx: InlineContext, id: str
   const res = first?.result ?? { filled: false };
   if (res.filled) {
     await markUsed(id);
+    await rememberLoginStep(tabId, ctx.url, id, username, epoch);
     await rememberDirectFill(tabId, ctx.url, id, defaultUriMatch);
     if (totp && autoCopyTotp && epoch === lockEpoch()) await copyToClipboard(totp);
   }
@@ -397,7 +408,7 @@ async function executeInlineFormFill(tabId: number, ctx: InlineContext, id: stri
 }
 
 async function handleInlineFill(tabId: number, ctx: InlineContext, id: string, epoch: number): Promise<FillResult> {
-  const available = freshSnapshot(tabId, ctx, epoch)?.items ?? (await items(ctx));
+  const available = freshSnapshot(tabId, ctx, epoch)?.items ?? (await items(tabId, ctx));
   if (!available.some((i) => i.id === id)) throw new Error("item not available here");
   // Only a pick counts as activity: a page can open the menu (and list it) on its own, in a loop.
   await touchAutoLock();

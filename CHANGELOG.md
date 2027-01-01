@@ -6,6 +6,8 @@ All notable changes to Warren. Versions match the `v*` release tags.
 
 ### Fixed
 
+- Multi-step sign-ins now remember the account chosen or submitted in an earlier step and narrow follow-up password,
+  verification code, and shortcut autofill suggestions on the same site to that account.
 - Card autofill now fills Turkish checkout forms, split card number inputs, inputs wrapped in `aria-label` labels, and
   Select2 expiry dropdowns.
 
