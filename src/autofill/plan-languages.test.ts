@@ -124,3 +124,77 @@ test("Turkish e-commerce address, payment (AA/YY + Güvenlik Kodu), phone login,
   assert.equal(analyzePage(trOtp).fields[0]?.designation.autofillType, "OneTimeCode");
   assert.deepEqual(planFill(trOtp, { kind: "login", hasTotp: true }).ops, [{ fieldId: 1, source: "totp" }]);
 });
+
+test("TR and global multi-type labeled corpus maintains 100% precision and recall", () => {
+  const f = (fieldId: number, type: string, htmlName: string, extra: Partial<FieldDetails> = {}): FieldDetails => ({
+    fieldId, formId: 1, type, htmlName, dataAttributes: {}, blockPath: [1], ...extra,
+  });
+  const cases: { name: string; fields: FieldDetails[]; keys?: string[]; truth: Record<number, string | null> }[] = [
+    {
+      name: "e-Devlet",
+      fields: [f(1, "number", "tridField", { label: "T.C. Kimlik No" }), f(2, "password", "egpField", { label: "e-Devlet Şifresi" }), f(3, "text", "guvenlikKodu", { label: "Güvenlik Kodu" })],
+      truth: { 1: "username", 2: "password", 3: null },
+    },
+    {
+      name: "TR Banka (Müşteri No + Parola)",
+      fields: [f(1, "tel", "custNo", { label: "Müşteri / T.C. Kimlik Numarası" }), f(2, "password", "parola", { label: "Parola" })],
+      truth: { 1: "username", 2: "password" },
+    },
+    {
+      name: "Hepsiburada Adres (Vergi No skip)",
+      keys: [...IDENTITY, "street-address"],
+      fields: [
+        f(1, "text", "firstName", { label: "Ad" }), f(2, "text", "lastName", { label: "Soyad" }),
+        f(3, "tel", "phone", { label: "Telefon" }), f(4, "text", "il", { label: "İl" }),
+        f(5, "text", "ilce", { label: "İlçe" }), f(6, "textarea", "adres", { label: "Açık Adres" }),
+        f(7, "text", "postaKodu", { label: "Posta Kodu" }), f(8, "text", "vergiNo", { label: "Vergi Numarası" }),
+      ],
+      truth: { 1: "given-name", 2: "family-name", 3: "tel", 4: "address-level1", 5: "address-level2", 6: "street-address", 7: "postal-code", 8: null },
+    },
+    {
+      name: "iyzico/PayTR Ödeme (Taksit skip)",
+      keys: CARD,
+      fields: [
+        f(1, "text", "cardHolder", { label: "Kart Üzerindeki İsim" }), f(2, "tel", "cardNumber", { label: "Kart Numarası" }),
+        f(3, "text", "expireDate", { label: "Son Kullanma Tarihi", placeholder: "AA/YY" }), f(4, "tel", "cvc", { label: "Güvenlik Kodu" }),
+        f(5, "select", "installment", { label: "Taksit" }),
+      ],
+      truth: { 1: "cc-name", 2: "cc-number", 3: "cc-exp", 4: "cc-csc", 5: null },
+    },
+    {
+      name: "THY Pasaport",
+      keys: ["given-name", "family-name", "doc-national-id", "doc-passport-number", "doc-expiry", "doc-nationality", "doc-dob"],
+      fields: [
+        f(1, "text", "name", { label: "Adınız" }), f(2, "text", "surname", { label: "Soyadınız" }),
+        f(3, "text", "tckn", { label: "T.C. Kimlik Numarası" }), f(4, "text", "passportNo", { label: "Pasaport Numarası" }),
+        f(5, "text", "passportExpiry", { label: "Geçerlilik Tarihi" }), f(6, "text", "nationality", { label: "Uyruk" }),
+        f(7, "text", "dob", { label: "Doğum Tarihi" }),
+      ],
+      truth: { 1: "given-name", 2: "family-name", 3: "doc-national-id", 4: "doc-passport-number", 5: "doc-expiry", 6: "doc-nationality", 7: "doc-dob" },
+    },
+    {
+      name: "Stripe/Shopify Checkout (discount skip)",
+      keys: [...IDENTITY, ...CARD],
+      fields: [
+        f(1, "email", "em", { autocompleteType: "email" }), f(2, "text", "fn", { autocompleteType: "given-name" }),
+        f(3, "text", "ln", { autocompleteType: "family-name" }), f(4, "text", "a1", { autocompleteType: "address-line1" }),
+        f(5, "text", "cn", { autocompleteType: "cc-number" }), f(6, "text", "ce", { autocompleteType: "cc-exp" }),
+        f(7, "text", "cc", { autocompleteType: "cc-csc" }), f(8, "text", "discount_code", { placeholder: "Discount code" }),
+      ],
+      truth: { 1: "email", 2: "given-name", 3: "family-name", 4: "address-line1", 5: "cc-number", 6: "cc-exp", 7: "cc-csc", 8: null },
+    },
+  ];
+  let [tp, fp, fn] = [0, 0, 0];
+  for (const c of cases) {
+    const ops = planFill(page(c.fields), c.keys ? { kind: "form", keys: c.keys } : { kind: "login" }).ops;
+    const pred = Object.fromEntries(ops.map((o) => [o.fieldId, o.source]));
+    for (const [id, want] of Object.entries(c.truth)) {
+      const got = pred[Number(id)] ?? null;
+      if (want !== null && got === want) tp++;
+      else if (want !== null && got === null) fn++;
+      else if (want === null && got !== null) fp++;
+      else if (want !== null && got !== want) { fp++; fn++; }
+    }
+  }
+  assert.deepEqual({ fp, fn }, { fp: 0, fn: 0 }, `corpus TP=${tp} FP=${fp} FN=${fn}`);
+});

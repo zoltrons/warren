@@ -130,6 +130,51 @@ const fixtures = {
     <label for="exp">Son Kullanma Tarihi</label><input id="exp" name="skt" placeholder="AA/YY">
     <label for="gk">Güvenlik Kodu</label><input id="gk" name="guvenlikKodu" type="tel" maxlength="3">
   </form>`,
+  frameworkEvents: `<form onsubmit="return false"><input id="u" name="username"><input id="p" type="password" name="password"></form><script>
+    window.fw = { input: 0, change: 0, blur: 0 };
+    for (const el of document.querySelectorAll("input")) {
+      el.addEventListener("input", () => { window.fw.input++; });
+      el.addEventListener("change", () => { window.fw.change++; });
+      el.addEventListener("blur", () => { window.fw.blur++; });
+    }
+  </script>`,
+  maskedInputs: `<form onsubmit="return false">
+    <input id="cc" name="kartNo" placeholder="Kart Numarası" maxlength="19">
+    <input id="ex" name="skt" placeholder="AA / YY" maxlength="7">
+    <label for="ph">Cep Telefonu</label><input id="ph" name="cepTel" type="tel" maxlength="15">
+  </form><script>
+    document.getElementById("cc").addEventListener("input", (e) => {
+      const d = e.target.value.replace(/\\D/g, "").slice(0, 16);
+      e.target.value = d.replace(/(.{4})/g, "$1 ").trim();
+    });
+    document.getElementById("ex").addEventListener("input", (e) => {
+      const d = e.target.value.replace(/\\D/g, "").slice(0, 4);
+      e.target.value = d.length > 2 ? d.slice(0, 2) + " / " + d.slice(2) : d;
+    });
+    document.getElementById("ph").addEventListener("input", (e) => {
+      const d = e.target.value.replace(/\\D/g, "").replace(/^90|^0/, "").slice(0, 10);
+      e.target.value = d.length > 6 ? "(" + d.slice(0, 3) + ") " + d.slice(3, 6) + " " + d.slice(6, 8) + " " + d.slice(8) : d;
+    });
+  </script>`,
+  heavyDom: `<div id="catalog"></div><form onsubmit="return false"><input id="u" name="username"><input id="p" type="password" name="password"><button>Giriş Yap</button></form><script>
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < 1000; i++) {
+      const card = document.createElement("div");
+      card.className = "card";
+      card.innerHTML = '<span>Ürün ' + i + '</span><b>199 TL</b><svg viewBox="0 0 10 10"><path d="M0 0h10v10H0z"/></svg>';
+      frag.append(card);
+    }
+    document.getElementById("catalog").append(frag);
+  </script>`,
+  leakyTraps: `<form onsubmit="return false">
+    <input id="t1" type="password" name="password" style="opacity:0.01">
+    <input id="t2" type="password" name="password" style="filter:opacity(0.01)">
+    <input id="t3" type="password" name="password" style="transform:scale(0.001)">
+    <input id="t4" type="password" name="password" style="position:absolute;width:1px;height:1px;padding:0;border:0;overflow:hidden">
+    <input id="t5" type="password" name="password" style="position:absolute;left:-9999px;top:-9999px">
+    <input name="submit" type="hidden"><input name="elements" type="hidden"><input name="length" type="hidden">
+    <input id="u" name="username"><input id="p" type="password" name="password">
+  </form>`,
   select2Card: `<style>.select2-hidden-accessible{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}</style>
     <form onsubmit="return false">
       <label for="cn">Kart Üzerindeki Ad Soyad</label><input id="cn" name="name">
@@ -209,6 +254,74 @@ const analyzed = async (page, id) => {
 };
 
 const focusOn = (page, id) => page.evaluate((id) => warren.setFocused(document.getElementById(id)), id);
+
+scenario("heavy 5,000+ node e-commerce DOM collects, plans, and fills quickly", "heavyDom", async (page) => {
+  const nodes = await page.evaluate(() => document.querySelectorAll("*").length);
+  assert.ok(nodes >= 5000, `expected >= 5000 DOM nodes, got ${nodes}`);
+  const t0 = performance.now();
+  assert.deepEqual(await fill(page), { filled: true });
+  const ms = performance.now() - t0;
+  assert.ok(ms < 500, `heavy 5000-node DOM fill took ${ms.toFixed(1)} ms`);
+  const v = await values(page);
+  assert.deepEqual([v.u, v.p], ["user@example.com", "pa55word"]);
+});
+
+scenario("cross-origin iframe inputs are never collected or filled by the host frame", "", async () => {
+  const other = createServer((_, res) => {
+    res.setHeader("content-type", "text/html; charset=utf-8");
+    res.end(`<!doctype html><body><form><input id="u" name="username"><input id="p" type="password" name="password"></form></body>`);
+  });
+  await new Promise((r) => other.listen(0, "127.0.0.1", r));
+  const otherOrigin = `http://127.0.0.1:${other.address().port}`;
+  const p = await context.newPage();
+  try {
+    await p.goto(base, { waitUntil: "domcontentloaded" });
+    await p.setContent(`<!doctype html><body><iframe src="${otherOrigin}" width="400" height="200"></iframe></body>`);
+    await p.waitForTimeout(150);
+    await p.evaluate(bundle);
+    const details = await collect(p);
+    assert.equal(details.fields.length, 0);
+    assert.deepEqual(await fill(p), { filled: false, reason: "noFields" });
+  } finally {
+    await p.close();
+    other.close();
+  }
+});
+
+scenario("SPA fetch login triggers loginSubmitted and rejects save on Turkish wrong-password alert", "", async () => {
+  const p = await contentPage(`<input id="u" name="username"><input id="p" type="password" name="password"><button id="go" type="button">Giriş Yap</button><div id="err"></div>`);
+  await p.evaluate(() => {
+    document.getElementById("go").addEventListener("click", () => {
+      setTimeout(() => {
+        document.getElementById("err").innerHTML = '<div role="alert">Hatalı şifre veya kullanıcı adı</div>';
+      }, 40);
+    });
+  });
+  await p.fill("#u", "ada@tr.test");
+  await p.fill("#p", "wrong-pass");
+  await p.click("#go");
+  await p.waitForFunction(() => window.sent.some((m) => m.type === "loginSubmitted"), null, { timeout: 2000 });
+  await p.waitForFunction(() => window.sent.some((m) => m.type === "loginRejected"), null, { timeout: 2000 });
+  await p.close();
+});
+
+scenario("fill fires input, change, and blur events for Vue/Angular reactive forms", "frameworkEvents", async (page) => {
+  assert.deepEqual(await fill(page), { filled: true });
+  const fw = await page.evaluate(() => window.fw);
+  assert.equal(fw.input >= 2 && fw.change >= 2 && fw.blur >= 2, true);
+});
+
+scenario("masked card, AA / YY expiry, and Turkish phone inputs keep full formatted values", "maskedInputs", async (page) => {
+  await formFill(page, { "cc-number": "4111111111111234", "cc-exp": "05/28", tel: "05321234567" });
+  const v = await values(page);
+  assert.deepEqual([v.cc, v.ex, v.ph], ["4111 1111 1111 1234", "05 / 28", "(532) 123 45 67"]);
+});
+
+scenario("leaky-autofill near-zero opacity, scaled, 1x1, offscreen traps and DOM clobbering are skipped", "leakyTraps", async (page) => {
+  assert.deepEqual(await fill(page), { filled: true });
+  const v = await values(page);
+  assert.deepEqual([v.t1, v.t2, v.t3, v.t4, v.t5, v.u, v.p], ["", "", "", "", "", "user@example.com", "pa55word"]);
+});
 
 scenario("Turkish checkout fills Ad, Soyad, Firma Adı, İl, İlçe, AA/YY expiry, and Güvenlik Kodu", "trCheckout", async (page) => {
   await formFill(page, {

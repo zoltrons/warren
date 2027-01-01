@@ -64,8 +64,9 @@ const SCROLLS = ["auto", "scroll"];
 const scrolledTo = (lo: number, hi: number, from: number, to: number): [number, number] =>
   lo >= from && hi <= to ? [lo, hi] : [from, Math.min(to, from + hi - lo)];
 
-/** `filter: opacity(0)` hides the element and all in it; checkVisibility() knows only `opacity`. */
-const filteredOut = (s: CSSStyleDeclaration) => s.filter.includes("opacity(0)");
+/** Near-zero `opacity` or `filter: opacity(…)` hides the element and all in it; checkVisibility() only catches exact `opacity: 0`. */
+const filteredOut = (s: CSSStyleDeclaration) =>
+  Number(s.opacity) < 0.05 || /opacity\(\s*0(?:\.0\d*)?%?\s*\)/.test(s.filter);
 
 /** Holds fixed-position descendants itself (a transform, a filter, containment): its overflow clips them. */
 const holdsFixed = (s: CSSStyleDeclaration) =>

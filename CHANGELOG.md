@@ -4,6 +4,11 @@ All notable changes to Warren. Versions match the `v*` release tags.
 
 ## Unreleased
 
+### Security
+
+- Autofill visibility checks now treat near-zero `opacity` (`< 0.05`) and `filter: opacity(0.0x)` fields as hidden,
+  blocking leaky-autofill decoy traps that bypass `opacity: 0`.
+
 ### Fixed
 
 - Login autofill now pairs formless split shadow-DOM and single-field wrapper logins, supports HTML5 `type="url"`

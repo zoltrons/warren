@@ -101,3 +101,20 @@ test("equivalent domains match under Domain strategy only, never downgrade https
   assert.ok(!uriMatches("https://google.com", MATCH.Host, page("https://youtube.com"), psl, MATCH.Domain, undefined, "youtube.com", googleEquiv));
   assert.ok(!uriMatches("https://google.com", MATCH.Exact, page("https://youtube.com"), psl, MATCH.Domain, undefined, "youtube.com", googleEquiv));
 });
+
+test("Turkish multi-level PSL (.gov.tr, .com.tr), IDN punycode isolation, and 5,000-item vault matching speed", () => {
+  assert.equal(psl.baseDomain("giris.turkiye.gov.tr"), "turkiye.gov.tr");
+  assert.equal(psl.baseDomain("www.garantibbva.com.tr"), "garantibbva.com.tr");
+  assert.ok(uriMatches("https://turkiye.gov.tr", null, page("https://giris.turkiye.gov.tr/Giris/"), psl));
+  assert.ok(!uriMatches("https://apple.com", null, page("https://xn--pple-43d.com/login"), psl));
+
+  const uris = Array.from({ length: 5000 }, (_, i) =>
+    i === 4999 ? "https://turkiye.gov.tr" : `https://sub${i % 10}.site-${i}.com.tr/login`,
+  );
+  const target = page("https://giris.turkiye.gov.tr/Giris/");
+  const t0 = performance.now();
+  const hits = uris.filter((u) => uriMatches(u, MATCH.Domain, target, psl));
+  const ms = performance.now() - t0;
+  assert.deepEqual(hits, ["https://turkiye.gov.tr"]);
+  assert.ok(ms < 150, `matching 5,000 URIs took ${ms.toFixed(1)} ms`);
+});
