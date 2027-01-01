@@ -24,7 +24,7 @@ const rawApi: unknown = Reflect.get(globalThis, "warren");
 if (!isPageApi(rawApi)) throw new Error("warren page API missing");
 const api = rawApi;
 
-const MENU_TYPES = ["text", "email", "tel", "", "search", "number", "password"];
+const MENU_TYPES = ["text", "email", "tel", "", "search", "number", "url", "password"];
 
 /** Fast skip for plain search boxes with no autofill autocomplete token, avoiding SW wakeups on search bars. */
 const isPlainSearch = (el: HTMLInputElement) => el.type === "search" && /^(?:|on|off)$/i.test(el.getAttribute("autocomplete")?.trim() ?? "");

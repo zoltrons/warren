@@ -2,7 +2,7 @@
 import type { CollectedPageDetails, FieldDetails, FieldKind } from "../shared/messages.ts";
 import {
   AC_TOKENS, type AutofillType, codeText, displayText, effectiveAutocompleteToken, fieldHint,
-  FORM_RULES, hasAutocomplete, hasWeakWord, isAvoided, isFillable, isLoneCode, isPassword, isRealPassword,
+  FORM_RULES, hasAutocomplete, hasWeakWord, isAvoided, isFillable, isLoneCode, isPassword, isRealPassword, isTextPassword,
   normalizeText, RE, sharesBlock, TEXTLIKE, W, WEAK_USER,
 } from "./clues.ts";
 import { hasSignInButton, signupTexts } from "./form-buttons.ts";
@@ -14,8 +14,8 @@ export type LoginKind = "none" | "user" | "text" | "pass" | "new";
 
 const NON_IDENTITY_AC = new Set(["", "off", "on", "current-password", "new-password", "one-time-code", "language", "bday", "sex", "url", "photo", "impp"]);
 const ACCOUNT_TYPES = new Set<AutofillType>(["None", "Username", "Email", "Tel", "TelNational", "Nickname"]);
-const TEXTISH = new Set(["text", "email", "tel", "number", ""]);
-const MENU_TYPES = new Set(["text", "email", "tel", "", "search", "number"]);
+const TEXTISH = new Set(["text", "email", "tel", "number", "url", ""]);
+const MENU_TYPES = new Set(["text", "email", "tel", "", "search", "number", "url"]);
 
 function declaredType(f: FieldDetails, h: string): AutofillType {
   const token = effectiveAutocompleteToken(f);
@@ -156,10 +156,7 @@ function pickPassword(fields: readonly ScoredField[], page: CollectedPageDetails
       if (RE.signupText.test(normalizeText(form?.text ?? ""))) score -= W.signupPenalty;
     }
     if (fields.slice(0, i).some((u) => isUserCandidate(u.kind) && sameScope(u.details, f.details))) score += W.userBeforePass;
-    if (score > bestScore) {
-      bestScore = score;
-      bestIdx = i;
-    }
+    if (score > bestScore) [bestScore, bestIdx] = [score, i];
   }
   return bestIdx;
 }
@@ -173,11 +170,7 @@ function pickUsername(fields: readonly ScoredField[], passIdx: number | undefine
     if (!f || !isUserCandidate(f.kind) || !allow(f)) continue;
     const w = f.weight + f.neighbourBonus;
     const before = passIdx !== undefined && i < passIdx;
-    if (bestIdx === undefined || w > bestW || (w === bestW && (before || !bestBefore))) {
-      bestIdx = i;
-      bestW = w;
-      bestBefore = before;
-    }
+    if (bestIdx === undefined || w > bestW || (w === bestW && (before || !bestBefore))) [bestIdx, bestW, bestBefore] = [i, w, before];
   }
   return bestIdx;
 }
@@ -245,7 +238,7 @@ const activeWeightBoost = (d: FieldDetails, active: FieldDetails | undefined, ki
 
 function scoreOneField(d: FieldDetails, active: FieldDetails | undefined, nextIsPass: boolean): ScoredField {
   const c = classifyField(d);
-  const kind = c.kind === "text" && d.type === "number" && !nextIsPass ? "none" : c.kind;
+  const kind = c.kind === "text" && (d.type === "number" || d.type === "url") && !nextIsPass ? "none" : c.kind;
   const neighbourBonus = nextIsPass && isUserCandidate(kind) ? W.neighbour : 0;
   const weight = c.weight + activeWeightBoost(d, active, kind, c.weight);
   return { details: d, kind, weight, neighbourBonus, ty: c.ty, avoid: false, connected: false, correctOff: false };
@@ -280,16 +273,9 @@ function applyHiddenAndAvoid(fields: ScoredField[]): void {
   }
   for (const f of fields) {
     if (f.details.isHidden) f.connected = connectedForms.has(f.details.formId);
-    if (!isFillable(f.details)) {
-      f.kind = "none";
-      f.weight = 0;
-    }
     const avoided = f.ty === "OneTimeCode" || (isPassKind(f.kind) ? RE.honeypot.test(fieldHint(f.details)) : isAvoided(f.details));
     f.avoid = Boolean(f.details.isHidden) || avoided;
-    if (f.avoid) {
-      f.kind = "none";
-      f.weight = 0;
-    }
+    if (!isFillable(f.details) || f.avoid) [f.kind, f.weight] = ["none", 0];
   }
 }
 
@@ -314,15 +300,37 @@ function normalizeChosenUser(fields: ScoredField[], username: number | undefined
 
 interface LoginIntent { onlyEmpty: boolean; passwordOnly: boolean; generated?: boolean }
 
+const soloInBlock = (fields: readonly ScoredField[], d: FieldDetails): boolean =>
+  fields.every((f) => f.details === d || !isFillable(f.details) || !sameScope(f.details, d));
+
+const formlessUser = (fields: readonly ScoredField[], page: CollectedPageDetails, pw: number): number | undefined => {
+  const pass = fields[pw];
+  if (!pass || !soloInBlock(fields, pass.details)) return undefined;
+  const idx = fields.slice(0, pw).findLastIndex((f) => isFillable(f.details));
+  const u = idx >= 0 ? fields[idx] : undefined;
+  if (!u || u.details.formId !== undefined || u.kind !== "user") return undefined;
+  return soloInBlock(fields, u.details) && designateForm(page, undefined, u.details.blockPath) === "None" ? idx : undefined;
+};
+
+const textPassword = (fields: readonly ScoredField[], userIdx: number): number | undefined => {
+  const user = fields[userIdx];
+  if (!user) return undefined;
+  const idx = fields.findIndex((f, i) => i > userIdx && f.kind === "text" && sameScope(f.details, user.details) && isTextPassword(f.details));
+  return idx >= 0 ? idx : undefined;
+};
+
+const userForPass = (fields: readonly ScoredField[], page: CollectedPageDetails, pw: number, passField: ScoredField): number | undefined =>
+  pickUsername(fields, pw, (u) => sameScope(u.details, passField.details)) ?? (passField.details.formId === undefined ? formlessUser(fields, page, pw) : undefined);
+
 function chooseLogin(fields: ScoredField[], page: CollectedPageDetails, intent: LoginIntent): ResolvedPage["choice"] {
   const made = intent.generated ? newBoxes(fields) : undefined;
-  const password = made ? made[0] : pickPassword(fields, page);
+  let password = made ? made[0] : pickPassword(fields, page);
   const passField = password !== undefined ? fields[password] : undefined;
   let username: number | undefined;
-  if (passField) {
-    username = pickUsername(fields, password, (u) => sameScope(u.details, passField.details));
-  } else if (!intent.onlyEmpty && !intent.passwordOnly) {
+  if (passField && password !== undefined) username = userForPass(fields, page, password, passField);
+  else if (!intent.onlyEmpty && !intent.passwordOnly) {
     username = pickUsername(fields, undefined, (u) => u.kind === "user");
+    if (username !== undefined && !intent.generated) password = textPassword(fields, username);
   }
   const confirm = made ? made[1] : pickConfirm(fields, password, passField);
   normalizeChosenUser(fields, username);
@@ -372,7 +380,7 @@ function textMenuKind(state: ResolvedPage, f: ScoredField, hasPass: boolean, ac:
   if (isIdentityAc(ac, hasPass)) return "identity";
   if (d.type === "search" || isAvoided(d)) return undefined;
   if (!hasPass) return RE.menuDocument.test(h) ? "document" : looseLoginMenu(f);
-  return d.type === "email" || RE.menuLogin.test(h) ? "login" : looseLoginMenu(f);
+  return d.type === "email" || f.ty === "Username" || RE.menuLogin.test(h) ? "login" : looseLoginMenu(f);
 }
 
 /** A box the page switched autocomplete off on that still reads as an account box. */
@@ -422,11 +430,9 @@ export function analyzePage(page: CollectedPageDetails): AnalyzedFrameResult {
   const signupCache = new Map<number, boolean>();
   const isFieldSignup = (d: FieldDetails): boolean => {
     if (d.formId === undefined) return isSignupIn(page, undefined, d.blockPath);
-    const cached = signupCache.get(d.formId);
-    if (cached !== undefined) return cached;
-    const val = isSignupIn(page, d.formId, []);
-    signupCache.set(d.formId, val);
-    return val;
+    const hit = signupCache.get(d.formId) ?? isSignupIn(page, d.formId, []);
+    signupCache.set(d.formId, hit);
+    return hit;
   };
   const forms = [...state.forms.entries()].map(([formId, designation]) => (formId === undefined ? { designation } : { formId, designation }));
   const fields: AnalyzedField[] = state.fields.map((f) => {

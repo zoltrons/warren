@@ -690,3 +690,84 @@ test("Turkish checkout card form with split 4-digit PAN boxes and Ay/Yıl select
     { fieldId: 9, source: "cc-csc" },
   ]);
 });
+
+test("formless split wrappers pair username + password, while skipping newsletter blocks", () => {
+  const splitShadow: CollectedPageDetails = {
+    origin: "https://site.test",
+    forms: [],
+    fields: [
+      field(1, "text", "username", { formId: undefined, blockPath: [10] }),
+      field(2, "password", "password", { formId: undefined, blockPath: [20] }),
+    ],
+    buttons: [],
+  };
+  assert.deepEqual(planFill(splitShadow, { kind: "login" }).ops, [
+    { fieldId: 1, source: "username" },
+    { fieldId: 2, source: "password" },
+  ]);
+
+  const newsletterBeforePass: CollectedPageDetails = {
+    origin: "https://site.test",
+    forms: [],
+    fields: [
+      field(1, "email", "email", { formId: undefined, blockPath: [10], placeholder: "Subscribe to our newsletter" }),
+      field(2, "password", "password", { formId: undefined, blockPath: [20] }),
+    ],
+    buttons: [],
+  };
+  assert.deepEqual(planFill(newsletterBeforePass, { kind: "login" }).ops, [
+    { fieldId: 2, source: "password" },
+  ]);
+
+  const multiFieldProfileBeforeModal: CollectedPageDetails = {
+    origin: "https://site.test",
+    forms: [],
+    fields: [
+      field(1, "text", "first_name", { formId: undefined, blockPath: [10] }),
+      field(2, "email", "email", { formId: undefined, blockPath: [10] }),
+      field(3, "password", "password", { formId: undefined, blockPath: [20] }),
+    ],
+    buttons: [],
+  };
+  assert.deepEqual(planFill(multiFieldProfileBeforeModal, { kind: "login" }).ops, [
+    { fieldId: 3, source: "password" },
+  ]);
+});
+
+test("HTML5 url username is accepted on login forms and menu, ignored on non-login forms", () => {
+  const urlLogin = page([
+    field(1, "url", "uname"),
+    field(2, "password", "pword"),
+  ]);
+  assert.deepEqual(planFill(urlLogin, { kind: "login" }).ops, [
+    { fieldId: 1, source: "username" },
+    { fieldId: 2, source: "password" },
+  ]);
+  assert.equal(analyzePage(urlLogin).fields[0]?.menu, "login");
+
+  const strayUrl = page([
+    field(1, "url", "website"),
+  ]);
+  assert.deepEqual(planFill(strayUrl, { kind: "login" }).ops, []);
+  assert.equal(analyzePage(strayUrl).fields[0]?.menu, undefined);
+});
+
+test("explicit fill handles text-type password fields, but page-load fill and password hints stay untouched", () => {
+  const textPass = page([
+    field(1, "text", "username_field"),
+    field(2, "text", "password_field"),
+  ]);
+  assert.deepEqual(planFill(textPass, { kind: "login" }).ops, [
+    { fieldId: 1, source: "username" },
+    { fieldId: 2, source: "password" },
+  ]);
+  assert.deepEqual(planFill(textPass, { kind: "login", onlyEmpty: true }).ops, []);
+
+  const hintField = page([
+    field(1, "text", "username"),
+    field(2, "text", "password_hint", { label: "Password hint" }),
+  ]);
+  assert.deepEqual(planFill(hintField, { kind: "login" }).ops, [
+    { fieldId: 1, source: "username" },
+  ]);
+});

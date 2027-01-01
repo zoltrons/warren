@@ -37,6 +37,8 @@ export const W = {
 export const TEXTLIKE: ReadonlySet<string> = new Set(["text", "email", "tel", "", "password"]);
 export const OTP_TYPES: ReadonlySet<string> = new Set(["text", "tel", "number", "password", ""]);
 
+const PASS_BASE = "passw|passwd|password|pwd|parola|[sş]ifre|passwort|kennwort|mot.?de.?passe|contrase[nñ]a|senha|wachtwoord|has[lł]o|парол|密码|密碼|パスワード|비밀번호";
+
 export const RE = {
   otp: /one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification|confirmation.?code|security.?code|captcha|do[gğ]rulama.?kodu|sicherheitscode|best[aä]tigungscode|code.?de.?v[eé]rification|c[oó]digo.?de.?verifica(ci[oó]n|[cç][aã]o)|codice.?di.?verifica|код.?подтвержд|kod.?weryfikacyjny|verificatiecode/,
   passOtp: /one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification.?code|confirmation.?code|security.?code|captcha|do[gğ]rulama.?kodu|sicherheitscode|best[aä]tigungscode|code.?de.?v[eé]rification|c[oó]digo.?de.?verifica(ci[oó]n|[cç][aã]o)|codice.?di.?verifica|код.?подтвержд|kod.?weryfikacyjny|verificatiecode/,
@@ -47,7 +49,9 @@ export const RE = {
   skip: /search|(^|\s)q(\s|$)|query|newsletter|subscribe|promo|coupon|discount|voucher|gift.?card|quantity|suche|recherche|buscar|b[uú]squeda|cerca|pesquis|поиск|szukaj|zoek|gutschein|cup[oó]n|cupom|промокод|kupon|kortingscode/,
   honeypot: /honeypot|(^|\W)hp_|leave.?(this.?)?(field.?)?(blank|empty)|do.?not.?fill/,
   user: /user|logon|login|sign.?in|e-?mail|mail|account|acct|identifier|customer|member|client|usr|uname|handle|nick|correo|benutzer|usuario|utilisateur|utente|gebruiker|kullan[iı]c[iı]|e-?posta|kimlik|tckn|tc.?no|nutzername|identifiant|usu[aá]rio|utilizador|u[zż]ytkownik|пользовател|логин|почта/,
-  pass: /passw|passwd|password|pwd|parola|[sş]ifre|passwort|kennwort|mot.?de.?passe|contrase[nñ]a|senha|wachtwoord|has[lł]o|\bpass\b|\bpin\b|парол|密码|密碼|パスワード|비밀번호/,
+  pass: new RegExp(`${PASS_BASE}|\\bpass\\b|\\bpin\\b`),
+  textPass: new RegExp(PASS_BASE),
+  passHint: /\bhint\b|question|answer|ipucu|soru/,
   fresh: /\bnew\b|new.?pass|new.?pwd|new.?parola|confirm|repeat|retype|regis|sign.?up|create|join|yeni|tekrar|neu(?:es)?|nouveau|nuevo|nova|нов/,
   confirm: /confirm|repeat|retype|again|verify|tekrar|wiederhol|confirmer|confirmar|повтор|确认|確認/,
   signupText: /sign.?up|register|create.?account|new.?account|join now|kay[iı]t|üye ol|hesap olu[sş]tur|registr|konto.?erstellen|inscri|cr[eé]er.?un.?compte|crear.?cuenta|criar.?conta|crea.?account|регистрац|зарегистр|za[lł][oó][zż].?konto|account.?aanmaken/,
@@ -186,3 +190,6 @@ export function isRealPassword(f: FieldDetails): boolean {
   if (f.maxLength === 1 || RE.menuCard.test(code) || RE.passOtp.test(code)) return false;
   return !(f.isMasked === true && f.type !== "password" && (isAvoided(f) || RE.menuCard.test(fieldHint(f))));
 }
+
+export const isTextPassword = (f: FieldDetails): boolean =>
+  (f.type === "text" || f.type === "") && RE.textPass.test(fieldHint(f)) && !RE.passHint.test(fieldHint(f));

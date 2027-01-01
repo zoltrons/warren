@@ -78,6 +78,10 @@ const fixtures = {
     document.querySelector("x-a").attachShadow({ mode: "open" }).innerHTML = '<input id="u" type="email">';
     document.querySelector("x-b").attachShadow({ mode: "open" }).innerHTML = '<input id="p" type="password">';
   </script>`,
+  formlessSplitShadow: `<span id="wu"></span><span id="wp"></span><input type="submit"><script>
+    document.getElementById("wu").attachShadow({ mode: "open" }).innerHTML = '<input id="u" name="username">';
+    document.getElementById("wp").attachShadow({ mode: "open" }).innerHTML = '<input id="p" type="password" name="password">';
+  </script>`,
   shadowLabel: `<form onsubmit="return false"><span>Card number</span><x-a></x-a></form><script>
     document.querySelector("x-a").attachShadow({ mode: "open" }).innerHTML = '<input id="c">';
   </script>`,
@@ -196,6 +200,15 @@ const analyzed = async (page, id) => {
 };
 
 const focusOn = (page, id) => page.evaluate((id) => warren.setFocused(document.getElementById(id)), id);
+
+scenario("formless split shadow hosts directly under body still pair username and password", "formlessSplitShadow", async (page) => {
+  assert.deepEqual(await fill(page), { filled: true });
+  const v = await page.evaluate(() => [
+    document.getElementById("wu").shadowRoot.getElementById("u").value,
+    document.getElementById("wp").shadowRoot.getElementById("p").value,
+  ]);
+  assert.deepEqual(v, ["user@example.com", "pa55word"]);
+});
 
 // Collector heuristics & multi-form disambiguation (real DOM layout + form grouping).
 scenario("the login form wins over a registration form", "signup", async (page) => {

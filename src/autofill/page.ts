@@ -10,7 +10,7 @@ import { isLoginRejected, watchRejection } from "./submit-reject.ts";
 import { MAX_PAGE_STRING, MAX_USERNAME_CHOICES } from "../shared/page-limits.ts";
 import type { FillResult, PageLogin } from "./types.ts";
 
-const TEXTISH = ["text", "email", "tel", "number", ""];
+const TEXTISH = ["text", "email", "tel", "number", "url", ""];
 const OTP_HINT = /one.?time|(?:^|[^a-z])otp(?:$|[^a-z]|code)|totp|2fa|mfa|verification.?code|confirmation.?code|security.?code|captcha/;
 
 /** A card security code, by its own name or id: a masked CVV is no password, and the card reader must see the form. */
