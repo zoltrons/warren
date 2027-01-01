@@ -165,7 +165,7 @@ function close() {
 function draw(a: HTMLElement, height: number, secret: string) {
   anchor = a;
   // Concentric radius (8 px row + 4 px frame padding = 12 px) and Material elevation 2 shadow.
-  const frameCss = `all:initial;display:block;width:100%;height:${height}px;border:0;border-radius:12px;box-shadow:0 0 0 1px rgba(128,128,128,.16),0 1px 2px rgba(0,0,0,.3),0 2px 6px 2px rgba(0,0,0,.15);color-scheme:normal`;
+  const frameCss = `all:initial;display:block;width:100%;height:${height}px;border:0;border-radius:12px;box-shadow:0 0 0 1px rgba(128,128,128,.18),0 4px 12px -2px rgba(0,0,0,.22),0 12px 28px -6px rgba(0,0,0,.28);color-scheme:normal`;
   const ui = mountOverlay({ name: "menu", onTampered: close, hostCss: "", src: `${chrome.runtime.getURL("menu.html")}#${secret}`, frameCss, container: containerOf(a), allow: "clipboard-write" });
   host = ui.host;
   frame = ui.frame;

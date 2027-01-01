@@ -9,6 +9,12 @@ All notable changes to Warren. Versions match the `v*` release tags.
 - Autofill visibility checks now treat near-zero `opacity` (`< 0.05`) and `filter: opacity(0.0x)` fields as hidden,
   blocking leaky-autofill decoy traps that bypass `opacity: 0`.
 
+### Changed
+
+- Inline autofill menus now group passkeys and saved logins into separate cards with a `Passkey` tag and card-styled
+  footer actions, and the calmer dark palette and 1 px card borders apply across the popup, settings, generator, and
+  save bar.
+
 ### Fixed
 
 - Form autofill now skips address title/nickname fields (`Adres Başlığı` / `Address Title`), gift card number boxes

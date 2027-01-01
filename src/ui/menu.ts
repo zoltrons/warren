@@ -8,6 +8,7 @@ import { openGenerator } from "./menu-generator.ts";
 import { tile } from "./vault-shared.ts";
 
 const app = document.getElementById("app") ?? document.body;
+document.documentElement.classList.add("menu-frame");
 /** The secret of the document that opened this menu (see content.ts); the worker checks it. */
 const nonce = location.hash.slice(1);
 
@@ -19,27 +20,35 @@ const fire = (req: FrameRequest) => () => {
   });
 };
 
-function row(icn: Node, title: string, sub: string, onclick: () => void, opts?: { label?: string; role?: string }) {
+function row(icn: Node, title: string, sub: string, onclick: () => void, opts?: { label?: string; role?: string; tag?: string }) {
   return h(
     "button",
     { type: "button", class: "row", "aria-label": opts?.label ?? title, role: opts?.role, onclick },
     icn,
     h("div", { class: "body" }, h("span", { class: "title" }, title), sub ? h("span", { class: "sub" }, sub) : null),
+    opts?.tag ? h("span", { class: "pk-tag", "aria-hidden": "true" }, opts.tag) : null,
   );
 }
 
-const opt = (icn: Node, title: string, sub: string, onclick: () => void, label = title) => row(icn, title, sub, onclick, { label, role: "option" });
+const opt = (icn: Node, title: string, sub: string, onclick: () => void, opts?: string | { label?: string; tag?: string }) =>
+  row(icn, title, sub, onclick, { ...(typeof opts === "string" ? { label: opts } : opts), role: "option" });
 
 type OpenMenu = Exclude<MenuData, { locked: true }>;
 
 function passkeyRows(d: OpenMenu): HTMLElement[] {
   const out = (d.passkeys ?? []).map((c) => {
     const who = c.userName || c.name || t("passkeySignInTitle");
-    const sub = c.name && c.userName ? `${t("passkeySignInTitle")} · ${c.name}` : t("passkeySignInTitle");
+    const sub = c.name && c.name !== who ? c.name : "";
     const label = [t("passkeySignInTitle"), who, c.userName && c.name && c.name !== c.userName ? c.name : ""].filter(Boolean).join(", ");
-    return opt(icon("fingerprint"), who, sub, fire({ type: "inlinePasskey", nonce, itemId: c.itemId, credentialId: c.credentialId }), label);
+    const el = opt(icon("fingerprint"), who, sub, fire({ type: "inlinePasskey", nonce, itemId: c.itemId, credentialId: c.credentialId }), { label, tag: t("passkey") });
+    el.classList.add("passkey");
+    return el;
   });
-  if (d.morePasskeys) out.push(opt(icon("fingerprint"), t("passkeySignInTitle"), t("appName"), fire({ type: "inlinePasskey", nonce })));
+  if (d.morePasskeys) {
+    const more = opt(icon("fingerprint"), t("passkeySignInTitle"), t("appName"), fire({ type: "inlinePasskey", nonce }), { label: t("passkeySignInTitle"), tag: t("passkey") });
+    more.classList.add("passkey");
+    out.push(more);
+  }
   return out;
 }
 
@@ -73,9 +82,9 @@ function askSite(item: MenuItem, site: string): void {
   const note = h("div", { class: "note", role: "alert" }, icon("error"), t("fillSavedFor", site));
   app.replaceChildren(
     note,
-    h("div", { class: "group" }, cancel, row(icon("fill"), t("fillAnyway"), item.sub, fire({ type: "inlineFill", id: item.id, nonce }))),
+    h("div", { class: "group" }, h("div", { class: "menu-card" }, cancel, row(icon("fill"), t("fillAnyway"), item.sub, fire({ type: "inlineFill", id: item.id, nonce })))),
   );
-  parent.postMessage({ menuHeight: note.offsetHeight + 2 * 44 + 8 }, "*");
+  parent.postMessage({ menuHeight: note.offsetHeight + 2 * 44 + 12 }, "*");
   cancel.focus();
 }
 
@@ -94,44 +103,52 @@ function showPanel(): void {
   openGenerator({ app, nonce, back: closePanel, fail: showErr });
 }
 
+function itemRow(d: OpenMenu, i: MenuItem): HTMLElement {
+  const name = i.name || t("untitled");
+  // Logins lead with the account, as Chrome's dropdown does; the item name says where it is from.
+  const [title, sub] = d.kind === "login" && i.sub ? [i.sub, name] : [name, i.sub];
+  const detail = d.otp ? [t("verificationCode"), sub].filter(Boolean).join(" · ") : sub;
+  const { site } = i;
+  const pick = site ? () => askSite(i, site) : fire({ type: "inlineFill", id: i.id, nonce });
+  return opt(tile("", i.type), title, detail, pick, [title, detail].filter(Boolean).join(", "));
+}
+
+function menuFoot(d: OpenMenu): HTMLElement {
+  return h(
+    "div",
+    { class: "menu-foot" },
+    row(icon("key"), t("managePasswords"), "", () => void ask({ type: "inlineOpen", nonce })),
+    d.kind === "login" && !d.otp && (!d.create || d.quickGenerate) ? h("button", { type: "button", class: "icon-btn sm", "aria-label": t("saveNewLogin"), title: t("saveNewLogin"), onclick: fire({ type: "inlineNewLogin", nonce }) }, icon("addCircle")) : null,
+    d.generator ? h("button", { id: "open-generator", type: "button", class: "icon-btn sm", "aria-label": t("generator"), title: t("generator"), onclick: showPanel }, icon("generator")) : null,
+    // Settings → Blocked websites undoes it.
+    h("button", { type: "button", class: "icon-btn sm", "aria-label": t("hideOnSite"), title: t("hideOnSite"), onclick: () => void ask({ type: "inlineBlock", nonce }) }, icon("eyeOff")),
+  );
+}
+
 async function render() {
   const r = await ask<MenuData>({ type: "inlineList", nonce });
   if (!r.ok) return showErr(r.error);
   const d = r.data;
-  if (d.locked)
-    return app.replaceChildren(h("div", { class: "group" }, row(icon("lock"), t("unlock"), t("appName"), () => void ask({ type: "inlineOpen", nonce }))));
+  if (d.locked) {
+    app.replaceChildren(h("div", { class: "group" }, h("div", { class: "menu-card" }, row(icon("lock"), t("unlock"), t("appName"), () => void ask({ type: "inlineOpen", nonce })))));
+    if (innerHeight > 0 && innerHeight < 56) parent.postMessage({ menuHeight: 56 }, "*");
+    return;
+  }
   const notices: HTMLElement[] = [
     ...(d.suspiciousAction ? [h("div", { class: "note", role: "alert" }, icon("error"), t("warnCrossSiteForm", d.suspiciousAction))] : []),
     ...(d.ssoHint ? [h("div", { class: "note info" }, icon("info"), t("ssoSignedInWith", d.ssoHint))] : []),
   ];
-  app.replaceChildren(
-    ...notices,
-    h(
-      "div",
-      { class: "group", role: "listbox", "aria-label": t("appName") },
-      ...passkeyRows(d),
-      ...actionRows(d),
-      ...d.items.map((i) => {
-        const name = i.name || t("untitled");
-        // Logins lead with the account, as Chrome's dropdown does; the item name says where it is from.
-        const [title, sub] = d.kind === "login" && i.sub ? [i.sub, name] : [name, i.sub];
-        const detail = d.otp ? [t("verificationCode"), sub].filter(Boolean).join(" · ") : sub;
-        const { site } = i;
-        const pick = site ? () => askSite(i, site) : fire({ type: "inlineFill", id: i.id, nonce });
-        return opt(tile("", i.type), title, detail, pick, [title, detail].filter(Boolean).join(", "));
-      }),
-    ),
-    // Pinned under the list, like Chrome's "Manage passwords…": the frame height counts it (content.ts).
-    h(
-      "div",
-      { class: "menu-foot" },
-      row(icon("key"), t("managePasswords"), "", () => void ask({ type: "inlineOpen", nonce })),
-      d.kind === "login" && !d.otp && (!d.create || d.quickGenerate) ? h("button", { type: "button", class: "icon-btn sm", "aria-label": t("saveNewLogin"), title: t("saveNewLogin"), onclick: fire({ type: "inlineNewLogin", nonce }) }, icon("addCircle")) : null,
-      d.generator ? h("button", { id: "open-generator", type: "button", class: "icon-btn sm", "aria-label": t("generator"), title: t("generator"), onclick: showPanel }, icon("generator")) : null,
-      // Settings → Blocked websites undoes it.
-      h("button", { type: "button", class: "icon-btn sm", "aria-label": t("hideOnSite"), title: t("hideOnSite"), onclick: () => void ask({ type: "inlineBlock", nonce }) }, icon("eyeOff")),
-    ),
-  );
+  const pks = passkeyRows(d);
+  const rest = [...actionRows(d).filter((el): el is HTMLElement => el !== null), ...d.items.map((i) => itemRow(d, i))];
+  const cards: HTMLElement[] = [
+    ...(pks.length ? [h("div", { class: "menu-card", role: "presentation" }, ...pks)] : []),
+    ...(rest.length ? [h("div", { class: "menu-card", role: "presentation" }, ...rest)] : []),
+  ];
+  app.replaceChildren(...notices, h("div", { class: "group", role: "listbox", "aria-label": t("appName") }, ...cards), menuFoot(d));
+  // Two cards (passkeys + logins) add a 6 px gap between them: grow the frame so <= 5 rows stay unclipped.
+  if (cards.length > 1 && pks.length + rest.length <= 5 && innerHeight > 0) {
+    parent.postMessage({ menuHeight: innerHeight + 6 }, "*");
+  }
 }
 
 // Keyboard: the field's ArrowDown focuses this frame (content.ts) and the first row takes it; the arrows move between
