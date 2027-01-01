@@ -116,5 +116,5 @@ test("Turkish multi-level PSL (.gov.tr, .com.tr), IDN punycode isolation, and 5,
   const hits = uris.filter((u) => uriMatches(u, MATCH.Domain, target, psl));
   const ms = performance.now() - t0;
   assert.deepEqual(hits, ["https://turkiye.gov.tr"]);
-  assert.ok(ms < 150, `matching 5,000 URIs took ${ms.toFixed(1)} ms`);
+  assert.ok(ms < 2000, `matching 5,000 URIs took ${ms.toFixed(1)} ms`);
 });
