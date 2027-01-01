@@ -205,7 +205,7 @@ for (const scheme of ["light", "dark"]) {
       // The generator panel, in the height it asks content.ts for.
       await page.getByRole("button", { name: "Generator" }).click();
       await page.waitForTimeout(400);
-      await page.setViewportSize({ width: 320, height: await page.evaluate(() => document.querySelector(".gen-panel").offsetHeight + 8) });
+      await page.setViewportSize({ width: 320, height: await page.evaluate(() => document.querySelector(".gen-panel").offsetHeight + 12) });
       await page.waitForTimeout(200);
       await page.screenshot({ path: join(shots, `${scheme}-menu-generator.png`) });
     }

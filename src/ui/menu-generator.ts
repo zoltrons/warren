@@ -116,7 +116,7 @@ export function openGenerator(host: PanelHost): void {
   );
   host.app.replaceChildren(h("div", { class: "panel-scroll" }, panel));
   // The page sizes the frame (content.ts): it follows the panel, whose rows depend on the type.
-  new ResizeObserver(() => { if (panel.isConnected) parent.postMessage({ menuHeight: panel.offsetHeight + 8 }, "*"); }).observe(panel);
+  new ResizeObserver(() => { if (panel.isConnected) parent.postMessage({ menuHeight: panel.offsetHeight + 12 }, "*"); }).observe(panel);
   panel.focus();
   void generate();
 }
